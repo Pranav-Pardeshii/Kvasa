@@ -354,9 +354,9 @@ Verify:
 - Unknown or invalid signing key.
 - Signing-key rotation behavior where applicable.
 
-Use controlled test signing keys or mocked JWKS responses for deterministic tests of the actual verification logic.
+Use a generated test signing key and a controlled JWKS fixture/server or mocked JWKS transport for deterministic tests of the actual verification logic. Standard local tests and pull-request CI must not require a live Supabase project, network access to Supabase or production credentials.
 
-Do not depend on a developer's real Supabase session or production credentials.
+Do not depend on a developer's real Supabase session or production credentials. A dependency override may isolate downstream business behavior, but it does not replace tests of the JWT verifier itself.
 
 A dependency override may be appropriate when isolating downstream business behavior, but it must not replace testing the JWT verification adapter itself.
 
@@ -441,11 +441,9 @@ Do not use browser tests as a replacement for unit and integration tests.
 
 Never use production accounts or production authentication credentials in automated tests.
 
-Use a dedicated test Supabase project or a controlled test-authentication setup that preserves the relevant verification and authorization behavior.
+Use an explicitly test-only authentication setup that preserves backend token verification and authorization behavior. The default PR pipeline should use test signing material and a controlled JWKS fixture/server; it must not require live Supabase credentials. Use a dedicated local or hosted Supabase test project only for optional provider-integration smoke tests or a separate project-backed E2E workflow.
 
-Do not bypass backend authorization in E2E tests simply to make the workflow easier.
-
-Keep test credentials in CI secrets when a dedicated external test project is required.
+Do not bypass backend authorization in E2E tests simply to make the workflow easier. Any test-only auth path must be enabled only in a test environment and fail closed elsewhere. Keep credentials in CI secrets only when a dedicated external test project is deliberately used. Frontend component tests may mock the Supabase client when provider integration itself is not under test.
 
 ## 8. Accessibility Testing
 
@@ -701,7 +699,8 @@ Testing is only one part of verification.
 |---|---|
 | Linting | Ruff |
 | Formatting | Ruff formatter |
-| Type checking | Pyright |
+| Type checking | Pyright (strict for application code) |
+| Import boundary checks | Import Linter |
 | Unit tests | pytest |
 | Async tests | pytest-asyncio |
 | HTTP tests | HTTPX |
@@ -741,12 +740,13 @@ The backend job should run:
 2. Install dependencies using `uv.lock`.
 3. Run Ruff linting.
 4. Check formatting.
-5. Run Pyright.
-6. Start an isolated PostgreSQL service.
-7. Apply Alembic migrations to a fresh database.
-8. Run pytest unit tests.
-9. Run database integration and API tests.
-10. Generate coverage reports.
+5. Run Pyright with strict checking for application code.
+6. Run Import Linter module-boundary contracts.
+7. Start an isolated PostgreSQL service.
+8. Apply Alembic migrations to a fresh database.
+9. Run pytest unit tests.
+10. Run database integration and API tests.
+11. Generate coverage reports.
 
 ### 14.3 Contract CI
 
@@ -786,7 +786,7 @@ Required checks must pass:
 - Relevant E2E tests.
 - Applicable accessibility checks.
 
-Security and dependency scans should also be included in the repository's CI and maintenance workflow.
+Run secret and dependency scans in CI and the repository's maintenance workflow. The baseline should include gitleaks for secret detection, pip-audit for Python dependencies and pnpm audit for frontend dependencies. Triage advisories deliberately: document accepted risk and remediation plans rather than silently suppressing scanner findings. Configure Dependabot or an equivalent dependency-update workflow where appropriate.
 
 A failure must be investigated, not hidden by disabling the check.
 

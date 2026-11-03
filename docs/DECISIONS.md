@@ -149,6 +149,7 @@ The following decisions establish the current technical direction of the starter
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `ARCHITECTURE.md`
 
 #### Context
@@ -188,6 +189,7 @@ Feature ownership makes business capabilities easier to understand and maintain.
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `ARCHITECTURE.md`, `DESIGN.md`, `TESTING.md`
 
 #### Context
@@ -208,6 +210,7 @@ Use:
 - Zod.
 - shadcn/ui.
 - Lucide React.
+- Prettier for frontend code formatting.
 
 Additional libraries must have a concrete purpose.
 
@@ -233,6 +236,7 @@ React with Vite provides a straightforward client-side application architecture 
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `ARCHITECTURE.md`, `DATABASE.md`, `API.md`
 
 #### Context
@@ -268,6 +272,7 @@ FastAPI provides a typed API framework, asynchronous support and automatic OpenA
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `DATABASE.md`, `ARCHITECTURE.md`
 
 #### Context
@@ -291,6 +296,7 @@ PostgreSQL offers mature relational features, constraints, indexing and JSONB su
 #### Consequences
 
 - PostgreSQL is the default development and integration-test database.
+- The production PostgreSQL provider is a per-project deployment decision; Supabase Auth does not require the application database to be Supabase Postgres.
 - Database integration tests must verify actual PostgreSQL behavior.
 - Migrations must be reviewed and version-controlled.
 - Services own transaction boundaries.
@@ -302,6 +308,7 @@ PostgreSQL offers mature relational features, constraints, indexing and JSONB su
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `ARCHITECTURE.md`, `API.md`
 
 #### Context
@@ -321,6 +328,8 @@ This separates identity management from application business logic and reduces t
 #### Consequences
 
 - Supabase project configuration is required for authenticated applications.
+- The validated JWT `sub` is an external identity subject; map it to an application-owned principal or store it as `auth_subject`/`owner_subject`.
+- Do not assume the application's PostgreSQL database can reference `auth.users`. Only use that foreign key when the same Supabase database is deliberately selected.
 - Backend authorization remains the application's responsibility.
 - Application business roles must not be confused with Supabase's PostgreSQL role claim.
 - No separate password or token-issuing implementation is introduced by default.
@@ -332,6 +341,7 @@ This separates identity management from application business logic and reduces t
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `API.md`, `ARCHITECTURE.md`
 
 #### Context
@@ -361,6 +371,7 @@ Generated contracts reduce type drift and make backend API changes visible to fr
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `DESIGN.md`
 
 #### Context
@@ -386,6 +397,7 @@ A consistent design workflow separates initial visual direction from incremental
 #### Consequences
 
 - Impeccable is part of the frontend development workflow.
+- Reusable standards remain in `docs/DESIGN.md`; product-specific tokens belong in `.agents/context/DESIGN.md`.
 - Automatic hooks must be verified rather than assumed.
 - Manual detector and browser checks remain necessary when automation is unavailable.
 - No universal visual theme is imposed across applications.
@@ -397,6 +409,7 @@ A consistent design workflow separates initial visual direction from incremental
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `TESTING.md`, `DESIGN.md`
 
 #### Context
@@ -439,6 +452,7 @@ Different testing layers identify different defects. Unit, integration, API, bro
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `AGENTS.md`, `PRD.md`, `PROGRESS.md`
 
 #### Context
@@ -469,6 +483,7 @@ A reviewed product specification provides a stable source of product intent. Tec
 
 - **Status:** Accepted
 - **Date:** 2026-11-03
+- **Decision owners:** Project owner
 - **Related documents:** `ARCHITECTURE.md`, `DATABASE.md`
 
 #### Context

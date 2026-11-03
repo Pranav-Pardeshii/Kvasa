@@ -195,8 +195,8 @@ The FastAPI database dependency should create and yield a session. It should not
 - An `AsyncSession` is not safe to share across concurrent asyncio tasks.
 - Never use the same session in multiple concurrent operations such as `asyncio.gather()`.
 - Each independent concurrent task must obtain its own session.
-- Avoid implicit database I/O through lazy-loaded relationships.
-- Load required relationships explicitly using appropriate eager-loading strategies such as `selectinload()` or `joinedload()`.
+- Set ORM relationships to `lazy="raise"` by default for async code so accidental implicit I/O fails visibly.
+- Load required relationships explicitly using eager-loading strategies such as `selectinload()` or `joinedload()`.
 - Avoid returning ORM instances that trigger unexpected database access during serialization.
 - Prefer explicit query result handling and response-schema conversion.
 
@@ -257,6 +257,16 @@ Use:
 - `FOREIGN KEY` for referential integrity.
 - Appropriate primary keys.
 - Explicit `ON DELETE` behavior.
+
+### External Authentication Identity References
+
+Supabase Auth is the default identity provider, but the application's PostgreSQL database is not assumed to be the same database used internally by Supabase Auth. Local development uses the Docker Compose PostgreSQL service; production may use Supabase Postgres or another managed PostgreSQL provider. Record the production database choice for each application.
+
+Treat the validated JWT `sub` as an external identity subject. By default, either store it in a unique `auth_subject`/`owner_subject` column or map (provider, subject) to an application-owned UUID in an identity mapping table. Use the application-owned UUID for internal foreign keys when an app user table exists.
+
+Create a foreign key to `auth.users` only when the application deliberately uses that same Supabase database and accepts the provider coupling, including its migration and row-level-security implications. Do not assume such a foreign key is available in a provider-independent deployment.
+
+A JWT subject is an external identity value, not automatically the primary key of an app-owned users table.
 
 ### Foreign Key Delete Policies
 

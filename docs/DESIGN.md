@@ -59,7 +59,7 @@ When important design decisions are unresolved, identify them explicitly rather 
 
 ### 2.2 Record the Visual System
 
-Once the direction is established, document it in this file.
+Once the direction is established, document it in the project-specific `.agents/context/DESIGN.md`. This `docs/DESIGN.md` file is reusable starter guidance and must remain project-agnostic.
 
 The project-specific design system must define:
 
@@ -137,7 +137,7 @@ For a genuinely new application or major visual redesign:
 - Use Impeccable to explore and resolve the visual direction before building the full interface.
 - Use a design brief or shape workflow when the design needs deliberate planning.
 - Review the selected direction before expanding it across the application.
-- Record the approved visual system in `DESIGN.md`.
+- Record the approved visual system in `.agents/context/DESIGN.md`, not in this reusable starter standards file.
 
 Do not interpret this as requiring a separate design exercise before every small component or feature.
 
@@ -214,17 +214,18 @@ Impeccable maintains product and design context separately.
 For projects using this documentation structure:
 
 - `docs/PRD.md`: authoritative product requirements.
-- `docs/PRODUCT.md`: supplemental Impeccable product context, derived from the PRD.
-- `docs/DESIGN.md`: visual system and design conventions.
+- `docs/DESIGN.md`: reusable starter design standards; do not overwrite them with project-specific tokens.
+- `.agents/context/PRODUCT.md`: supplemental Impeccable product context derived from the PRD.
+- `.agents/context/DESIGN.md`: the application's approved, project-specific visual system.
 - `.impeccable/design.json`: generated design metadata; do not edit manually.
 - `.impeccable/surfaces/`: optional page-specific design briefs.
 
-`PRODUCT.md` is supplemental tool context, not a replacement for the project's PRD.
+The files under `.agents/context/` are project-specific context, not replacements for `docs/PRD.md` or `docs/DESIGN.md`. Run the Impeccable document workflow against `.agents/context/DESIGN.md`. Never point it at `docs/DESIGN.md`.
 
 When the project changes:
 
 - Update product context when users, goals or requirements change.
-- Update design context when the approved visual system changes.
+- Update `.agents/context/DESIGN.md` when the approved project visual system changes; update `docs/DESIGN.md` only when reusable starter standards themselves change.
 - Revisit page-specific briefs when their purpose changes.
 - Refresh generated design metadata using Impeccable's documented workflow.
 
