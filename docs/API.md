@@ -128,6 +128,7 @@ Rules:
 - Define explicit request schemas.
 - Validate at the API boundary.
 - Reject invalid types and malformed payloads.
+- Normalize syntactically malformed JSON/body-decoding failures to HTTP 400. Successfully parsed payloads that fail Pydantic schema, type or constraint validation return HTTP 422. FastAPI defaults may require a custom validation handler to preserve this distinction; test both paths.
 - Apply reasonable length, range and collection-size constraints.
 - Avoid accepting unrestricted dictionaries when the expected structure is known.
 - Do not expose SQLAlchemy ORM models directly as request contracts.
@@ -245,6 +246,8 @@ Standard fields:
 - `instance`: URI identifying the occurrence, when useful.
 
 The application may add extension fields such as `code`, `request_id` and `errors`.
+
+Keep shared API error schemas, including `ProblemDetails` and validation-error extensions, in `app/api/schemas.py`. Exception handlers control runtime responses but do not automatically document each error in OpenAPI. Declare reusable Problem Details response models and status codes on relevant route/router operations so the generated contract contains these responses.
 
 ### Example error response
 
@@ -375,10 +378,10 @@ Never grant administrative access merely because a token contains a generic auth
 The global API dependency layer may provide:
 
 - `get_current_user`: Requires a valid authenticated identity.
-- `get_optional_user`: Resolves identity when a valid token is present, otherwise returns an anonymous identity where explicitly supported.
+- `get_optional_user`: On an endpoint explicitly allowing anonymous access, returns an anonymous/`None` identity only when the Authorization header is absent. If a header is supplied but malformed, unsupported, invalid or expired, return HTTP 401; never silently downgrade an invalid token to anonymous.
 - `get_db`: Provides a request-scoped asynchronous database session.
 
-Use authentication dependencies consistently rather than implementing token parsing separately inside every router.
+Use authentication dependencies consistently rather than implementing token parsing separately inside every router. A protected endpoint with no token returns HTTP 401. An optional-auth endpoint may proceed anonymously only when no token was supplied.
 
 ### 7.6 Authorization
 
@@ -425,9 +428,24 @@ GET /api/v1/projects?limit=20&cursor=<opaque_cursor>
 
 Choose the approach based on the feature's actual query patterns. Do not implement both automatically for every endpoint.
 
-### 8.2 Pagination Response
+### 8.2 Pagination Response Shapes
 
-Use a consistent collection response:
+Keep the outer collection envelope stable, but use metadata that matches the selected strategy. Do not expose cursor-only fields on offset endpoints or imply that an offset endpoint supports cursors.
+
+**Offset response:**
+
+```json
+{
+  "items": [],
+  "pagination": {
+    "limit": 20,
+    "offset": 40,
+    "has_more": true
+  }
+}
+```
+
+**Cursor response:**
 
 ```json
 {
@@ -442,9 +460,9 @@ Use a consistent collection response:
 
 Rules:
 
+- Use one pagination strategy and one corresponding response schema per endpoint.
 - Use a sensible default page size, such as 20.
 - Enforce a maximum page size, such as 100, configurable where needed.
-- Do not assume every endpoint should use the same pagination strategy.
 - Avoid calculating an exact total count when it is expensive and not required.
 - Cursors must be opaque API values, not trusted SQL fragments.
 - Cursor pagination must use stable ordering and a deterministic tie-breaker.
@@ -545,7 +563,7 @@ Configure CORS using an explicit list of trusted frontend origins.
 
 Rules:
 
-- Do not use unrestricted `*` origins in production when authenticated requests require credentials or custom authorization headers.
+- Use an explicit trusted-origin allowlist in production. Do not combine wildcard origins with credentialed CORS requests (`allow_credentials=true`). A manually supplied Authorization header is not itself the Fetch credentials mode; explicitly allow the Authorization header in CORS configuration when bearer-token requests need it.
 - Configure allowed methods and headers deliberately.
 - Allow the `Authorization` and `Content-Type` headers when required.
 - Expose required response headers such as `X-Request-ID`.

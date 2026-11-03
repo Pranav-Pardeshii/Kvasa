@@ -87,12 +87,14 @@ backend/
 │   │   └── middleware.py
 │   │
 │   ├── api/
+│   │   ├── schemas.py
 │   │   └── v1/
 │   │       ├── router.py
 │   │       └── deps.py
 │   │
 │   ├── modules/
 │   │   ├── users/
+│   │   │   ├── public.py
 │   │   │   ├── router.py
 │   │   │   ├── schemas.py
 │   │   │   ├── service.py
@@ -101,6 +103,7 @@ backend/
 │   │   │   └── domain/
 │   │   │
 │   │   └── projects/
+│   │       ├── public.py
 │   │       ├── router.py
 │   │       ├── schemas.py
 │   │       ├── service.py
@@ -111,7 +114,8 @@ backend/
 │   └── infrastructure/
 │       ├── database/
 │       │   ├── session.py
-│       │   └── base.py
+│       │   ├── base.py
+│       │   └── model_registry.py
 │       │
 │       ├── auth/
 │       │   └── supabase.py
@@ -142,7 +146,7 @@ backend/
 |---|---|
 | `main.py` | Application creation, lifespan and top-level registration |
 | `core/` | Cross-cutting application configuration, exceptions and logging |
-| `api/` | API versioning, router aggregation and global dependencies |
+| `api/` | Shared API schemas, versioning, router aggregation and global dependencies |
 | `modules/` | Business features and their internal components |
 | `infrastructure/` | Database connections and external service adapters |
 | `migrations/` | Alembic database migrations |
@@ -155,6 +159,7 @@ A feature module may contain:
 
 | File or directory | Responsibility |
 |---|---|
+| `public.py` | Deliberate public interface for cross-feature use; export only stable application-level operations or types |
 | `router.py` | HTTP endpoints and request handling |
 | `schemas.py` | Pydantic request and response models |
 | `service.py` | Use cases, business orchestration and transaction boundaries |
@@ -190,8 +195,13 @@ Enforce these rules:
 7. Feature modules must not import one another's internal implementation details.
 8. Shared code must not import feature modules.
 9. Circular dependencies are prohibited.
+10. Each feature exposes deliberate cross-feature contracts through its `public.py` module (or a documented package-level public API).
+11. Other features may import only that public surface, never another feature's router, service, repository, ORM model or private module.
+12. The explicit Alembic model registry may import feature model modules solely to register shared metadata; this is a documented infrastructure exception, not a runtime feature dependency.
 
-For cross-feature operations, use explicit service interfaces or a higher-level orchestration service. Do not solve circular imports with lazy imports or arbitrary utility modules.
+For cross-feature operations, call a documented public interface or use a higher-level orchestration service. Do not solve circular imports with lazy imports or arbitrary utility modules.
+
+Use Import Linter as the single static checker for Python module boundaries. Configure forbidden/protected module contracts after the reference feature layout exists and enforce them in CI. Do not add Tach in parallel for the same responsibility.
 
 Do not introduce interfaces, base classes or dependency-injection frameworks without a concrete need.
 
@@ -242,6 +252,8 @@ Security requirements:
 - Verify the token signature and relevant claims, including issuer, audience and expiration.
 - Use supported verification libraries and Supabase's appropriate signing-key verification mechanism.
 - Never trust user IDs supplied by the frontend as proof of identity.
+- Treat the validated JWT `sub` as an external identity subject; map it to an application-owned principal or persist it as `auth_subject`/`owner_subject`.
+- Do not assume the application's PostgreSQL database is the same Supabase-managed database or can reference `auth.users`.
 - Enforce resource ownership and role permissions on the backend.
 - Do not implement a separate password or refresh-token system unless explicitly required.
 
