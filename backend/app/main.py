@@ -1,0 +1,58 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.api.v1.router import api_router
+from app.core.config import Settings, get_settings
+from app.infrastructure.database.session import (
+    create_database_engine,
+    create_session_factory,
+)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    resolved_settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
+        engine: AsyncEngine | None = None
+        if resolved_settings.database_url:
+            engine = create_database_engine(resolved_settings.database_url)
+            application.state.db_engine = engine
+            application.state.session_factory = create_session_factory(engine)
+        else:
+            application.state.db_engine = None
+            application.state.session_factory = None
+
+        try:
+            yield
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
+    application = FastAPI(
+        title=resolved_settings.project_name,
+        version="0.1.0",
+        description="Starter API. Product-specific routes are added from the PRD.",
+        lifespan=lifespan,
+    )
+    application.state.settings = resolved_settings
+
+    if resolved_settings.cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+            expose_headers=["X-Request-ID"],
+        )
+
+    application.include_router(api_router, prefix="/api/v1")
+    return application
+
+
+app = create_app()

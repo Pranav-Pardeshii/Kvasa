@@ -1,0 +1,5 @@
+"""Alembic model registry.
+
+Import each feature model module here so Alembic can inspect shared metadata.
+This module must never be imported by application runtime code.
+"""
