@@ -1,21 +1,25 @@
 # Project Starter
 
-A reusable full-stack starter for applications built with **FastAPI, PostgreSQL, React, Vite and TypeScript**. It starts as a modular monolith and adds optional infrastructure only when a real product requirement justifies it.
+A reusable full-stack starter for applications built with **FastAPI, PostgreSQL, React, Vite and TypeScript**. It starts as a feature-first modular monolith and adds optional infrastructure only when a real product requirement justifies it.
 
-This repository is intended to become a GitHub template after the scaffold, its quality gates and a reference feature have been validated. Each new project must replace the starter PRD with its own product requirements before substantial feature implementation.
+The repository includes a small authenticated Projects reference feature. Treat it as an executable example of the intended boundaries, not a product requirement every project must keep.
 
 ## Current state
 
-The repository currently contains:
+Included:
+- Python 3.14 / Node.js 26 runtime pins and committed dependency lockfiles.
+- FastAPI application factory, async SQLAlchemy sessions and Alembic migrations.
+- Supabase Auth in the browser with independent asymmetric JWT verification in FastAPI.
+- Projects create, list, read, update and delete endpoints with owner scoping.
+- A React Projects screen with sign-in/sign-up, loading/error states and CRUD interactions.
+- PostgreSQL-backed integration tests and deterministic JWKS/JWT verifier tests.
+- GitHub Actions for backend, frontend, migration and security checks.
 
-- Engineering and agent instructions with progressive disclosure.
-- A FastAPI application factory, async SQLAlchemy session lifecycle and Alembic baseline.
-- A minimal React/Vite/TypeScript shell.
-- Committed Python and pnpm dependency lockfiles.
-- GitHub Actions checks for the currently implemented backend and frontend quality gates.
-- Gitleaks secret scanning, Python and frontend dependency audits, and weekly Dependabot updates.
-
-The authenticated Projects reference feature is not implemented yet. The current CI does **not** claim to cover PostgreSQL integration/migration tests, frontend behavioral tests, generated API type drift, browser E2E or accessibility checks. Add those with the reference feature before treating this as a production-ready template.
+Still intentionally out of scope:
+- Organization/team tenancy, invitations, project sharing and roles beyond account ownership.
+- Legacy HS256 Supabase JWT-secret verification. Configure asymmetric ES256 or RS256 signing keys.
+- Production deployment, Docker images, background workers and optional infrastructure.
+- Full browser E2E and automated accessibility scanning.
 
 ## Runtime baseline
 
@@ -27,16 +31,15 @@ The authenticated Projects reference feature is not implemented yet. The current
 | pnpm | 12.17.0 |
 | PostgreSQL | 18.6 |
 
-Runtime lines are pinned in `.python-version`, `.nvmrc` and `frontend/package.json`. Patch releases should be updated deliberately and lockfiles regenerated when dependencies change.
+Runtime lines are pinned in `.python-version`, `.nvmrc` and `frontend/package.json`.
 
-## First-time setup
-
-### 1. Prerequisites
+### Prerequisites
 
 Install Docker Engine/Desktop, Python 3.14, uv 0.13.x, Node.js 26 and pnpm 12.17.0.
 
 Check versions:
 
+**Bash:**
 ```bash
 python --version
 uv --version
@@ -45,139 +48,242 @@ pnpm --version
 docker --version
 ```
 
-### 2. Configure environment
+**PowerShell:**
+```powershell
+python --version
+uv --version
+node --version
+pnpm --version
+docker --version
+```
 
-From the repository root:
+## Configure the application
 
+Copy the root environment template:
+
+**Bash:**
 ```bash
 cp .env.example .env
 ```
 
-The example values are for local development only. Never use them in a deployed environment.
+**PowerShell:**
+```powershell
+Copy-Item .env.example .env
+```
 
-### 3. Start PostgreSQL
+Configure these values in the root `.env`:
 
+- `DB_PORT`: Docker Compose database host port (defaults to `5432`). Change this if port 5432 is already bound on your host.
+- `APP_DATABASE_URL`: local application database.
+- `APP_TEST_DATABASE_URL`: a dedicated test database; never point it at production.
+- `APP_SUPABASE_URL`: Supabase project URL, used by the backend JWKS verifier.
+- `APP_SUPABASE_JWT_AUDIENCE`: normally `authenticated`.
+- `VITE_SUPABASE_URL`: same Supabase project URL for the browser client.
+- `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase publishable key. This is designed to be public; never place a secret/service-role key in a `VITE_*` variable.
+- `VITE_API_BASE_URL`: defaults to `/api/v1`; Vite proxies `/api` to the local FastAPI server.
+
+Supabase must use an asymmetric JWT signing key (ES256 or RS256). The backend verifies token signature, issuer, audience, expiration and subject using the public JWKS endpoint. It refreshes keys on cache expiry and when an unfamiliar `kid` is encountered. Legacy HS256 signing is deliberately not accepted by default.
+
+The reference feature stores the validated JWT `sub` in `projects.owner_subject`. It does not assume the local application database is the Supabase Auth database or create foreign keys to `auth.users`.
+
+## Start the application
+
+### 1. Start PostgreSQL
+
+From the repository root:
+
+**Bash / PowerShell:**
 ```bash
 docker compose up -d db
 docker compose ps
 ```
 
-Wait until the database health check reports healthy before starting backend commands.
+### 2. Apply migrations and run the backend
 
-### 4. Bootstrap and run the backend
-
-From `backend/`:
-
+**Bash:**
 ```bash
+cd backend
 uv sync --locked
+uv run --locked alembic upgrade head
 uv run --locked uvicorn app.main:app --reload
 ```
 
-Backend endpoints:
+**PowerShell:**
+```powershell
+Set-Location backend
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked uvicorn app.main:app --reload
+```
 
-- Liveness: http://localhost:8000/api/v1/health/live
-- Readiness (checks PostgreSQL): http://localhost:8000/api/v1/health/ready
-- OpenAPI: http://localhost:8000/openapi.json
-- Swagger UI: http://localhost:8000/docs
+API documentation: http://localhost:8000/docs
 
-Backend checks from `backend/`:
+Health endpoints:
+- http://localhost:8000/api/v1/health/live
+- http://localhost:8000/api/v1/health/ready
 
+Export a static OpenAPI snapshot without starting Uvicorn or connecting to PostgreSQL:
+
+**Bash:**
 ```bash
+uv run --locked python scripts/export_openapi.py
+```
+
+**PowerShell:**
+```powershell
+uv run --locked python scripts/export_openapi.py
+```
+
+The default output is `frontend/openapi/openapi.json`. The script resolves paths relative to itself, so it can be run from any working directory.
+
+### 3. Run the frontend
+
+From the repository root in another terminal:
+
+**Bash:**
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+**PowerShell:**
+```powershell
+Set-Location frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open http://localhost:5173.
+
+## Reference Projects API
+
+All routes are under `/api/v1/projects` and require a valid Supabase bearer token.
+
+| Method | Route | Behavior |
+|---|---|---|
+| POST | `/projects` | Create a project owned by the authenticated subject |
+| GET | `/projects` | List only the caller's projects (offset pagination, max 100) |
+| GET | `/projects/{project_id}` | Read one owned project |
+| PATCH | `/projects/{project_id}` | Update name and/or description |
+| DELETE | `/projects/{project_id}` | Delete an owned project |
+
+A user cannot provide or change `owner_subject`. A project belonging to another subject is returned as 404 to avoid disclosing whether the record exists. Successful delete returns 204.
+
+## Test the application
+
+Run all automated checks (backend and frontend) using the cross-platform check script from the repository root:
+
+**Bash / PowerShell:**
+```bash
+python scripts/check.py
+```
+
+The backend unit and authentication tests do not need live Supabase credentials. JWT verification tests generate a temporary RSA key and serve a deterministic JWKS document through an in-memory HTTP transport.
+
+The PostgreSQL integration tests require a dedicated local database. Create it once in the Docker PostgreSQL instance:
+
+**Bash / PowerShell:**
+```bash
+docker compose exec db createdb -U starter -O starter starter_test
+```
+
+Then, from `backend/`, set the test database URL for the migration/test process:
+
+**Bash:**
+```bash
+cd backend
+export APP_DATABASE_URL="postgresql+asyncpg://starter:starter@localhost:5432/starter_test"
+export APP_TEST_DATABASE_URL=$APP_DATABASE_URL
+uv run --locked alembic upgrade head
+uv run --locked alembic check
 uv run --locked pytest --cov=app --cov-report=term-missing
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked pyright
 ```
 
-Export a static OpenAPI snapshot without starting Uvicorn or connecting to PostgreSQL:
-
-```bash
-uv run --locked python scripts/export_openapi.py
+**PowerShell:**
+```powershell
+Set-Location backend
+$env:APP_DATABASE_URL = "postgresql+asyncpg://starter:starter@localhost:5432/starter_test"
+$env:APP_TEST_DATABASE_URL = $env:APP_DATABASE_URL
+uv run --locked alembic upgrade head
+uv run --locked alembic check
+uv run --locked pytest --cov=app --cov-report=term-missing
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked pyright
 ```
 
-The default output is `frontend/openapi/openapi.json`. The script resolves paths relative to itself, so it can be run from any working directory.
+The integration tests skip with an explicit reason when `APP_TEST_DATABASE_URL` is not set. They must never fall back to the development or production database.
 
-### 5. Bootstrap and run the frontend
+Frontend checks from `frontend/`:
 
-In another terminal, from `frontend/`:
-
+**Bash:**
 ```bash
+cd frontend
 pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Frontend commands:
-
-```bash
 pnpm typecheck
 pnpm format:check
+pnpm test:run
 pnpm build
-pnpm preview
 ```
 
-The frontend is available at http://localhost:5173.
+**PowerShell:**
+```powershell
+Set-Location frontend
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm format:check
+pnpm test:run
+pnpm build
+```
 
 ## CI and security
 
-GitHub Actions runs on pull requests, pushes to `main`, manual dispatch and a weekly schedule.
-
-The current workflow runs:
-
-- Backend: frozen dependency sync, pytest with coverage output, Ruff lint/format and strict Pyright.
-- Frontend: frozen dependency install, TypeScript check, Prettier and production build.
-- Dependency audit: pip-audit against a requirements export from the locked Python dependency graph, and pnpm audit against the frontend lockfile.
-- Secret scanning: Gitleaks scans the full Git history.
-
-Dependabot checks GitHub Actions, Python and frontend package updates weekly. Security findings must be reviewed and fixed or explicitly risk-accepted; do not suppress advisories just to make the workflow green.
-
-As the application grows, extend CI with real PostgreSQL integration and migration tests, frontend unit/component tests, OpenAPI client drift checks, Playwright workflows and accessibility checks. These are intentionally not represented as passing gates until their harnesses and reference behavior exist.
+GitHub Actions runs:
+- Backend tests (including PostgreSQL integration tests) against a fresh PostgreSQL 18.6 service.
+- Alembic migrations and model/schema drift checking.
+- Ruff, strict Pyright and coverage output.
+- Frontend TypeScript, Prettier, Vitest and production build.
+- Gitleaks, pip-audit and pnpm audit.
+- Weekly Dependabot updates for GitHub Actions, Python and frontend packages.
 
 ## Repository map
 
 ```text
 .
-├── .agents/                 # Scoped coding-agent rules
-├── .github/                 # CI and dependency update automation
+├── .agents/                         # Scoped coding-agent rules
+├── .github/                         # CI and dependency updates
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # Versioned HTTP routes and shared schemas
-│   │   ├── core/             # Settings and cross-cutting concerns
-│   │   └── infrastructure/   # Database and external adapters
-│   ├── migrations/           # Alembic revisions
-│   ├── scripts/              # Local developer scripts
-│   └── tests/
-├── docs/                     # Product and engineering standards
-├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   └── features/
-│   └── index.html
-└── compose.yaml              # Local PostgreSQL only
+│   │   ├── api/                     # Versioned API and response contracts
+│   │   ├── core/                    # Configuration, middleware, and exception handling
+│   │   ├── infrastructure/
+│   │   │   ├── auth/                # Supabase JWT/JWKS adapter
+│   │   │   └── database/             # SQLAlchemy and session lifecycle
+│   │   └── modules/projects/         # Projects feature boundary
+│   ├── migrations/
+│   ├── scripts/                     # Local developer scripts
+│   └── tests/                       # Unit, API and PostgreSQL integration tests
+├── docs/                            # Product and engineering standards
+├── frontend/src/
+│   ├── app/
+│   ├── features/auth/
+│   ├── features/projects/
+│   └── lib/
+├── scripts/                         # Repository automation scripts (check.py)
+└── compose.yaml
 ```
 
-## Before starting a new product
+## Start a new product from this repository
 
-1. Clone this repository (or create a repository from the template once it is published).
+1. Clone the repository.
 2. Replace `docs/PRD.md` with the new product's requirements; keep the filename.
-3. Review `docs/DECISIONS.md` and adapt the architecture only when requirements justify it.
-4. Create the product-specific Impeccable context under `.agents/context/`.
-5. Update `docs/PROGRESS.md` to reflect the new project's actual state.
-6. Implement and test a vertical slice before adding optional infrastructure.
+3. Decide whether to retain, adapt or remove the Projects reference feature based on that PRD.
+4. Review `docs/DECISIONS.md` and record significant architectural deviations.
+5. Implement product-specific vertical slices with corresponding tests.
+6. Update `docs/PROGRESS.md` to reflect the actual state.
 
-## Engineering guidance
-
-- `AGENTS.md` defines the global agent workflow.
-- `.agents/rules/` contains focused rules loaded for relevant tasks.
-- `docs/ARCHITECTURE.md` defines module boundaries.
-- `docs/API.md` defines HTTP, error, auth and pagination contracts.
-- `docs/DATABASE.md` defines persistence and transaction conventions.
-- `docs/DESIGN.md` defines reusable design standards.
-- `docs/TESTING.md` defines the quality strategy.
-- `docs/DECISIONS.md` records accepted architectural decisions.
-
-## Important limitations
-
-- The repository does not yet contain a complete authenticated feature.
-- Frontend linting and behavioral test tooling are not yet wired into the scaffold.
-- PostgreSQL integration/migration tests, generated API type synchronization, browser E2E and automated accessibility checks are not yet configured.
-- Production image and deployment configuration are intentionally not selected here.
+The Projects feature is an example and should not become a mandatory domain dependency in unrelated applications.

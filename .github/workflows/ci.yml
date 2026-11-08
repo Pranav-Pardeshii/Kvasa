@@ -20,11 +20,29 @@ jobs:
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
         working-directory: backend
+    env:
+      APP_ENVIRONMENT: test
+      APP_DATABASE_URL: postgresql+asyncpg://starter:starter@localhost:5432/starter_test
+      APP_TEST_DATABASE_URL: postgresql+asyncpg://starter:starter@localhost:5432/starter_test
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_DB: starter_test
+          POSTGRES_USER: starter
+          POSTGRES_PASSWORD: starter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U starter -d starter_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -39,6 +57,12 @@ jobs:
 
       - name: Install locked dependencies
         run: uv sync --locked --all-groups
+
+      - name: Apply migrations to a fresh PostgreSQL database
+        run: uv run --locked alembic upgrade head
+
+      - name: Check model and migration drift
+        run: uv run --locked alembic check
 
       - name: Run backend tests
         run: uv run --locked pytest --cov=app --cov-report=term-missing
@@ -85,6 +109,9 @@ jobs:
 
       - name: Prettier
         run: pnpm format:check
+
+      - name: Frontend tests
+        run: pnpm test:run
 
       - name: Production build
         run: pnpm build

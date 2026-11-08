@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -12,6 +13,7 @@ class Settings(BaseSettings):
         env_prefix="APP_",
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -19,7 +21,21 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     database_url: str | None = None
+    test_database_url: str | None = None
     cors_origins: list[str] = ["http://localhost:5173"]
+    supabase_url: str | None = None
+    supabase_jwt_audience: str = "authenticated"
+
+    @model_validator(mode="after")
+    def validate_production_configuration(self) -> "Settings":
+        if self.environment == "production":
+            if not self.database_url or not self.database_url.strip():
+                raise ValueError("database_url is required when environment is 'production'.")
+            if any("*" in origin for origin in self.cors_origins):
+                raise ValueError(
+                    "cors_origins may not contain '*' when environment is 'production'."
+                )
+        return self
 
 
 @lru_cache

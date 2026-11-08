@@ -245,7 +245,7 @@ Standard fields:
 - `detail`: Safe explanation of this particular occurrence.
 - `instance`: URI identifying the occurrence, when useful.
 
-The application may add extension fields such as `code`, `request_id` and `errors`.
+The application may add extension fields such as `code`, `request_id` and `errors`. *(Implemented in `backend/app/api/schemas.py` and `backend/app/core/exceptions.py`; see [docs/CAPABILITIES.md](CAPABILITIES.md).)*
 
 Keep shared API error schemas, including `ProblemDetails` and validation-error extensions, in `app/api/schemas.py`. Exception handlers control runtime responses but do not automatically document each error in OpenAPI. Declare reusable Problem Details response models and status codes on relevant route/router operations so the generated contract contains these responses.
 
@@ -534,7 +534,7 @@ Do not claim an endpoint is idempotent merely because it accepts a client-genera
 
 ## 10. Request Tracing and Headers
 
-Every API response should include a server-generated request identifier:
+Every API response should include a server-generated request identifier: *(Implemented in `backend/app/core/middleware.py`; see [docs/CAPABILITIES.md](CAPABILITIES.md).)*
 
 ```http
 X-Request-ID: req_01JXYZ123

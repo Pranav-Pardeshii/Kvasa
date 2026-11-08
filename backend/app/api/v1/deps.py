@@ -1,0 +1,59 @@
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
+
+from app.infrastructure.auth.supabase import (
+    AuthProviderUnavailable,
+    InvalidAccessToken,
+    SupabaseJWTVerifier,
+)
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class AuthenticatedPrincipal(BaseModel):
+    subject: str
+
+
+async def get_current_principal(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> AuthenticatedPrincipal:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A valid bearer access token is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    verifier: SupabaseJWTVerifier | None = getattr(
+        request.app.state,
+        "supabase_jwt_verifier",
+        None,
+    )
+    if verifier is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase authentication is not configured.",
+        )
+
+    try:
+        subject = await verifier.verify(credentials.credentials)
+    except InvalidAccessToken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="The supplied access token is invalid or expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except AuthProviderUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication verification is temporarily unavailable.",
+        ) from exc
+
+    return AuthenticatedPrincipal(subject=subject)
+
+
+CurrentPrincipal = Annotated[AuthenticatedPrincipal, Depends(get_current_principal)]
