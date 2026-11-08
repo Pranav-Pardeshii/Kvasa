@@ -16,7 +16,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-database_url = settings.database_url or config.get_main_option("sqlalchemy.url")
+database_url = settings.database_url
 if not database_url:
     raise RuntimeError("APP_DATABASE_URL must be configured before running migrations.")
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
