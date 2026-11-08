@@ -2,11 +2,20 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
+from app.core.exceptions import (
+    http_exception_handler,
+    request_validation_exception_handler,
+    unhandled_exception_handler,
+)
+from app.core.middleware import RequestIdMiddleware
+from app.infrastructure.auth.supabase import SupabaseJWTVerifier
 from app.infrastructure.database.session import (
     create_database_engine,
     create_session_factory,
@@ -19,27 +28,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         engine: AsyncEngine | None = None
-        if resolved_settings.database_url:
-            engine = create_database_engine(resolved_settings.database_url)
-            application.state.db_engine = engine
-            application.state.session_factory = create_session_factory(engine)
-        else:
-            application.state.db_engine = None
-            application.state.session_factory = None
-
+        verifier: SupabaseJWTVerifier | None = None
         try:
+            if resolved_settings.supabase_url:
+                verifier = SupabaseJWTVerifier(
+                    resolved_settings.supabase_url,
+                    audience=resolved_settings.supabase_jwt_audience,
+                )
+            if resolved_settings.database_url:
+                engine = create_database_engine(resolved_settings.database_url)
+                application.state.db_engine = engine
+                application.state.session_factory = create_session_factory(engine)
+            else:
+                application.state.db_engine = None
+                application.state.session_factory = None
+
+            application.state.supabase_jwt_verifier = verifier
             yield
         finally:
+            if verifier is not None:
+                await verifier.aclose()
             if engine is not None:
                 await engine.dispose()
 
     application = FastAPI(
         title=resolved_settings.project_name,
         version="0.1.0",
-        description="Starter API. Product-specific routes are added from the PRD.",
+        description="Starter API with a reference Projects feature.",
         lifespan=lifespan,
+        exception_handlers={
+            StarletteHTTPException: http_exception_handler,
+            RequestValidationError: request_validation_exception_handler,
+            Exception: unhandled_exception_handler,
+        },
     )
     application.state.settings = resolved_settings
+
+    # RequestIdMiddleware is registered first so CORSMiddleware (registered below) is outermost
+    application.add_middleware(RequestIdMiddleware)
 
     if resolved_settings.cors_origins:
         application.add_middleware(
@@ -48,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_credentials=False,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-            expose_headers=["X-Request-ID"],
+            expose_headers=["X-Request-ID", "Location"],
         )
 
     application.include_router(api_router, prefix="/api/v1")
