@@ -1,10 +1,14 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, Index, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.database.base import Base
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class Project(Base):
@@ -18,11 +22,13 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        default=_utc_now,
         server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        default=_utc_now,
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=_utc_now,
     )

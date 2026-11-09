@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter
 from httpx import ASGITransport, AsyncClient
 
-from app.api.v1.deps import CurrentPrincipal
+from app.api.v1.deps import CurrentPrincipal, OptionalPrincipal
 from app.core.config import Settings
 from app.infrastructure.auth.supabase import (
     AuthProviderUnavailable,
@@ -46,10 +46,13 @@ async def build_test_client(
     async def protected_endpoint(principal: CurrentPrincipal) -> dict[str, str]:
         return {"subject": principal.subject}
 
+    @router.get("/test-optional")
+    async def optional_endpoint(principal: OptionalPrincipal) -> dict[str, str | None]:
+        return {"subject": principal.subject if principal else None}
+
     application.include_router(router)
 
     async with application.router.lifespan_context(application):
-        # Fake verifier is installed after lifespan startup to avoid being overwritten by create_app lifespan.
         application.state.supabase_jwt_verifier = verifier
         async with AsyncClient(
             transport=ASGITransport(app=application, raise_app_exceptions=False),
@@ -158,3 +161,33 @@ async def test_valid_token_returns_200_and_principal() -> None:
     assert response.status_code == 200
     assert response.json() == {"subject": expected_subject}
     assert "X-Request-ID" in response.headers
+
+
+async def test_optional_principal_allows_anonymous_when_header_absent() -> None:
+    async with build_test_client(None) as client:
+        response = await client.get("/test-optional")
+
+    assert response.status_code == 200
+    assert response.json() == {"subject": None}
+
+
+async def test_optional_principal_verifies_token_when_header_present() -> None:
+    async with build_test_client(FakeVerifier(mode="valid", subject="opt-user-1")) as client:
+        response = await client.get(
+            "/test-optional",
+            headers={"Authorization": "Bearer valid-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"subject": "opt-user-1"}
+
+
+async def test_optional_principal_rejects_invalid_token_with_401() -> None:
+    async with build_test_client(FakeVerifier(mode="invalid")) as client:
+        response = await client.get(
+            "/test-optional",
+            headers={"Authorization": "Bearer invalid-token"},
+        )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "authentication_required"

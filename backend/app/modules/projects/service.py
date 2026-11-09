@@ -25,13 +25,13 @@ class ProjectService:
         owner_subject: str,
         data: ProjectCreate,
     ) -> ProjectResponse:
-        async with self.session.begin():
-            project = Project(
-                owner_subject=owner_subject,
-                name=data.name,
-                description=data.description,
-            )
-            created = await self.repository.create(project)
+        project = Project(
+            owner_subject=owner_subject,
+            name=data.name,
+            description=data.description,
+        )
+        created = await self.repository.create(project)
+        await self.session.commit()
         return ProjectResponse.model_validate(created)
 
     async def list(
@@ -64,22 +64,22 @@ class ProjectService:
         owner_subject: str,
         data: ProjectUpdate,
     ) -> ProjectResponse:
-        async with self.session.begin():
-            project = await self.repository.get_for_owner(project_id, owner_subject)
-            if project is None:
-                self._not_found()
-            updated = await self.repository.update(
-                project,
-                data.model_dump(exclude_unset=True),
-            )
+        project = await self.repository.get_for_owner(project_id, owner_subject)
+        if project is None:
+            self._not_found()
+        updated = await self.repository.update(
+            project,
+            data.model_dump(exclude_unset=True),
+        )
+        await self.session.commit()
         return ProjectResponse.model_validate(updated)
 
     async def delete(self, project_id: UUID, owner_subject: str) -> None:
-        async with self.session.begin():
-            project = await self.repository.get_for_owner(project_id, owner_subject)
-            if project is None:
-                self._not_found()
-            await self.repository.delete(project)
+        project = await self.repository.get_for_owner(project_id, owner_subject)
+        if project is None:
+            self._not_found()
+        await self.repository.delete(project)
+        await self.session.commit()
 
     @staticmethod
     def _not_found() -> NoReturn:

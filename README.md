@@ -7,7 +7,7 @@ The repository includes a small authenticated Projects reference feature. Treat 
 ## Current state
 
 Included:
-- Python 3.14 / Node.js 26 runtime pins and committed dependency lockfiles.
+- Python 3.13 / Node.js 22 runtime pins and committed dependency lockfiles.
 - FastAPI application factory, async SQLAlchemy sessions and Alembic migrations.
 - Supabase Auth in the browser with independent asymmetric JWT verification in FastAPI.
 - Projects create, list, read, update and delete endpoints with owner scoping.
@@ -25,17 +25,17 @@ Still intentionally out of scope:
 
 | Tool | Baseline |
 |---|---|
-| Python | 3.14 |
+| Python | 3.13 |
 | uv | 0.13.x |
-| Node.js | 26 |
-| pnpm | 12.17.0 |
-| PostgreSQL | 18.6 |
+| Node.js | 22 (>=22.12.0) |
+| pnpm | 10.6.5 |
+| PostgreSQL | 17.4 |
 
 Runtime lines are pinned in `.python-version`, `.nvmrc` and `frontend/package.json`.
 
 ### Prerequisites
 
-Install Docker Engine/Desktop, Python 3.14, uv 0.13.x, Node.js 26 and pnpm 12.17.0.
+Install Docker Engine/Desktop, Python 3.13, uv 0.13.x, Node.js 22 and pnpm 10.6.5.
 
 Check versions:
 
@@ -75,7 +75,7 @@ Configure these values in the root `.env`:
 
 - `DB_PORT`: Docker Compose database host port (defaults to `5432`). Change this if port 5432 is already bound on your host.
 - `APP_DATABASE_URL`: local application database.
-- `APP_TEST_DATABASE_URL`: a dedicated test database; never point it at production.
+- `APP_TEST_DATABASE_URL`: a dedicated test database (pre-configured in `.env.example` as `postgresql+asyncpg://starter:starter@localhost:5432/starter_test`); never point it at production.
 - `APP_SUPABASE_URL`: Supabase project URL, used by the backend JWKS verifier.
 - `APP_SUPABASE_JWT_AUDIENCE`: normally `authenticated`.
 - `VITE_SUPABASE_URL`: same Supabase project URL for the browser client.
@@ -243,7 +243,7 @@ pnpm build
 ## CI and security
 
 GitHub Actions runs:
-- Backend tests (including PostgreSQL integration tests) against a fresh PostgreSQL 18.6 service.
+- Backend tests (including PostgreSQL integration tests) against a fresh PostgreSQL 17.4 service.
 - Alembic migrations and model/schema drift checking.
 - Ruff, strict Pyright and coverage output.
 - Frontend TypeScript, Prettier, Vitest and production build.
