@@ -46,6 +46,6 @@ This document tracks the current implementation status of tools, libraries, and 
 | **`request_id` in Problem Details body** | Installed | `backend/app/api/schemas.py:19`, `backend/app/core/exceptions.py:38,73,93` |
 | **`X-Request-ID` response header generation** | Installed | `backend/app/core/middleware.py:30-34`, `backend/app/core/exceptions.py:41,75,95` |
 | **Request tracing middleware** (`core/middleware.py`) | Installed | `backend/app/core/middleware.py:11-36`, `backend/app/main.py:65` |
-| **Optional auth dependency** (`get_optional_user`) | Not implemented | `backend/app/api/v1/deps.py` (defines only `get_current_principal`) |
+| **Optional auth dependency** (`get_optional_principal`) | Installed | `backend/app/api/v1/deps.py:59-67` |
 | **Contract generation script** (`pnpm gen:api`) | Not implemented | `frontend/package.json` (script absent) |
 

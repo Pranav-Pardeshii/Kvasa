@@ -31,7 +31,6 @@ PROJECT_ERRORS: dict[int | str, dict[str, Any]] = {
 
 @router.post(
     "",
-    response_model=ProjectResponse,
     status_code=status.HTTP_201_CREATED,
     responses=PROJECT_ERRORS,
 )
@@ -48,7 +47,6 @@ async def create_project(
 
 @router.get(
     "",
-    response_model=ProjectListResponse,
     responses=PROJECT_ERRORS,
 )
 async def list_projects(
@@ -66,7 +64,6 @@ async def list_projects(
 
 @router.get(
     "/{project_id}",
-    response_model=ProjectResponse,
     responses=PROJECT_ERRORS,
 )
 async def get_project(
@@ -79,7 +76,6 @@ async def get_project(
 
 @router.patch(
     "/{project_id}",
-    response_model=ProjectResponse,
     responses=PROJECT_ERRORS,
 )
 async def update_project(
