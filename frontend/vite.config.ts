@@ -5,6 +5,17 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   envDir: "..",
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom", "react-router"],
+          supabase: ["@supabase/supabase-js"],
+          query: ["@tanstack/react-query"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

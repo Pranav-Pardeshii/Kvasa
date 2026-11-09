@@ -12,6 +12,8 @@ import {
 } from "../api/projects-api";
 import { ProjectForm } from "../components/project-form";
 
+const PAGE_SIZE = 20;
+
 export function ProjectsPage() {
   const { configured, loading, session, signOut } = useAuth();
   const queryClient = useQueryClient();
@@ -56,6 +58,10 @@ export function ProjectsPage() {
     mutationFn: (projectId: string) => deleteProject(token, projectId),
     onSuccess: async () => {
       setPendingDeleteId(null);
+      const remainingOnPage = (projectsQuery.data?.items.length ?? 0) - 1;
+      if (remainingOnPage <= 0 && offset > 0) {
+        setOffset((prev) => Math.max(0, prev - PAGE_SIZE));
+      }
       await refreshProjects();
     },
   });
@@ -134,6 +140,7 @@ export function ProjectsPage() {
           <h2 id="create-title">New project</h2>
           <ProjectForm
             submitLabel="Create project"
+            resetOnSubmit
             busy={createMutation.isPending}
             error={createMutation.error?.message}
             onSubmit={async (input) => createMutation.mutateAsync(input).then(() => undefined)}
@@ -158,7 +165,7 @@ export function ProjectsPage() {
           )}
 
           <div className="project-grid">
-            {projectsQuery.data?.items.map((project) => (
+            {projectsQuery.data?.items.map((project: Project) => (
               <article className="project-card" key={project.id}>
                 {editingProjectId === project.id ? (
                   <>
@@ -250,16 +257,16 @@ export function ProjectsPage() {
                 className="button button-secondary"
                 type="button"
                 disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - 20))}
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
               >
                 Previous
               </button>
-              <span>Page {Math.floor(offset / 20) + 1}</span>
+              <span>Page {Math.floor(offset / PAGE_SIZE) + 1}</span>
               <button
                 className="button button-secondary"
                 type="button"
                 disabled={!projectsQuery.data.pagination.has_more}
-                onClick={() => setOffset(offset + 20)}
+                onClick={() => setOffset(offset + PAGE_SIZE)}
               >
                 Next
               </button>

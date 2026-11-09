@@ -7,6 +7,7 @@ type ProjectFormProps = {
   submitLabel: string;
   busy?: boolean;
   error?: string | null;
+  resetOnSubmit?: boolean;
   onSubmit: (value: ProjectInput) => Promise<void> | void;
   onCancel?: () => void;
 };
@@ -16,6 +17,7 @@ export function ProjectForm({
   submitLabel,
   busy = false,
   error,
+  resetOnSubmit = false,
   onSubmit,
   onCancel,
 }: ProjectFormProps) {
@@ -37,12 +39,18 @@ export function ProjectForm({
         name: normalizedName,
         description: description.trim() || null,
       });
-      setName("");
-      setDescription("");
+      if (resetOnSubmit) {
+        setName("");
+        setDescription("");
+      }
     } catch (cause) {
-      setLocalError(cause instanceof Error ? cause.message : "The project could not be saved.");
+      if (!error) {
+        setLocalError(cause instanceof Error ? cause.message : "The project could not be saved.");
+      }
     }
   }
+
+  const displayedError = localError || error;
 
   return (
     <form className="project-form" onSubmit={handleSubmit}>
@@ -67,9 +75,9 @@ export function ProjectForm({
           placeholder="What is this project for?"
         />
       </label>
-      {(localError || error) && (
+      {displayedError && (
         <p className="form-error" role="alert">
-          {localError || error}
+          {displayedError}
         </p>
       )}
       <div className="form-actions">
