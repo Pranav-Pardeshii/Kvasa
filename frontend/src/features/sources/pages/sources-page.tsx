@@ -4,6 +4,8 @@ import { BookOpen, GraduationCap, Import, Library, LogOut } from "lucide-react";
 
 import { AuthPanel } from "../../auth/auth-panel";
 import { useAuth } from "../../auth/auth-provider";
+import { createSession, type TeachingSessionDetail } from "../../sessions/api/sessions-api";
+import { TeachingStudio } from "../../sessions/pages/teaching-studio";
 import {
   deleteSource,
   getSourceDetail,
@@ -31,6 +33,9 @@ export function SourcesPage() {
   const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
   const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
   const [readingLoading, setReadingLoading] = useState(false);
+  const [activeSession, setActiveSession] = useState<TeachingSessionDetail | null>(null);
+  const [teachingLoading, setTeachingLoading] = useState(false);
+  const [teachingError, setTeachingError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -83,6 +88,21 @@ export function SourcesPage() {
       }
     } finally {
       setReadingLoading(false);
+    }
+  };
+
+  const handleStartTeaching = async (article: CuratedSource | SourceDetail) => {
+    if (!token) return;
+    setTeachingLoading(true);
+    setTeachingError(null);
+    try {
+      const sessionDetail = await createSession(token, article.id);
+      setActiveSession(sessionDetail);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
+      setTeachingError(msg);
+    } finally {
+      setTeachingLoading(false);
     }
   };
 
@@ -169,14 +189,19 @@ export function SourcesPage() {
 
       {/* Main Workspace Body */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-6">
-        {readingArticle ? (
+        {teachingError && (
+          <div className="flex items-center gap-2 p-3 bg-rose-950/80 border border-rose-800 rounded-xl text-rose-200 text-xs">
+            <span>{teachingError}</span>
+          </div>
+        )}
+
+        {activeSession ? (
+          <TeachingStudio initialSession={activeSession} onBack={() => setActiveSession(null)} />
+        ) : readingArticle ? (
           <EditorialReader
             article={readingArticle}
             onBack={() => setReadingArticle(null)}
-            onStartTeaching={() => {
-              // Slice 2 will launch the interactive Student AI teaching session
-              alert("Interactive Student AI Teaching Studio is arriving in Slice 2!");
-            }}
+            onStartTeaching={handleStartTeaching}
           />
         ) : (
           <>
@@ -223,8 +248,10 @@ export function SourcesPage() {
                 </button>
               </nav>
 
-              {readingLoading && (
-                <span className="text-xs text-blue-400 animate-pulse">Opening article...</span>
+              {(readingLoading || teachingLoading) && (
+                <span className="text-xs text-blue-400 animate-pulse">
+                  {teachingLoading ? "Launching Teaching Studio..." : "Opening article..."}
+                </span>
               )}
             </div>
 

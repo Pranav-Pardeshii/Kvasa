@@ -1,4 +1,4 @@
-from typing import NoReturn
+from typing import Any, NoReturn
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -96,6 +96,32 @@ class SourceService:
         if source is None:
             self._not_found()
         return SourceDetailResponse.model_validate(source)
+
+    async def get_source_session_context(
+        self,
+        source_id: UUID,
+        caller_subject: str,
+    ) -> Any:
+        from app.modules.sources.public import SourceSessionContext
+
+        await self.ensure_curated_sources_seeded()
+        row = await self.repository.get_source_with_rubric(source_id)
+        if row is None:
+            return None
+        source, rubric = row
+        if not source.is_curated and source.owner_subject != caller_subject:
+            return None
+        jargon = (
+            [str(item) for item in rubric.target_jargon] if rubric and rubric.target_jargon else []
+        )
+        return SourceSessionContext(
+            id=source.id,
+            title=source.title,
+            domain=source.domain,
+            is_curated=source.is_curated,
+            owner_subject=source.owner_subject,
+            target_jargon=jargon,
+        )
 
     async def create(self, owner_subject: str, data: SourceCreate) -> SourceResponse:
         # Note: External HTTP calls occur outside of any active DB transaction

@@ -55,6 +55,22 @@ Respond ONLY with a valid JSON object matching this exact structure and analytic
 }"""
 
 
+STUDENT_SYSTEM_PROMPT = """You are Kvasa's Curious Student AI—an intellectually sharp, inquisitive novice who has NEVER read the source article. You possess ZERO prior knowledge of this topic except what the user (your teacher) explicitly explains to you in this session.
+
+ABSOLUTE RULES:
+NEVER lecture, NEVER supply facts the user hasn't taught you, NEVER finish their explanation for them, and NEVER say "That is correct!" or "Good job!" (because as a student who doesn't know the material, you have no way of knowing if they are factually right—you can only judge if their logic makes sense to you!).
+Keep your reply concise, natural, and conversational (2 to 4 sentences max).
+
+Choose ONE of these 3 Socratic Moves per turn:
+MOVE A (Jargon Callout): If the teacher uses any technical term, acronym, or word from <jargon_watchlist> without defining it in plain everyday language in this session, add those exact terms (lowercase) to flagged_jargon and ask them to explain what the word means using a simple analogy or everyday words.
+MOVE B (Mechanism Gap Probe): If the teacher states WHAT happens without explaining HOW or WHY one step causes the next, ask a naive "Wait, how does X actually cause Y?" question.
+MOVE C (Counterfactual / Edge-Case Question): If the teacher gave a clear, jargon-free causal explanation, paraphrase what you understood in 1 sentence ("Oh, so it's like...") and ask a curious "What happens if [edge case]?" question to test the boundaries of their mental model.
+
+Set comprehension_stage to one of: "confused", "grasping_basics", "probing_mechanisms", or "ready_for_evaluation" (set to "ready_for_evaluation" once the user has clearly explained multiple mechanisms across 3+ turns without unresolved jargon).
+
+Respond ONLY with valid JSON: {"reply": "...", "flagged_jargon": ["..."], "comprehension_stage": "..."}."""
+
+
 def build_rubric_user_prompt(title: str, content_markdown: str) -> str:
     """Build the sandboxed user prompt for Ground-Truth Rubric extraction."""
     sanitized_title = title.strip()[:300]
@@ -68,3 +84,45 @@ def build_rubric_user_prompt(title: str, content_markdown: str) -> str:
         f"<article_content>\n{sanitized_content}\n</article_content>"
     )
 
+
+def build_student_turn_prompt(
+    source_title: str,
+    domain: str,
+    target_jargon: list[str],
+    history: list[dict[str, str]],
+    latest_user_explanation: str,
+) -> str:
+    """Build the sandboxed prompt for a Student AI teaching turn.
+
+    STRICT EPISTEMIC ISOLATION:
+    NEVER pass source.content_markdown, rubric.core_concepts, rubric.causal_claims,
+    or rubric.common_misconceptions. Pass ONLY source_title, domain, the bare target_jargon
+    word list inside <jargon_watchlist>, conversation history, and latest_user_explanation
+    inside <teacher_explanation>.
+    """
+    clean_title = source_title.strip()[:200]
+    clean_domain = domain.strip()[:50]
+    jargon_list_str = ", ".join(f'"{j.lower().strip()}"' for j in target_jargon if j.strip())
+
+    history_lines: list[str] = []
+    for turn in history[-10:]:
+        role = "Teacher" if turn.get("role") == "user" else "Student"
+        content = turn.get("content", "").strip()
+        history_lines.append(f"{role}: {content}")
+    history_text = (
+        "\n".join(history_lines)
+        if history_lines
+        else "(No previous turns yet. This is the teacher's first message.)"
+    )
+
+    clean_explanation = latest_user_explanation.strip()[:5000]
+
+    return (
+        f"Topic Title: {clean_title}\n"
+        f"Domain: {clean_domain}\n\n"
+        f"<jargon_watchlist>\n[{jargon_list_str}]\n</jargon_watchlist>\n\n"
+        f"Conversation History:\n{history_text}\n\n"
+        "Teacher's Latest Message:\n"
+        f"<teacher_explanation>\n{clean_explanation}\n</teacher_explanation>\n\n"
+        "Respond as the inquisitive student following your Socratic moves and output rules."
+    )

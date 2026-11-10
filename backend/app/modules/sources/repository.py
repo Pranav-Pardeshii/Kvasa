@@ -26,6 +26,18 @@ class SourceRepository:
         statement = select(Source).where(Source.id == source_id)
         return await self.session.scalar(statement)
 
+    async def get_source_with_rubric(self, source_id: UUID) -> tuple[Source, Rubric | None] | None:
+        statement = (
+            select(Source, Rubric)
+            .outerjoin(Rubric, Rubric.source_id == Source.id)
+            .where(Source.id == source_id)
+        )
+        result = await self.session.execute(statement)
+        row = result.first()
+        if row is None:
+            return None
+        return row[0], row[1]
+
     async def get_for_owner(self, source_id: UUID, owner_subject: str) -> Source | None:
         statement = select(Source).where(
             Source.id == source_id,
