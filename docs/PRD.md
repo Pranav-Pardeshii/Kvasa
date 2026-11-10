@@ -1,198 +1,365 @@
 # Product Requirements Document
 
-> Starter template: replace this document with the requirements for the application created from this repository. Keep it as docs/PRD.md after cloning. Do not begin substantial implementation until the essential product intent, scope, permissions and acceptance criteria are clear.
+**Status:** Authoritative Product Specification  
+**Product:** Kvasa (Open-Source Learn-by-Teaching AI Platform)  
+**Version:** 1.0.0  
+**Last Updated:** 2026-11-10  
 
-## 1. Product summary
+---
 
-**Working name:**  
-**One-sentence description:**  
-**Product type/platform:**  
-**Primary outcome for the user:**  
+## 1. Product Summary
 
-Explain what the product is, who it serves and what outcome it enables. Avoid implementation details unless they constrain the product.
+**Working name:** Kvasa (`kvasa`)  
+**One-sentence description:** An open-source learn-by-teaching AI platform that turns passive readers into deep masters through the Feynman Technique, epistemically isolated student dialogue, and an interactive personal Knowledge Graph.  
+**Product type/platform:** Responsive Web Application (FastAPI backend + React/Vite/TypeScript frontend + PostgreSQL/pgvector).  
+**Primary outcome for the user:** Transform superficial understanding into verified conceptual mastery by teaching an AI student, receiving objective rubric-based evaluation from a judge agent, and growing a visual Knowledge Graph of interconnected concepts.
 
-## 2. Problem and evidence
+Kvasa digitizes the Feynman Technique: the most effective way to learn is to teach someone else in plain, jargon-free language. Users select or ingest reading material, then step into a teaching studio where an epistemically isolated Student AI acts as a curious learner. When the user relies on unexplained jargon or makes logically invalid claims, the Student AI asks naive Socratic questions. After the session, an independent Judge Agent evaluates the dialogue against a hidden Ground-Truth Rubric extracted during ingestion. When mastery is demonstrated (overall score >= 70), the concept and its semantic connections are synthesized into the user's personal Knowledge Graph.
+
+---
+
+## 2. Problem and Evidence
 
 **Problem being solved:**  
+Learners suffer from the "illusion of competence." Highlighting articles, saving bookmarks, and passively reading generate a false sense of understanding that dissolves when put to the test. Conversely, standard AI tutors act as authoritative lecturers, lecturing the user and reinforcing passive consumption rather than active mental retrieval and synthesis.
+
 **Who experiences it:**  
+Self-directed learners, engineering students, software developers, domain researchers, and knowledge workers who consume high volumes of dense articles and papers but struggle with long-term retention and conceptual synthesis.
+
 **Current alternatives/workarounds:**  
+- **Passive read-it-later apps (Pocket, Readwise Reader, Instapaper):** Collect and highlight texts with zero retention verification.
+- **Flashcard tools (Anki, Quizlet):** Test isolated rote memorization rather than causal reasoning, mental models, and deep conceptual connections.
+- **Conversational AI chatbots (ChatGPT, Claude):** Act as all-knowing teachers who summarize and lecture, robbing the user of active recall and articulation.
+- **Human study partners:** Inconsistent, time-consuming to coordinate, and rarely available on-demand for specific technical materials.
+
 **Evidence or source of the problem:**  
+Decades of cognitive science research demonstrate the Testing Effect and the Protégé Effect: individuals develop deeper conceptual models and retain significantly more knowledge when they explain material to a novice rather than reviewing it passively.
 
-Separate observed facts from assumptions. Do not invent user research or market evidence.
+---
 
-## 3. Target users and roles
+## 3. Target Users and Roles
 
-For each relevant user type, describe:
-- Role/name.
-- Goals and key tasks.
-- Relevant technical/context constraints.
-- Data they may access.
-- Actions they may perform.
+### Primary User: The Inquiring Learner
+- **Role:** Authenticated User (single tenant per user).
+- **Goals and key tasks:**
+  - Browse curated intellectual material or import custom articles via public URL or raw markdown.
+  - Deeply understand complex topics by teaching them in plain, conversational English or voice audio.
+  - Identify personal blind spots, unexamined assumptions, and reliance on buzzwords.
+  - Track conceptual mastery over time through an evolving personal Knowledge Graph.
+- **Constraints:** Often learning in focused 15-to-30 minute study blocks; requires clear feedback without condescending commentary or unnecessary gamification friction.
+- **Data access:** Access is strictly scoped to the authenticated user's own sources, rubrics, teaching sessions, turns, concept nodes, concept edges, and profile stats.
+- **Actions permitted:** Browse curated feed, ingest URLs, paste markdown, initiate teaching sessions, submit text and voice turns, trigger session evaluations, view/filter personal Knowledge Graph.
 
-Do not create roles that have no meaningful permission or product distinction.
+---
 
-## 4. Goals and non-goals
+## 4. Goals and Non-Goals
 
-### Product goals
+### Product Goals
+1. **Epistemic Isolation:** Ensure the Student AI never possesses the source text or hidden rubric, forcing the user to supply all foundational knowledge.
+2. **Jargon Detection & Socratic Prompting:** Provide realistic conversational resistance whenever the user uses unexplained technical terms or leaps over causal steps.
+3. **Objective Ground-Truth Evaluation:** Evaluate teaching turns against an extracted hidden rubric using an independent Judge Agent, producing quantitative sub-scores (accuracy, clarity, jargon simplicity, completeness).
+4. **Autonomous Knowledge Synthesis:** Automatically distill mastered concepts into a persistent, user-owned Knowledge Graph in PostgreSQL with vector-computed semantic relationships.
+5. **Frictionless Voice & Text Input:** Support natural speech-to-text input via Groq Whisper alongside keyboard input.
 
-List observable outcomes the product should achieve.
+### Explicit Non-Goals
+1. **Multiplayer / Social Networking (v1):** No public profiles, peer-to-peer chat, or community leaderboards in this release.
+2. **AI Lecturing Mode:** The AI will never switch roles to explain the material to the user during a teaching session.
+3. **Complex LMS Integrations:** No SCORM, Canvas, or enterprise LMS exports in the initial release.
+4. **Dedicated Mobile Apps:** Native iOS/Android apps are out of scope; a fully responsive mobile web experience is delivered.
 
-### Explicit non-goals
+---
 
-List capabilities or use cases that are intentionally excluded. Use this section to prevent scope creep.
-
-## 5. Success metrics
-
-Define a metric only when it is meaningful and can be measured.
+## 5. Success Metrics
 
 | Metric | Definition/formula | Baseline | Target | Measurement method | Time window |
 |---|---|---|---|---|---|
-| Example: task completion rate | Completed target tasks / started target tasks | Unknown | To define | Product analytics | First 30 days |
+| Ingestion Success Rate | Successful ingestions / Total ingestion attempts | 0% | >= 95% | Application logs | First 30 days |
+| Teaching Session Completion | Evaluated sessions / Initiated sessions | 0% | >= 70% | Database session statuses | First 30 days |
+| Concept Mastery Ratio | Sessions with overall_score >= 70 / Total evaluated | 0% | >= 50% | Database evaluation scores | First 30 days |
+| Voice Ingestion Reliability | Successful audio transcriptions / Audio submissions | 0% | >= 98% | API telemetry | First 30 days |
+| Per-User Isolation Audit | Unauthorized cross-user data leaks | 0 | 0 (Strict) | Automated security tests | Ongoing |
 
-Mark unknown baselines and targets as unknown rather than fabricating numbers. Distinguish product outcomes from vanity metrics.
+---
 
-## 6. User journeys
+## 6. User Journeys
 
-Describe the most important end-to-end workflows in order.
+### Journey 1: Discover & Read
+1. **Starting condition:** Authenticated user navigates to the Curated Feed.
+2. **User action:** The user selects a category (tech, science, psychology, economics, philosophy) and clicks an article card.
+3. **System response:** The application renders the full article in a clean, high-contrast editorial Reader view with estimated read time and key metadata.
+4. **Outcome:** User completes the reading and clicks "Teach this Concept" to launch the studio.
 
-For each journey include:
-1. Starting condition.
-2. User action.
-3. System response.
-4. Relevant decision or failure branch.
-5. Observable successful outcome.
+### Journey 2: Custom Source Ingestion
+1. **Starting condition:** Authenticated user has an external URL or raw markdown text.
+2. **User action:** Submits a public URL or pastes raw markdown with a title into the Ingestion modal.
+3. **System response:** Backend fetches content via Jina Reader (`https://r.jina.ai/<url>`) or validates pasted markdown. Backend runs the Rubric Extractor via Groq to generate the hidden Ground-Truth Rubric.
+4. **Failure branch:** If Jina Reader fails (timeout/network error) or the URL is invalid, the user receives an actionable error with immediate fallback to paste raw text.
+5. **Outcome:** Source and Rubric are stored in the database, and the user is redirected to the Reader or Teaching Studio.
 
-Include alternative and error paths for workflows where failure materially affects the user.
+### Journey 3: Interactive Teaching Session (Text & Voice)
+1. **Starting condition:** User initiates a Teaching Session for an ingested source.
+2. **User action:** User types an opening explanation or clicks the microphone icon to submit a voice audio turn.
+3. **System response:** If audio is sent, the backend transcribes it via Groq Whisper (`whisper-large-v3-turbo`). The Student AI (powered by Groq `llama-3.3-70b-versatile`) evaluates the turn against the conversation context and existing mastered graph nodes. It responds as an inquisitive student, asking for clarification on unexplained jargon or probing causal mechanisms.
+4. **Outcome:** Dialogue continues across multiple turns until the user feels confident and clicks "Evaluate Session".
 
-## 7. Functional requirements
+### Journey 4: Evaluation & Knowledge Graph Update
+1. **Starting condition:** User finishes teaching and submits the session for evaluation.
+2. **User action:** User clicks "Evaluate Session".
+3. **System response:** Judge Agent compares the dialogue turns against the hidden Ground-Truth Rubric. It calculates sub-scores (accuracy, clarity, jargon simplicity, completeness, overall score), highlights covered and missed points, and writes a feedback summary.
+4. **Mastery branch:** If `overall_score >= 70`, the backend generates or updates a `concept_node`, computes embeddings, and discovers semantic `concept_edges` linking to past nodes. The user receives XP and potential Student Level increases.
+5. **Non-mastery branch:** If `overall_score < 70`, feedback shows what points were missed, leaving the concept node as `partial` or `misconception` without linking master edges.
+6. **Outcome:** User inspects the detailed evaluation report and navigates to their updated Knowledge Graph.
 
-Assign each requirement a stable identifier. Requirements must describe observable behavior, not a proposed code structure.
+### Journey 5: Knowledge Graph Exploration
+1. **Starting condition:** User opens the Knowledge Graph tab.
+2. **User action:** User filters nodes by status (`mastered`, `partial`, `misconception`) or domain, and clicks on an individual node.
+3. **System response:** The graph highlights the node, displays connected concept edges with relationship explanations, reveals current mastery score, and links to the underlying teaching session.
+4. **Outcome:** User discovers cross-domain knowledge bridges and identifies areas needing reinforcement.
 
-Priority values:
-- **Must:** required for the first usable release.
-- **Should:** important, but a release can proceed without it.
-- **Could:** useful improvement if capacity permits.
-- **Won't (this release):** explicitly excluded from the current release.
+---
 
-| ID | Priority | Actor | Requirement / observable behavior | Preconditions and permission | Acceptance criteria |
+## 7. Functional Requirements
+
+| ID | Priority | Actor | Requirement / Observable Behavior | Preconditions and Permissions | Acceptance Criteria |
 |---|---|---|---|---|---|
-| FR-001 | Must | Signed-in user | The user can create a project with a valid name. | User is authenticated. | AC-001 |
+| **FR-001** | Must | Authenticated User | Browse built-in Curated Reader Feed across 5 domains (tech, science, psychology, economics, philosophy) and read full article markdown in-app. | User is authenticated. | AC-001 |
+| **FR-002** | Must | Authenticated User | Ingest new sources via public URL (using Jina Reader `https://r.jina.ai/<url>` with content validation) or fallback to raw pasted content_markdown and title. | User is authenticated; valid payload provided. | AC-002 |
+| **FR-003** | Must | Authenticated User | Automatically extract a hidden Ground-Truth Rubric (`core_concepts`, `causal_claims`, `target_jargon`, `common_misconceptions`) upon source ingestion, never exposed to Student AI or client. | Source successfully ingested; backend processing. | AC-003 |
+| **FR-004** | Must | Authenticated User | Start and conduct a Teaching Session where Student AI responds as an epistemically isolated learner using only session history and user's past graph nodes. | User is authenticated and owns source. | AC-004 |
+| **FR-005** | Must | Authenticated User | Flag unexplained jargon (`flagged_jargon`) or ask naive Socratic questions when user introduces undefined terms or flawed causal claims, without revealing rubric answers. | Active Teaching Session turn. | AC-005 |
+| **FR-006** | Must | Authenticated User | Submit voice audio (`multipart/form-data`) in a Teaching Session, transcribed via Groq Whisper (`whisper-large-v3-turbo`) and processed as a regular teaching turn. | Active Teaching Session; valid audio file. | AC-006 |
+| **FR-007** | Must | Authenticated User | Evaluate Teaching Session via Judge Agent, scoring explanation against hidden rubric (`accuracy`, `clarity`, `jargon_simplicity`, `completeness`, `overall_score`, `covered_points`, `missed_points`, `feedback_summary`), awarding XP and updating Student Level. | Active Teaching Session with at least 1 user turn. | AC-007 |
+| **FR-008** | Must | Authenticated User | Upon session mastery (`overall_score >= 70`), backend creates or updates user-owned `concept_nodes` in PostgreSQL and discovers and persists semantic `concept_edges` to related past nodes. | Teaching Session evaluated with score >= 70. | AC-008 |
+| **FR-009** | Must | Authenticated User | View and filter interactive Knowledge Graph displaying nodes by status (`mastered`, `partial`, `misconception`), edges with relationship explanations, and Student Level / XP. | User is authenticated. | AC-009 |
+| **FR-010** | Must | Authenticated User | Strict per-user data isolation based on verified Supabase JWT `sub`. Cross-user access to any source, rubric, session, or node returns HTTP 404. | Authenticated request. | AC-010 |
 
-Use one requirement per row where possible. Avoid vague statements such as “the system should be user-friendly” or large requirements that hide several independent behaviors.
+---
 
-## 8. Acceptance criteria
+## 8. Acceptance Criteria
 
-Give every Must requirement testable acceptance criteria. Use Given/When/Then or explicit test steps.
+### AC-001 — Curated Reader Feed Browsing & Reading (FR-001)
+- **Given** an authenticated user accessing the curated feed endpoint or UI,
+- **When** they request curated articles filtered by domain (tech, science, psychology, economics, philosophy),
+- **Then** the system returns the pre-seeded curated article list matching that domain,
+- **And** selecting an article displays its full markdown body, title, domain, and estimated reading time without network errors.
 
-**AC-001 — Create a project**
-- Given an authenticated user with permission to create a project
-- When they submit a valid project name
-- Then the project is created and returned with its identifier and timestamps
-- And the project is owned by the authenticated principal, not an owner ID supplied by the client
+### AC-002 — Ingest Source via URL or Raw Text (FR-002)
+- **Given** an authenticated user providing a valid public URL,
+- **When** they submit the URL for ingestion,
+- **Then** the backend requests markdown from Jina Reader (`https://r.jina.ai/<url>`), validates that non-empty markdown content is returned, saves the `source` record with `owner_subject = user.sub`, and triggers rubric extraction.
+- **Given** an unreachable URL or timeout from Jina Reader,
+- **When** ingestion fails,
+- **Then** the backend returns an HTTP 422/502 with a clear error and allows immediate submission of raw `content_markdown` and `title`.
+- **Given** an authenticated user submitting raw `title` and `content_markdown`,
+- **When** submitted,
+- **Then** the system saves the user-owned source and triggers rubric extraction.
 
-Include validation failures, unauthorized access, forbidden actions, conflicts and boundary cases where applicable. Acceptance criteria should be precise enough to become tests.
+### AC-003 — Hidden Ground-Truth Rubric Extraction (FR-003)
+- **Given** an ingested source with valid content markdown,
+- **When** the backend extracts the Ground-Truth Rubric,
+- **Then** it creates a `rubric` record containing structured JSON arrays for `core_concepts`, `causal_claims`, `target_jargon`, and `common_misconceptions`,
+- **And** the rubric is never returned in client API responses during active teaching sessions,
+- **And** the rubric is never injected into the Student AI's system prompt or context window.
 
-## 9. Domain entities and data ownership
+### AC-004 — Epistemically Isolated Student AI Session (FR-004)
+- **Given** an authenticated user with an ingested source,
+- **When** they start a Teaching Session and post an explanation,
+- **Then** the backend queries the user's past `concept_nodes` for semantic context and prompts the Student AI with only the conversation turns and retrieved past concepts,
+- **And** the Student AI generates an in-character novice response without knowing the hidden rubric or the underlying full source text.
 
-Describe the conceptual entities needed by the product. This is not a physical database schema; implementation details belong in the database design.
+### AC-005 — Socratic Questioning & Jargon Flagging (FR-005)
+- **Given** a user message in a Teaching Session containing undefined technical terms or an abrupt logical leap,
+- **When** the Student AI responds,
+- **Then** the response includes `flagged_jargon` identifying the unexplained words,
+- **And** the Student AI asks a clarifying Socratic question prompting the user to explain the term in simple words or illustrate with an analogy.
 
-| Entity | Purpose | Owner/tenant | Important attributes | Sensitive data / retention |
+### AC-006 — Voice Audio Submission via Groq Whisper (FR-006)
+- **Given** an active Teaching Session,
+- **When** the user submits an audio file (`multipart/form-data`, e.g., webm/mp3/wav),
+- **Then** the backend sends the audio buffer to Groq Whisper (`whisper-large-v3-turbo`) via native HTTPX,
+- **And** receives the transcribed text, records the turn as a user turn, and processes it through the Student AI, returning the transcript and student response to the client.
+
+### AC-007 — Judge Evaluation & Progression (FR-007)
+- **Given** a Teaching Session with at least one teaching turn,
+- **When** the user requests evaluation,
+- **Then** the Judge Agent receives the full conversation history and the hidden Ground-Truth Rubric,
+- **And** returns an evaluation payload containing `accuracy_score`, `clarity_score`, `jargon_simplicity_score`, `completeness_score`, `overall_score` (0-100), `covered_points`, `missed_points`, and `feedback_summary`,
+- **And** increments the user's XP and updates their Student Level based on the overall score.
+
+### AC-008 — Concept Node & Semantic Edge Synthesis (FR-008)
+- **Given** a Teaching Session evaluated with `overall_score >= 70` (mastery threshold),
+- **When** evaluation completes,
+- **Then** the backend upserts a `concept_node` owned by the user with status `mastered` and computed text embedding,
+- **And** queries existing user concept nodes to identify cosine similarity matches above the similarity threshold,
+- **And** generates and persists `concept_edges` recording `relation_type` and semantic `explanation`.
+
+### AC-009 — Interactive Knowledge Graph Visualization & Filtering (FR-009)
+- **Given** an authenticated user requesting their Knowledge Graph,
+- **When** they fetch the graph data or filter by status (`mastered`, `partial`, `misconception`) or domain,
+- **Then** the API returns the user's nodes, edges, current XP, and Student Level,
+- **And** selecting an edge exposes the semantic explanation linking the two concepts.
+
+### AC-010 — Per-User Data Isolation & 404 Concealment (FR-010)
+- **Given** two authenticated users (User A and User B),
+- **When** User B attempts to read, modify, or evaluate User A's sources, sessions, rubrics, turns, or graph nodes,
+- **Then** the backend returns HTTP 404 Not Found (not 403 Forbidden) to conceal the existence of private resources,
+- **And** unauthenticated requests return HTTP 401 Unauthorized.
+
+---
+
+## 9. Domain Entities and Data Ownership
+
+| Entity | Purpose | Owner / Tenant | Important Attributes | Sensitive Data / Retention Rules |
 |---|---|---|---|---|
-| Example: Project | Groups user work | User or organization | Name, status, created_at | No sensitive data |
+| **Source** | Stores curated and user-ingested articles or texts. | User (`owner_subject`) or Global (Curated: `owner_subject = NULL`) | `id`, `owner_subject`, `title`, `url`, `domain`, `content_markdown`, `is_curated`, `created_at` | Content is preserved until user deletion. |
+| **Rubric** | Hidden ground-truth rubric extracted from a source. | Linked to `Source` (shares ownership) | `id`, `source_id`, `core_concepts`, `causal_claims`, `target_jargon`, `common_misconceptions`, `created_at` | **Sensitive:** Must NEVER be returned to client or Student AI during teaching. |
+| **TeachingSession** | State and outcome of an interactive teaching session. | User (`owner_subject`) | `id`, `owner_subject`, `source_id`, `status` (`active`, `evaluating`, `completed`), `overall_score`, `accuracy_score`, `clarity_score`, `jargon_simplicity_score`, `completeness_score`, `feedback_summary`, `created_at`, `updated_at` | Retained for learning history and graph lineage. |
+| **SessionTurn** | An individual dialogue message within a session. | Linked to `TeachingSession` | `id`, `session_id`, `role` (`user`, `student`, `judge`), `content`, `flagged_jargon`, `audio_url`, `turn_order`, `created_at` | Raw audio is processed ephemerally or stored securely. |
+| **ConceptNode** | Mastered or partial concept in the user's personal graph. | User (`owner_subject`) | `id`, `owner_subject`, `concept_name`, `domain`, `status` (`mastered`, `partial`, `misconception`), `summary`, `embedding` (vector), `mastery_score`, `last_session_id`, `created_at`, `updated_at` | Strictly isolated per user. |
+| **ConceptEdge** | Semantic directed relationship connecting two concept nodes. | User (`owner_subject`) | `id`, `owner_subject`, `source_node_id`, `target_node_id`, `relation_type`, `explanation`, `weight`, `created_at` | Strictly isolated per user. |
+| **UserProfile** | User learning metadata, experience points, and level. | User (`owner_subject`) | `id`, `owner_subject`, `xp`, `student_level`, `streak_days`, `created_at`, `updated_at` | User metadata linked to Supabase Auth `sub`. |
 
-Clarify:
-- Which entity owns each record.
-- Whether records are user-, organization- or globally owned.
-- Which relationships are required.
-- Whether soft deletion, retention or audit history is needed.
-- Which fields are sensitive or must never be exposed to clients.
+---
 
-Do not define entities that have no supporting requirement.
+## 10. Access and Permission Matrix
 
-## 10. Access and permission matrix
+| Role / Principal | Resource | Read | Create | Update | Delete | Conditions |
+|---|---|:---:|:---:|:---:|:---:|---|
+| **Authenticated User** | Own Source | Yes | Yes | Yes | Yes | `source.owner_subject == jwt.sub` |
+| **Authenticated User** | Curated Sources | Yes | No | No | No | `source.is_curated == true` |
+| **Authenticated User** | Other User's Source | No | No | No | No | Returns HTTP 404 |
+| **Authenticated User** | Hidden Rubric | No* | No | No | No | *Only Judge Agent accesses rubric internally; never client |
+| **Authenticated User** | Own Teaching Session | Yes | Yes | Yes | Yes | `session.owner_subject == jwt.sub` |
+| **Authenticated User** | Other User's Session | No | No | No | No | Returns HTTP 404 |
+| **Authenticated User** | Own Concept Nodes/Edges | Yes | Yes | Yes | Yes | `node.owner_subject == jwt.sub` |
+| **Authenticated User** | Other User's Graph Nodes | No | No | No | No | Returns HTTP 404 |
+| **Anonymous** | Any Resource | No | No | No | No | Returns HTTP 401 |
 
-Use explicit rules for every protected resource. Replace the example roles with the actual roles required by the product.
+---
 
-| Role / principal | Resource | Read | Create | Update | Delete / administer | Conditions |
-|---|---|---:|---:|---:|---:|---|
-| Owner | Own project | Yes | Yes | Yes | Yes | Only records owned by caller |
-| Other signed-in user | Another user's project | No | N/A | No | No | Unless explicitly shared |
-| Anonymous | Private project | No | No | No | No | Public access must be specified separately |
+## 11. States and Transitions
 
-Clarify organization/tenant membership, sharing, administrative exceptions and resource-concealment behavior. Never leave ownership implied.
+### 11.1 Source Ingestion Lifecycle
+```
+[User Submits URL/Text] 
+         │
+         ▼
+    [Ingesting] ───(Fetch / Validate Markdown)───► [Rubric Extracting] ───► [Ready]
+         │                                                │
+         └─────────────(Fetch Failure)────────────────────┴───(LLM Error)──► [Failed]
+```
+- **Guards:** URL must be valid HTTP/HTTPS; returned markdown must be non-empty (>50 characters).
+- **Fallback:** Failed URL fetch enables manual markdown fallback.
 
-## 11. States and transitions
+### 11.2 Teaching Session Lifecycle
+```
+[User Starts Session] ──► [Active] ───(User & Student Turns)───► [Active]
+                               │
+                       (Evaluate Triggered)
+                               ▼
+                        [Evaluating] ───(Judge Scoring)───► [Completed]
+                                                                  │
+                                                     ┌────────────┴────────────┐
+                                                     ▼                         ▼
+                                           Score >= 70 (Mastered)     Score < 70 (Partial)
+                                           [Graph Nodes & Edges]      [Review Feedback]
+```
 
-Include this section only for entities or workflows with meaningful lifecycle states.
+### 11.3 Concept Node Mastery States
+- **partial:** Session completed with `overall_score < 70`; core concepts recorded as WIP.
+- **mastered:** Session completed with `overall_score >= 70`; semantic edges synthesized to previous nodes.
+- **misconception:** User asserted a common misconception flagged by the Judge Agent without correcting it.
 
-| Entity/workflow | Current state | Trigger / actor | Next state | Guard / side effect |
-|---|---|---|---|---|
-| Example: Project | Draft | Owner publishes | Active | Required fields must be valid |
+---
 
-List invalid transitions and whether transitions are reversible. If state changes have audit or notification requirements, state them.
+## 12. Non-Functional Requirements
 
-## 12. Non-functional requirements
-
-Specify measurable constraints only where they matter.
-
-| Area | Requirement | Measurement / acceptance method |
+| Area | Requirement | Measurement / Acceptance Method |
 |---|---|---|
-| Performance | Example: p95 API latency under an agreed load | Load test with documented dataset and concurrency |
-| Availability | Define only if the product has an availability target | Deployment/monitoring metric |
-| Security | Protected resources require backend authorization | Automated cross-user tests |
-| Accessibility | Target WCAG 2.2 AA for user-facing web UI | Automated checks plus manual keyboard review |
-| Compatibility | List supported browsers/devices | Browser test matrix |
-| Privacy / retention | Define data collection, retention and deletion rules | Data-flow and deletion tests |
+| **Performance (Inference)** | Student AI conversational turn latency p95 < 2.5s | Telemetry on Groq API roundtrips |
+| **Performance (STT)** | Audio transcription latency p95 < 1.8s for 30s audio clips | Groq Whisper endpoint timing |
+| **Security** | Zero leakage of Ground-Truth Rubric to client or Student AI | Contract integration tests inspecting outgoing payloads |
+| **Security** | Per-user multi-tenant isolation via Supabase JWT | Integration tests asserting 404 on cross-user ID traversal |
+| **Accessibility** | WCAG 2.2 AA compliant contrast, full keyboard navigation, aria-labels | Automated axe-core / Playwright accessibility checks |
+| **Resilience** | Graceful degradation on external API outage (Groq / Jina) | Clear user-facing error messages and non-crashing state |
 
-Do not add arbitrary performance numbers without a realistic workload, or compliance claims that have not been validated.
+---
 
-## 13. Integrations and external dependencies
+## 13. Integrations and External Dependencies
 
-| Integration | Purpose | Data exchanged | Required or optional | Failure behavior |
+| Integration | Purpose | Data Exchanged | Required / Optional | Failure Behavior |
 |---|---|---|---|---|
+| **Groq LLM (`llama-3.3-70b-versatile`)** | Powers Student AI dialogues and Judge Agent evaluations via native HTTPX | System prompts, dialogue history, rubric JSON | Required | HTTP 503 error with retry prompt |
+| **Groq Whisper (`whisper-large-v3-turbo`)** | Transcribes voice audio teaching turns | Binary audio buffer -> transcribed text | Optional (voice mode only) | Error notification allowing text retry |
+| **Jina Reader (`https://r.jina.ai/<url>`)** | Converts public article URLs to clean markdown | Public URL -> Markdown text | Optional (URL mode only) | HTTP 422/502 with fallback to raw markdown |
+| **Supabase Auth** | User authentication and JWT verification | JWT Bearer token containing `sub` | Required | HTTP 401 Unauthorized |
+| **PostgreSQL + pgvector** | Relational data, embeddings, and hybrid graph storage | Relational records, 1536-dim or 384-dim embeddings | Required | Application readiness check fails |
 
-Identify provider constraints, rate limits, credentials, callbacks/webhooks and fallback behavior. Never assume an integration exists merely because the starter supports it.
+---
 
-## 14. UX, content and design constraints
+## 14. UX, Content, and Design Constraints
 
-Record product-specific UX constraints, accessibility needs, supported viewports, brand requirements, visual references, terminology and content rules. The approved visual system is documented separately in .agents/context/DESIGN.md after design initialization.
+- **Design System:** Follows the "Cognitive Studio" visual system documented in `.agents/context/DESIGN.md`.
+- **Canvas Color:** Dark obsidian-slate (`#0B0F17`) for the Knowledge Graph canvas and application shell.
+- **Reader Surface:** High-contrast editorial surface with serif/sans typography optimized for readability.
+- **Semantic Node Mastery Tokens:**
+  - Emerald (`#10B981`) for `mastered`
+  - Amber (`#F59E0B`) for `partial`
+  - Coral (`#F43F5E`) for `jargon` / `misconception`
+- **Iconography Rule:** Lucide icons only (via `lucide-react`). **Zero emojis** in UI icons, action buttons, or status badges.
+- **Language:** Plain, clear English across all internal components, routes, and UI features (Curated Feed, Student AI, Judge Agent, Knowledge Graph).
+
+---
 
 ## 15. Scope
 
-### In scope for this release
+### In Scope for this Release
+- Built-in Curated Reader Feed across 5 domains (tech, science, psychology, economics, philosophy) with in-app Reader (FR-001).
+- Public URL ingestion via Jina Reader and raw markdown paste fallback (FR-002).
+- Hidden Ground-Truth Rubric automated extraction (FR-003).
+- Epistemically isolated Student AI teaching sessions (FR-004).
+- Real-time Socratic questioning and jargon flagging (FR-005).
+- Voice audio teaching submissions via Groq Whisper (FR-006).
+- Judge Agent evaluation, score breakdown, XP, and Student Level progression (FR-007).
+- Automatic concept node and semantic concept edge persistence in PostgreSQL (FR-008).
+- Interactive Knowledge Graph visualization and filtering (FR-009).
+- Strict per-user data isolation with HTTP 404 concealment (FR-010).
 
-List deliverables tied to functional requirement IDs.
+### Out of Scope
+- Multi-user collaboration, shared rooms, or public community feeds.
+- Third-party spaced repetition exports (Anki .apkg sync).
+- Native desktop (Electron) or native mobile (React Native) builds.
+- Self-hosted LLM inference pipelines (relying on Groq cloud API).
 
-### Out of scope
+---
 
-List excluded features, platforms, integrations and workflows.
+## 16. Constraints and Assumptions
 
-## 16. Constraints and assumptions
-
-Separate hard constraints from assumptions.
-
-| Type | Statement | Impact if wrong | Validation / owner |
+| Type | Statement | Impact if Wrong | Validation / Owner |
 |---|---|---|---|
-| Constraint | Example: must work on mobile web | High | Product owner |
-| Assumption | Example: users have persistent internet access | Medium | Validate with users |
+| **Constraint** | Groq API keys must be available for LLM inference and Whisper transcription | Backend calls fail | Verified via environment configuration |
+| **Constraint** | Supabase Auth provides verified JWT `sub` as tenant identity | Broken data isolation | Verified via auth dependency tests |
+| **Assumption** | Users will primarily teach through focused 3-to-10 turn sessions | If sessions are much longer, context limits need compaction | Token tracking in telemetry |
+| **Assumption** | Jina Reader handles standard public articles without bot blocks | May fail on aggressive paywalls | Fallback to raw markdown paste provided |
 
-## 17. Risks and open questions
+---
 
-| ID | Question / risk | Why it matters | Blocks implementation? | Owner / next action |
+## 17. Risks and Open Questions
+
+| ID | Question / Risk | Why it Matters | Blocks Implementation? | Owner / Next Action |
 |---|---|---|---|---|
+| **RSK-001** | Student AI inadvertently guessing rubric concepts | Breaks epistemic isolation | No | System prompt isolation verified in tests |
+| **RSK-002** | Heavy audio file upload latency | User experience in voice teaching | No | Groq Whisper turbo handles streaming/short audio efficiently |
+| **RSK-003** | PostgreSQL graph query complexity at high node counts | Query performance on deep graphs | No | Single-user graph scale (<10,000 nodes) easily serviced by indexed queries |
 
-Mark whether each unresolved item blocks the requested work. Do not disguise assumptions as approved decisions.
+---
 
-## 18. Release acceptance
+## 18. Release Acceptance
 
 The release is acceptable when:
-- All Must requirements are implemented and their acceptance criteria pass.
-- Ownership and authorization boundaries are verified.
-- Critical user journeys work, including relevant failure paths.
-- Required migrations and API contracts are verified.
-- Applicable tests, type checks, lint and production builds pass.
-- Known limitations and deferred Should/Could requirements are documented.
-
-## 19. Optional feature specifications
-
-A separate feature specification is not required for ordinary projects. For a large or complex project, create docs/specs/ only when a feature has enough independent behavior, state transitions, data rules or API contracts that the PRD would become unwieldy. Link each specification to its FR identifiers and keep the PRD as the product-level source of truth.
+1. All functional requirements (`FR-001` through `FR-010`) are implemented and pass all acceptance checks (`AC-001` through `AC-010`).
+2. Per-user data isolation is verified through cross-user security integration tests asserting HTTP 404.
+3. The Student AI is proven never to receive the source text or hidden rubric.
+4. Voice audio turns transcribe accurately via Groq Whisper and trigger seamless Student responses.
+5. The Knowledge Graph renders mastered, partial, and misconception nodes with semantic edges using the Cognitive Studio palette.
+6. `python scripts/check.py` passes with zero errors, zero warnings, and zero skipped tests.

@@ -511,6 +511,160 @@ A smaller working foundation is preferable to a complex speculative architecture
 
 ---
 
+### ADR-011: Removal of Reference Projects Module
+
+- **Status:** Accepted
+- **Date:** 2026-11-10
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `ARCHITECTURE.md`, `DATABASE.md`
+
+#### Context
+
+The project starter provided an example `projects` module (database models, repository, service, API router, frontend views) to illustrate modular monolith conventions and test fixtures. Kvasa is an open-source learn-by-teaching platform centered around Curated Feed, Source Ingestion, Hidden Rubrics, Teaching Sessions, and personal Knowledge Graphs. Retaining `projects` introduces dead code, schema ambiguity, and cognitive overhead for developers and AI agents.
+
+#### Decision
+
+Decommission and remove the reference `projects` module from both backend and frontend during Slice 1. All persistence, endpoints, schemas, and UI will be dedicated exclusively to Kvasa domain models (`sources`, `rubrics`, `teaching_sessions`, `session_turns`, `concept_nodes`, `concept_edges`, `user_profiles`).
+
+#### Alternatives Considered
+
+1. *Rename `projects` to `sources` in-place:* Rejected because Kvasa requires distinct relational entities with specific fields, hidden rubrics, and vector embeddings that differ fundamentally from the generic projects model.
+2. *Retain `projects` alongside Kvasa models:* Rejected because unused example code causes confusion, increases maintenance burden, and bloats test runs.
+
+#### Rationale
+
+Removing dead code adheres to the principle of minimal necessary architecture (ADR-001, ADR-010). The codebase remains crisp and 100% aligned with the PRD.
+
+#### Consequences
+
+- Example project tests will be replaced by Kvasa domain tests.
+- Database migrations will drop the reference `projects` table and establish Kvasa tables.
+- Zero orphaned code remains in the repository.
+
+#### Implementation Requirements
+
+Remove backend `app/modules/projects/`, its router mount in `app/api/v1/router.py`, migration references, and frontend project components in Slice 1.
+
+---
+
+### ADR-012: Groq LLM & Whisper STT Integration via Native HTTPX
+
+- **Status:** Accepted
+- **Date:** 2026-11-10
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `ARCHITECTURE.md`, `API.md`
+
+#### Context
+
+Kvasa requires low-latency LLM inference for natural, conversational dialogue with the Student AI, analytical capability for the Judge Agent, and fast speech-to-text (STT) for voice teaching turns. Complex orchestration frameworks (LangChain, LlamaIndex, CrewAI) introduce massive dependency bloat, fragile abstractions, and difficult async debugging.
+
+#### Decision
+
+Directly integrate with the Groq API using native asynchronous HTTP client (`httpx.AsyncClient`).
+- **Student AI:** `llama-3.3-70b-versatile` with low temperature and strict epistemic isolation system prompts.
+- **Judge Agent:** `llama-3.3-70b-versatile` with JSON schema enforcement for rubric scoring.
+- **Voice STT:** `whisper-large-v3-turbo` via Groq's audio transcriptions endpoint.
+
+#### Alternatives Considered
+
+1. *Heavy LLM Frameworks (LangChain / LlamaIndex):* Rejected due to unnecessary dependency overhead, brittle interfaces, and vendor abstraction lock-in.
+2. *Official Groq Python SDK:* Considered, but `httpx` is already part of the FastAPI / backend core stack, eliminating the need for an extra client dependency and providing full control over timeouts, retries, and test mocking via `respx`.
+3. *Browser Web Speech API for STT:* Rejected as the primary STT solution due to browser inconsistency, lack of server-side validation, and poor domain-specific accuracy.
+
+#### Rationale
+
+Groq provides near-instantaneous inference speeds (hundreds of tokens per second), which is vital for the feeling of an interactive dialogue with a student. Using standard `httpx` keeps dependencies lean (adhering to ADR-010) and ensures testability without live API calls.
+
+#### Consequences
+
+- Requires `GROQ_API_KEY` in environment configuration.
+- Voice audio can be submitted directly as `multipart/form-data` and transcribed in milliseconds.
+- Testing can cleanly mock HTTP responses via `respx` or pytest fixtures.
+
+#### Implementation Requirements
+
+Implement a dedicated `GroqClient` in `backend/app/infrastructure/` with asynchronous methods for completions and transcriptions.
+
+---
+
+### ADR-013: Jina Reader & Curated Feed Ingestion Architecture
+
+- **Status:** Accepted
+- **Date:** 2026-11-10
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `API.md`
+
+#### Context
+
+Users need to learn from diverse articles, essays, and web documents. Traditional web scraping using BeautifulSoup or Playwright is resource-intensive, fragile against complex JavaScript SPAs, and often fails on anti-bot protections. Additionally, users need immediate access to high-value learning material without needing to find and copy external URLs.
+
+#### Decision
+
+1. Utilize Jina Reader (`https://r.jina.ai/<url>`) via HTTP GET to extract clean, standardized Markdown from public web URLs.
+2. Validate extracted content length and structure before saving.
+3. Provide a first-class raw Markdown + Title fallback in the API and UI when a URL is behind a hard paywall or Jina is unreachable.
+4. Provide a pre-seeded, built-in Curated Reader Feed covering 5 core intellectual domains: tech, science, psychology, economics, and philosophy.
+
+#### Alternatives Considered
+
+1. *Local Headless Browser Scraping (Playwright/Puppeteer):* Rejected due to high memory footprint, binary dependencies, slow execution, and complex bot-detection bypass maintenance.
+2. *Third-Party Paid Extraction APIs (Diffbot, Firecrawl):* Rejected in favor of Jina Reader's open proxy endpoint with fallback to manual paste, avoiding mandatory recurring subscription requirements.
+
+#### Rationale
+
+Jina Reader converts arbitrary web pages into clean, LLM-ready markdown in a single HTTP request without local headless browser overhead. The manual paste fallback ensures 100% resilience.
+
+#### Consequences
+
+- Backend requires outward HTTP access to `r.jina.ai` for URL ingestion.
+- Clear error handling is required to guide users to the manual paste fallback when URL extraction fails.
+- Curated feed articles provide instant zero-friction onboarding for new users.
+
+#### Implementation Requirements
+
+Create `SourceIngestionService` supporting both URL extraction and raw markdown submission, with seeded curated feed data.
+
+---
+
+### ADR-014: PostgreSQL + pgvector Hybrid Knowledge Graph Storage
+
+- **Status:** Accepted
+- **Date:** 2026-11-10
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
+
+#### Context
+
+Kvasa requires an interactive personal Knowledge Graph showing conceptual nodes, their mastery states (`mastered`, `partial`, `misconception`), and semantic relationship edges explaining how concepts connect. While graph databases like Neo4j specialize in graph queries, adding Neo4j introduces a second database cluster, separate driver dependencies, authentication management, and synchronization headaches.
+
+#### Decision
+
+Store the Knowledge Graph directly in PostgreSQL using a hybrid relational and vector approach:
+1. **Relational schema:** `concept_nodes` (with status, mastery score, summary, and vector embedding) and `concept_edges` (storing `source_node_id`, `target_node_id`, `relation_type`, `explanation`, and `weight`).
+2. **Semantic Edge Discovery:** Utilize `pgvector` to store node embeddings and query cosine distance across existing concept nodes owned by the same user.
+3. **Graph Traversal:** Utilize standard PostgreSQL Recursive Common Table Expressions (CTEs) for multi-hop graph queries and neighborhood traversals.
+
+#### Alternatives Considered
+
+1. *Dedicated Graph Database (Neo4j / Memgraph):* Rejected per ADR-010 (Keep Optional Infrastructure Out of the Default Stack). Introduces operational complexity disproportionate to single-user graph query needs.
+2. *Client-Side Only Graph:* Storing no graph structure on the server and computing edges on the fly in the frontend. Rejected because server-side retrieval of existing concepts is necessary to ground the Student AI and discover cross-session semantic edges.
+
+#### Rationale
+
+PostgreSQL with `pgvector` provides transactional guarantees, unified backups, native Supabase compatibility, and simplified row-level authorization in a single operational datastore. Single-user concept graphs (typically hundreds to low thousands of nodes) perform blazingly fast in PostgreSQL.
+
+#### Consequences
+
+- PostgreSQL must have the `vector` extension enabled.
+- Single point of backup and migration management via Alembic.
+- Zero additional database infrastructure required.
+
+#### Implementation Requirements
+
+Create Alembic migrations defining `concept_nodes` (with `vector` column) and `concept_edges` with foreign key cascades and ownership indexes.
+
+---
+
 ## 6. Superseding Existing Decisions
 
 Never silently overwrite an accepted decision.
