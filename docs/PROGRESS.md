@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Slice 1 Complete — Ready for Slice 2 (Student AI & Voice Studio)
-- **Current milestone:** Slice 1: Curated Feed, Ingestion & Cognitive Studio Reader Complete
+- **Current status:** Slice 2 Complete — Ready for Slice 3 (Judge Agent Evaluation & Scoring)
+- **Current milestone:** Slice 2: Epistemically Isolated Student AI & Voice Studio Complete
 - **Last updated:** 2026-11-10
 - **Current branch:** main
 
@@ -17,9 +17,9 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Prepare and execute Slice 2: Epistemically Isolated Student AI (`FR-004`), naive Socratic questioning & jargon flagging (`FR-005`), and Groq Whisper voice audio turns (`FR-006`).
+**Current objective:** Prepare and execute Slice 3: Judge Agent Evaluation & Scoring (`FR-007`), scoring teaching sessions against the hidden Ground-Truth Rubric, updating user XP, and advancing Student Level.
 
-**Overall implementation state:** Slice 1 is 100% complete and verified. The starter's reference `projects` module has been completely decommissioned across backend and frontend (`ADR-011`). Alembic migration `0003_sources_and_rubrics.py` has been applied to both development and test PostgreSQL databases. The backend `sources` module implements the 5 pre-seeded Curated Articles (`curated_data.py`), Jina Reader URL ingestion (`jina_reader.py`), raw markdown fallback, and hidden Ground-Truth Rubric extraction via Groq HTTPX (`groq_client.py`). Strict per-user isolation (404 concealment) and rubric privacy (FR-003) are verified. The frontend implements the Cognitive Studio UI with Curated Feed, My Sources, Ingest Source panel, and Editorial Reader (with dark/light surface toggle). All 60 backend tests and 6 frontend Vitest tests pass with 0 skipped tests.
+**Overall implementation state:** Slice 1 and Slice 2 are 100% complete and verified. Alembic migration `0004_teaching_sessions_and_turns.py` has been applied to both development (`starter`) and test (`starter_test`) PostgreSQL databases. The backend `sessions` module implements session creation, turn submission, and audio upload transcription via Groq Whisper (`whisper-large-v3-turbo`). Strict Epistemic Isolation (`FR-004`) is strictly enforced: the Student AI prompt receives only `source_title`, `domain`, `target_jargon` inside `<jargon_watchlist>`, and teacher explanations inside `<teacher_explanation>`. Cross-module access respects architectural boundaries using `app.modules.sources.public` without leaking full article markdown or hidden rubric concepts. The frontend implements the Cognitive Studio Teaching Studio (`features/sessions/`) featuring the 4-stage Student Brain Meter, real-time Socratic dialogue with Coral `#F43F5E` jargon detection chips, and a dual Text / Push-to-Talk voice input studio. All 76 backend tests and 15 frontend Vitest tests pass with 0 skipped tests.
 
 ## 3. Completed Milestones
 
@@ -30,38 +30,42 @@
 | Product & Design context established | Completed | `.agents/context/PRODUCT.md`, `.agents/context/DESIGN.md` |
 | Foundation Quality Gates | Completed | `python scripts/check.py` passed |
 | Slice 1: Sources Ingestion, Curated Feed & Cognitive Studio Reader | Completed | `python scripts/check.py` passed (60 backend tests, 6 frontend tests, 0 skipped) |
-| Slice 2: Epistemically Isolated Student AI & Voice Studio | Pending | Scheduled next |
-| Slice 3: Judge Agent Evaluation & Scoring | Pending | Not started |
+| Slice 2: Epistemically Isolated Student AI & Voice Studio | Completed | `python scripts/check.py` passed (76 backend tests, 15 frontend tests, 0 skipped, 90% coverage) |
+| Slice 3: Judge Agent Evaluation & Scoring | Pending | Scheduled next |
 | Slice 4: Knowledge Graph (PostgreSQL + pgvector) | Pending | Not started |
 | Deployment validation | Pending | Not started |
 
 ## 4. Current Work
 
-- **Active task:** Completed Slice 1 Task Contract.
-- **Objective:** Delivered source ingestion, curated feed, hidden rubric extraction, and editorial reader UI.
+- **Active task:** Completed Slice 2 Task Contract.
+- **Objective:** Delivered epistemically isolated Student AI prompt engineering, Groq Whisper voice integration, session persistence, Socratic moves (jargon callout, mechanism probing, edge-case questions), and Cognitive Studio Teaching Studio frontend.
 - **Relevant files:**
-  - `backend/app/modules/sources/**`
-  - `backend/app/infrastructure/integrations/**`
-  - `backend/migrations/versions/0003_sources_and_rubrics.py`
-  - `backend/tests/integration/test_sources_api.py`
-  - `backend/tests/unit/test_integrations.py`
-  - `frontend/src/features/sources/**`
-  - `frontend/src/app/router.tsx`
+  - `backend/app/infrastructure/integrations/ai/prompts.py`
+  - `backend/app/infrastructure/integrations/ai/rubric_fallback.py`
+  - `backend/app/infrastructure/integrations/ai/groq_client.py`
+  - `backend/migrations/versions/0004_teaching_sessions_and_turns.py`
+  - `backend/app/modules/sessions/**`
+  - `backend/app/modules/sources/public.py`
+  - `backend/tests/unit/test_student_ai.py`
+  - `backend/tests/integration/test_sessions_api.py`
+  - `frontend/src/features/sessions/**`
+  - `frontend/src/features/sources/pages/sources-page.tsx`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
 ## 5. Immediate Next Actions
 
-1. Begin Slice 2: Create database migration for `teaching_sessions` and `session_turns`.
-2. Implement backend `TeachingSessionService` orchestrating the epistemically isolated Student AI prompt.
-3. Integrate Groq Whisper (`whisper-large-v3-turbo`) for `multipart/form-data` audio transcription.
-4. Implement frontend Teaching Studio interface with real-time dialogue and voice recording.
+1. Begin Slice 3: Create database migration for `evaluations` and user XP / level tracking.
+2. Implement hidden Ground-Truth Rubric retrieval via `sources.public` exclusively by the Judge Agent.
+3. Design and implement `JUDGE_SYSTEM_PROMPT` and evaluation extraction in `backend/app/infrastructure/integrations/ai/`.
+4. Implement `POST /api/v1/sessions/{session_id}/evaluate` scoring explanations across accuracy, clarity, jargon simplicity, and completeness.
+5. Build the Cognitive Studio Evaluation Scorecard and XP progress UI in `frontend/src/features/evaluations/`.
 
 ## 6. Known Issues and Blockers
 
 | Issue | Impact | Status | Next action |
 |---|---|---|---|
-| None recorded | — | Active | Proceed with Slice 2 |
+| None recorded | — | Active | Proceed with Slice 3 |
 
 ## 7. Outstanding Decisions
 
@@ -73,15 +77,15 @@
 
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Passed | 6/6 tests passed (`vitest run`) |
-| Backend tests | Passed | 60/60 passed with 90% coverage (`pytest`) |
+| Frontend tests | Passed | 15/15 tests passed (`vitest run`) |
+| Backend tests | Passed | 76/76 passed with 90% coverage (`pytest`) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
-| Database migrations | Passed | `0003_sources_and_rubrics` applied to dev & test DBs |
-| Production build | Passed | Vite build completed cleanly in 3.90s |
+| Database migrations | Passed | `0004_teaching_sessions_and_turns` applied to dev & test DBs |
+| Production build | Passed | Vite build completed cleanly in 5.28s |
 
 ## 9. Important Handoff Context
 
-- Epistemic isolation must be maintained in Slice 2: the Student AI's system prompt must NEVER receive the source text or the hidden rubric.
-- Rubric extraction occurs only on ingestion; the rubric is retrieved strictly by the Judge Agent in Slice 3.
-- All API contracts must return Problem Details for RFC 9457 error normalization.
+- Epistemic Isolation guarantee: `build_student_turn_prompt` sandboxes untrusted teacher input in `<teacher_explanation>` and never passes source markdown or rubric concepts to the Student AI.
+- The hidden Ground-Truth Rubric will be needed in Slice 3 by the Judge Agent; an interface on `sources.public` (`get_rubric_for_judge`) should be added in Slice 3.
+- All endpoints standardize errors as RFC 9457 Problem Details (`application/problem+json`).
