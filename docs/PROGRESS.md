@@ -8,134 +8,79 @@
 
 ## 1. Project Status
 
-- **Current status:** Not started
-- **Current milestone:** Project initialization
-- **Last updated:** Not yet initialized
-- **Current branch:** Not yet established
-
-Replace these values when starting a new project.
+- **Current status:** Planning & Specification Complete — Ready for Implementation
+- **Current milestone:** PRD & Architectural Alignment Complete
+- **Last updated:** 2026-11-10
+- **Current branch:** main
 
 ## 2. Project Snapshot
 
-**Product:** Not yet defined.
+**Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Complete the project-specific PRD and establish the initial implementation plan.
+**Current objective:** Execute Slice 1 implementation: decommission reference `projects` module and establish core Kvasa domain entities (sources, rubrics, teaching sessions, session turns, concept nodes, concept edges, user profiles).
 
-**Overall implementation state:** Not started.
-
-Summarize the current state in a few sentences. Include only information that helps another agent understand where the project stands.
+**Overall implementation state:** The foundational starter codebase is fully healthy and verified (`scripts/check.py` passing with 0 failures). The authoritative project PRD (`docs/PRD.md`), architectural decisions (`ADR-011` through `ADR-014` in `docs/DECISIONS.md`), product context (`.agents/context/PRODUCT.md`), and Cognitive Studio visual system (`.agents/context/DESIGN.md`) are established.
 
 ## 3. Completed Milestones
 
-Record meaningful completed milestones.
-
 | Milestone | Status | Verification |
 |---|---|---|
-| Project-specific PRD | Pending | Not verified |
-| Architecture review | Pending | Not verified |
-| Frontend scaffold | Pending | Not verified |
-| Backend scaffold | Pending | Not verified |
-| Authentication | Pending | Not verified |
-| Database integration | Pending | Not verified |
-| Reference feature | Pending | Not verified |
-| CI quality gates | Pending | Not verified |
-| Deployment validation | Pending | Not verified |
-
-Update this table based on actual project progress. Do not mark a milestone complete merely because its files or code have been created.
+| Project-specific PRD (`FR-001` to `FR-010`, `AC-001` to `AC-010`) | Completed | Document review (`docs/PRD.md`) |
+| Architecture review & ADRs (`ADR-011` to `ADR-014`) | Completed | Document review (`docs/DECISIONS.md`) |
+| Product & Design context established | Completed | `.agents/context/PRODUCT.md`, `.agents/context/DESIGN.md` |
+| Foundation Quality Gates | Completed | `python scripts/check.py` passed (0 errors, 55 backend tests, 3 frontend tests) |
+| Slice 1: Backend Domain Models & Projects Decommissioning | Pending | Scheduled next |
+| Slice 2: Curated Feed & Ingestion Pipeline | Pending | Not started |
+| Slice 3: Epistemically Isolated Student AI & Voice Studio | Pending | Not started |
+| Slice 4: Judge Agent Evaluation & Scoring | Pending | Not started |
+| Slice 5: Knowledge Graph (PostgreSQL + pgvector) | Pending | Not started |
+| Deployment validation | Pending | Not started |
 
 ## 4. Current Work
 
-- **Active task:** Complete the project-specific PRD.
-- **Objective:** Establish reviewed product requirements before implementation.
-- **Relevant files:** `docs/PRD.md`
-- **Current branch:** Not yet established.
-
-Describe the task currently being worked on, its intended outcome and any relevant context.
+- **Active task:** Completed Task Contract: PRD, ADRs, Product/Design Context, and Progress handoff.
+- **Objective:** Establish the complete project definition and technical consensus before writing feature code.
+- **Relevant files:**
+  - `docs/PRD.md`
+  - `docs/DECISIONS.md`
+  - `.agents/context/PRODUCT.md`
+  - `.agents/context/DESIGN.md`
+  - `docs/PROGRESS.md`
+  - `.agents/prompts/task.md`
+- **Current branch:** main
 
 ## 5. Immediate Next Actions
 
-Record the next few concrete actions in execution order.
-
-1. Complete and review the project-specific PRD.
-2. Resolve critical open questions.
-3. Review relevant architectural requirements.
-4. Prepare the first implementation plan.
-
-Keep this section focused on actionable work, not an entire long-term roadmap.
+1. Begin Slice 1: Decommission the example `projects` module from `backend/app/modules/projects/`, `backend/tests/integration/test_projects_api.py`, and `frontend/src/features/projects/`.
+2. Generate new Alembic migrations establishing the Kvasa database schema (`sources`, `rubrics`, `teaching_sessions`, `session_turns`, `concept_nodes`, `concept_edges`, `user_profiles`) with `pgvector` extension.
+3. Implement `GroqClient` for LLM inference (`llama-3.3-70b-versatile`) and speech-to-text (`whisper-large-v3-turbo`) via asynchronous HTTPX.
+4. Implement `SourceIngestionService` supporting Jina Reader (`https://r.jina.ai/<url>`) and raw Markdown fallback.
 
 ## 6. Known Issues and Blockers
 
-Record unresolved problems that materially affect development.
-
 | Issue | Impact | Status | Next action |
 |---|---|---|---|
-| None recorded | — | — | — |
-
-Include relevant error messages, affected files and reproduction steps when available.
-
-Do not list hypothetical problems as actual blockers.
+| None recorded | — | Active | Proceed with Slice 1 |
 
 ## 7. Outstanding Decisions
 
-Record important decisions that still need resolution.
-
 | Decision | Context | Required action |
 |---|---|---|
-| None recorded | — | — |
-
-Do not duplicate accepted decisions from `DECISIONS.md`.
-
-Once a decision is made, record it in `DECISIONS.md` and remove it from this section.
+| None recorded | All architecture decisions ADR-011 through ADR-014 accepted in `docs/DECISIONS.md` | Execute agreed architecture |
 
 ## 8. Verification Snapshot
 
-Record the latest meaningful verification results.
-
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Not run | |
-| Backend tests | Not run | |
-| Type checks | Not run | |
-| Lint checks | Not run | |
-| Database migrations | Not run | |
-| API contract checks | Not run | |
-| E2E tests | Not run | |
-| Production build | Not run | |
-
-Only report results that were actually observed.
-
-Include the relevant command or CI run when useful.
-
-A previous passing test result does not prove that the current code still passes after subsequent changes.
+| Frontend tests | Passed | 3/3 tests passed (`vitest run`) |
+| Backend tests | Passed | 55/55 passed with 96% coverage (`pytest`) |
+| Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
+| Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
+| Database migrations | Passed | Baseline starter migration valid |
+| Production build | Passed | Vite build completed cleanly |
 
 ## 9. Important Handoff Context
 
-Record information that another agent would otherwise struggle to reconstruct.
-
-Examples:
-
-- Incomplete implementation details.
-- Non-obvious technical constraints.
-- Important known limitations.
-- Temporary workarounds.
-- Relevant test environment configuration without exposing secrets.
-- Specific files or modules that require attention.
-
-Do not duplicate the architecture or other technical documentation.
-
-## 10. Handoff Rules
-
-All agents maintaining this document must follow these rules:
-
-1. Keep it concise and factual.
-2. Update it at meaningful milestones and before handing off unfinished work.
-3. Clearly distinguish completed, in-progress and pending work.
-4. Never mark work complete without verification.
-5. Include failed checks and unresolved blockers.
-6. Remove stale information when the project state changes.
-7. Do not duplicate technical specifications or architectural decisions.
-8. Do not turn this document into a chronological log of every code modification.
-9. Preserve useful context for unfinished tasks.
-10. When there is no meaningful change, do not rewrite the document just to update its timestamp.
-
-**The objective is simple: another agent should be able to read this document, inspect the relevant code and resume work without guessing what happened in the previous session.**
+- The starter's `docs/DESIGN.md` remains project-agnostic per instructions; the project-specific visual system is in `.agents/context/DESIGN.md`.
+- Epistemic isolation between Student AI and Judge Agent is a strict product boundary: the Student AI must never receive the source markdown or the ground-truth rubric.
+- All per-user data must be isolated by `owner_subject` matching `sub` from the verified Supabase JWT; unauthorized cross-user access must return HTTP 404 (concealment).
