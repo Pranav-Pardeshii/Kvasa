@@ -1,0 +1,112 @@
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.schemas import ProblemDetails
+from app.api.v1.deps import CurrentPrincipal
+from app.infrastructure.database.session import get_db_session
+from app.modules.sessions.schemas import (
+    SessionCreate,
+    SessionDetailResponse,
+    SessionListResponse,
+    SessionTurnCreate,
+    TurnExchangeResponse,
+)
+from app.modules.sessions.service import SessionService
+
+router = APIRouter(prefix="/sessions", tags=["sessions"])
+DbSession = Annotated[AsyncSession, Depends(get_db_session)]
+
+SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
+    400: {"model": ProblemDetails, "description": "Malformed request or inactive session."},
+    401: {"model": ProblemDetails, "description": "Authentication required."},
+    404: {"model": ProblemDetails, "description": "Session or source not found or access denied."},
+    422: {"model": ProblemDetails, "description": "Request validation failed."},
+    503: {"model": ProblemDetails, "description": "Database or external service unavailable."},
+}
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses=SESSION_ERRORS,
+)
+async def create_session(
+    data: SessionCreate,
+    principal: CurrentPrincipal,
+    session: DbSession,
+    response: Response,
+) -> SessionDetailResponse:
+    teaching_session = await SessionService(session).create_session(
+        principal.subject, data.source_id
+    )
+    response.headers["Location"] = f"/api/v1/sessions/{teaching_session.id}"
+    return teaching_session
+
+
+@router.get(
+    "",
+    responses=SESSION_ERRORS,
+)
+async def list_sessions(
+    principal: CurrentPrincipal,
+    session: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SessionListResponse:
+    return await SessionService(session).list_sessions(
+        principal.subject,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/{session_id}",
+    responses=SESSION_ERRORS,
+)
+async def get_session(
+    session_id: UUID,
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> SessionDetailResponse:
+    return await SessionService(session).get_session(principal.subject, session_id)
+
+
+@router.post(
+    "/{session_id}/turns",
+    status_code=status.HTTP_200_OK,
+    responses=SESSION_ERRORS,
+)
+async def submit_turn(
+    session_id: UUID,
+    data: SessionTurnCreate,
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> TurnExchangeResponse:
+    return await SessionService(session).submit_turn(
+        owner_subject=principal.subject,
+        session_id=session_id,
+        content=data.content,
+        input_mode="text",
+    )
+
+
+@router.post(
+    "/{session_id}/voice-turns",
+    status_code=status.HTTP_200_OK,
+    responses=SESSION_ERRORS,
+)
+async def submit_voice_turn(
+    session_id: UUID,
+    audio: Annotated[UploadFile, File(description="Voice recording audio file")],
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> TurnExchangeResponse:
+    return await SessionService(session).submit_voice_turn(
+        owner_subject=principal.subject,
+        session_id=session_id,
+        audio_file=audio,
+    )
