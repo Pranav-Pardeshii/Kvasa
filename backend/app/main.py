@@ -54,7 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.project_name,
         version="0.1.0",
-        description="Starter API with a reference Projects feature.",
+        description="Open-Source Learn-by-Teaching AI Platform API.",
         lifespan=lifespan,
         exception_handlers={
             StarletteHTTPException: http_exception_handler,

@@ -87,9 +87,9 @@ async def test_request_id_present_in_validation_error_body(app) -> None:
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        # Invalid project payload (missing required name)
+        # Invalid source payload (missing required url or content)
         response = await client.post(
-            "/api/v1/projects",
+            "/api/v1/sources",
             headers={
                 "X-Request-ID": custom_id,
                 "Authorization": "Bearer test-token",

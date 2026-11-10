@@ -11,18 +11,19 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
 from app.main import create_app
-from app.modules.projects.models import Project
+from app.modules.sources.models import Source
 
 
 @dataclass
-class ProjectTestContext:
+class SourceTestContext:
     client: AsyncClient
     application: FastAPI
     principal: AuthenticatedPrincipal
+    subjects: set[str]
 
 
 @pytest.fixture
-async def project_context() -> AsyncIterator[ProjectTestContext]:
+async def source_context() -> AsyncIterator[SourceTestContext]:
     settings = Settings()
     database_url = settings.test_database_url
     if not database_url:
@@ -33,7 +34,7 @@ async def project_context() -> AsyncIterator[ProjectTestContext]:
     application = create_app(
         settings.model_copy(
             update={
-                "project_name": "projects-integration-test",
+                "project_name": "sources-integration-test",
                 "environment": "test",
                 "database_url": database_url,
                 "cors_origins": [],
@@ -48,10 +49,11 @@ async def project_context() -> AsyncIterator[ProjectTestContext]:
             transport=ASGITransport(app=application),
             base_url="http://test",
         ) as client:
-            yield ProjectTestContext(
+            yield SourceTestContext(
                 client=client,
                 application=application,
                 principal=principal,
+                subjects=subjects,
             )
 
         session_factory: async_sessionmaker | None = getattr(
@@ -61,5 +63,5 @@ async def project_context() -> AsyncIterator[ProjectTestContext]:
         )
         if session_factory is not None:
             async with session_factory() as session:
-                await session.execute(delete(Project).where(Project.owner_subject.in_(subjects)))
+                await session.execute(delete(Source).where(Source.owner_subject.in_(subjects)))
                 await session.commit()

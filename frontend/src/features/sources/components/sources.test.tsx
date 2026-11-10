@@ -1,0 +1,159 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import type { CuratedSource } from "../api/sources-api";
+import { CuratedFeed } from "./curated-feed";
+import { EditorialReader } from "./editorial-reader";
+import { SourceIngestForm } from "./source-ingest-form";
+
+const MOCK_ARTICLE: CuratedSource = {
+  id: "11111111-1111-1111-1111-111111111111",
+  title: "How Distributed Consensus Works: The Core of Raft",
+  domain: "tech",
+  content_markdown:
+    "# How Distributed Consensus Works: The Core of Raft\n\n" +
+    "Distributed systems must maintain consistent state across multiple machines. " +
+    "Consensus algorithms solve this. Raft implements state machine replication through leader election, " +
+    "log replication, and safety invariants.",
+  url: "https://raft.github.io/raft.pdf",
+  is_curated: true,
+  created_at: "2026-11-10T00:00:00Z",
+};
+
+describe("SourceIngestForm", () => {
+  it("validates empty URL input in URL mode", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    render(<SourceIngestForm onSubmit={onSubmit} />);
+
+    await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Please enter a valid article URL.");
+  });
+
+  it("submits valid public URL with domain", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    render(<SourceIngestForm onSubmit={onSubmit} />);
+
+    await user.type(screen.getByLabelText(/Article URL/i), "https://example.com/consensus");
+    await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      url: "https://example.com/consensus",
+      domain: "tech",
+    });
+  });
+
+  it("switches to Markdown mode and enforces title and minimum length", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    render(<SourceIngestForm onSubmit={onSubmit} />);
+
+    // Click tab to switch to raw markdown
+    await user.click(screen.getByRole("tab", { name: /Raw Markdown Fallback/i }));
+
+    // Try submitting empty
+    await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Please provide a title for this source.");
+
+    // Fill title but too short content
+    await user.type(screen.getByLabelText(/Article Title/i), "My Custom Note");
+    await user.type(screen.getByLabelText(/Content Markdown/i), "Short note");
+    await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Content markdown must be at least 50 characters long.",
+    );
+
+    // Fill adequate content
+    await user.type(
+      screen.getByLabelText(/Content Markdown/i),
+      " with detailed causal explanations and adequate length to pass validation.",
+    );
+    await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "My Custom Note",
+        domain: "tech",
+      }),
+    );
+  });
+
+  it("disables submission and shows loading state while busy", () => {
+    const onSubmit = vi.fn();
+    render(<SourceIngestForm onSubmit={onSubmit} busy={true} />);
+
+    expect(screen.getByRole("button", { name: /Extracting Rubric & Ingesting/i })).toBeDisabled();
+  });
+});
+
+describe("CuratedFeed", () => {
+  it("renders curated article cards and domain filter buttons", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onDomainChange = vi.fn();
+
+    render(
+      <CuratedFeed
+        articles={[MOCK_ARTICLE]}
+        loading={false}
+        selectedDomain="all"
+        onSelectArticle={onSelect}
+        onDomainChange={onDomainChange}
+      />,
+    );
+
+    expect(
+      screen.getByText("How Distributed Consensus Works: The Core of Raft"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("tech")).toBeInTheDocument();
+
+    // Click a domain filter pill
+    await user.click(screen.getByRole("button", { name: "Science" }));
+    expect(onDomainChange).toHaveBeenCalledWith("science");
+
+    // Click Read & Teach button
+    await user.click(screen.getByRole("button", { name: /Read & Teach/i }));
+    expect(onSelect).toHaveBeenCalledWith(MOCK_ARTICLE);
+  });
+});
+
+describe("EditorialReader", () => {
+  it("renders the article and toggles dark/light reading surface", async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    const onStartTeaching = vi.fn();
+
+    render(
+      <EditorialReader article={MOCK_ARTICLE} onBack={onBack} onStartTeaching={onStartTeaching} />,
+    );
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "How Distributed Consensus Works: The Core of Raft",
+    );
+
+    // Theme toggle button starts with Parchment Surface label in dark mode
+    const toggleButton = screen.getByRole("button", { name: /Parchment Surface/i });
+    expect(toggleButton).toBeInTheDocument();
+
+    await user.click(toggleButton);
+
+    // After clicking, toggle button should offer Obsidian Surface
+    expect(screen.getByRole("button", { name: /Obsidian Surface/i })).toBeInTheDocument();
+
+    // Click back to feed
+    await user.click(screen.getByRole("button", { name: /Back to Feed/i }));
+    expect(onBack).toHaveBeenCalled();
+
+    // Click teach button
+    await user.click(screen.getByRole("button", { name: /Teach this Concept/i }));
+    expect(onStartTeaching).toHaveBeenCalledWith(MOCK_ARTICLE);
+  });
+});
