@@ -81,4 +81,3 @@ class CuratedSourceResponse(BaseModel):
     url: str | None
     is_curated: bool
     created_at: datetime
-
