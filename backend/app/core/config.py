@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     supabase_url: str | None = None
     supabase_jwt_audience: str = "authenticated"
+    groq_api_key: str | None = None
+    groq_llm_model: str = "llama-3.3-70b-versatile"
+    groq_stt_model: str = "whisper-large-v3-turbo"
+    jina_reader_base_url: str = "https://r.jina.ai"
 
     @model_validator(mode="after")
     def validate_production_configuration(self) -> "Settings":
