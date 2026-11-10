@@ -261,3 +261,4 @@ class SessionService:
             content=transcript.strip(),
             input_mode="voice",
         )
+
