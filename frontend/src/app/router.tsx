@@ -1,11 +1,11 @@
 import { createBrowserRouter, RouterProvider } from "react-router";
 
-import { ProjectsPage } from "../features/projects/pages/projects-page";
+import { SourcesPage } from "../features/sources/pages/sources-page";
 
 const router = createBrowserRouter([
   {
     path: "/",
-    element: <ProjectsPage />,
+    element: <SourcesPage />,
   },
 ]);
 
