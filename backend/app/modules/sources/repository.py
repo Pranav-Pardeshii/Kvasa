@@ -72,4 +72,3 @@ class SourceRepository:
     async def delete(self, source: Source) -> None:
         await self.session.delete(source)
         await self.session.flush()
-

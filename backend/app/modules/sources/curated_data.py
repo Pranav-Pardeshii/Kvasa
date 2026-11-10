@@ -333,4 +333,3 @@ Gettier's insight fundamentally reshaped modern philosophy by proving that ratio
         },
     },
 ]
-
