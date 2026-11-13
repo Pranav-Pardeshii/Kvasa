@@ -153,7 +153,9 @@ describe("EditorialReader", () => {
     expect(onBack).toHaveBeenCalled();
 
     // Click teach button
-    await user.click(screen.getByRole("button", { name: /Teach this Concept/i }));
+    const teachButtons = screen.getAllByRole("button", { name: /Teach this Concept/i });
+    expect(teachButtons.length).toBeGreaterThanOrEqual(1);
+    await user.click(teachButtons[0]);
     expect(onStartTeaching).toHaveBeenCalledWith(MOCK_ARTICLE);
   });
 });
