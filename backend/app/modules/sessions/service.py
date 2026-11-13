@@ -8,6 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
+from app.modules.knowledge_graph.public import (
+    list_mastered_concepts_for_owner,
+    record_session_evaluation_in_graph,
+)
 from app.modules.sessions.models import SessionTurn, TeachingSession, UserProfile
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
@@ -263,6 +267,22 @@ class SessionService:
             profile.concepts_mastered += 1
         profile.student_level = (profile.xp // 250) + 1
 
+        # Record evaluation outcome and synthesize semantic edges in Knowledge Graph
+        await record_session_evaluation_in_graph(
+            self.session,
+            self.groq_client,
+            owner_subject=owner_subject,
+            source_id=teaching_session.source_id,
+            session_id=teaching_session.id,
+            concept_name=rubric.title,
+            domain=rubric.domain,
+            overall_score=evaluation.overall_score,
+            accuracy_score=evaluation.accuracy_score,
+            covered_points=evaluation.covered_points,
+            missed_points=evaluation.missed_points,
+            feedback_summary=evaluation.feedback_summary,
+        )
+
         await self.session.commit()
         await self.session.refresh(profile)
 
@@ -352,6 +372,10 @@ class SessionService:
         turns = await self.repository.list_turns_for_session(session_id)
         history: list[dict[str, Any]] = [{"role": t.role, "content": t.content} for t in turns]
 
+        prior_mastered = await list_mastered_concepts_for_owner(
+            self.session, owner_subject, limit=5
+        )
+
         # Epistemic Isolation: Call Groq Student AI outside DB transaction.
         # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims/common_misconceptions.
         try:
@@ -361,6 +385,7 @@ class SessionService:
                 target_jargon=source_context.target_jargon,
                 history=history,
                 latest_user_explanation=clean_content,
+                prior_mastered_concepts=prior_mastered,
             )
         except GroqServiceError as err:
             raise HTTPException(

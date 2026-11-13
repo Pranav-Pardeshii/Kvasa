@@ -199,6 +199,34 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                     request=request,
                 )
 
+            # 4. Knowledge Graph Synthesis
+            if (
+                "knowledge graph synthesizer" in system_msg.lower()
+                or "<candidate_past_nodes>" in user_msg
+            ):
+                candidate_ids = re.findall(r"- Node ID:\s*([0-9a-fA-F-]+)", user_msg)
+                title_match = re.search(r"Newly Mastered Concept:\s*(.*?)\n", user_msg)
+                new_title = title_match.group(1).strip() if title_match else "Concept"
+                edges = []
+                for cid in candidate_ids:
+                    edges.append(
+                        {
+                            "target_node_id": cid,
+                            "relation_type": "extends",
+                            "explanation": f"{new_title} builds upon and extends the foundations of the earlier concept.",
+                            "weight": 0.85,
+                        }
+                    )
+                payload = {
+                    "node_summary": f"{new_title} establishes core causal mechanisms and operational invariants.",
+                    "edges": edges,
+                }
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": json.dumps(payload)}}]},
+                    request=request,
+                )
+
         return httpx.Response(404, json={"error": "Not found in mock transport"}, request=request)
 
     return httpx.MockTransport(handler)

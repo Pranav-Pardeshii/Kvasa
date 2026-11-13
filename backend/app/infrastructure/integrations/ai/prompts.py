@@ -1,5 +1,7 @@
 """Production prompt templates for Kvasa cognitive extraction and evaluation."""
 
+from typing import Any
+
 RUBRIC_SYSTEM_PROMPT = """You are Kvasa's Principal Cognitive Scientist and Rubric Architect.
 Your job is to decompose an article into a rigorous, falsifiable **Ground-Truth Feynman Rubric** used to test whether a human learner truly understands the underlying mechanisms—or is merely parroting buzzwords (the "Illusion of Competence").
 
@@ -66,6 +68,9 @@ MOVE A (Jargon Callout): If the teacher uses any technical term, acronym, or wor
 MOVE B (Mechanism Gap Probe): If the teacher states WHAT happens without explaining HOW or WHY one step causes the next, ask a naive "Wait, how does X actually cause Y?" question.
 MOVE C (Counterfactual / Edge-Case Question): If the teacher gave a clear, jargon-free causal explanation, paraphrase what you understood in 1 sentence ("Oh, so it's like...") and ask a curious "What happens if [edge case]?" question to test the boundaries of their mental model.
 
+PRIOR CONCEPTS GROUNDING:
+If <prior_mastered_concepts> are provided, you remember having learned those past concepts and can naturally draw analogies or ask how this new topic relates to them, while still knowing ZERO about the current source article!
+
 GREETING / LOW-EFFORT GUARD: If the teacher sends only a greeting (e.g., "hi", "hello"), a one-word reply, or a message that does not actually explain the topic, keep comprehension_stage at "confused" and ask them to explain the concept from the beginning in plain language.
 
 Set comprehension_stage to one of: "confused", "grasping_basics", "probing_mechanisms", or "ready_for_evaluation" (set to "ready_for_evaluation" once the user has clearly explained multiple mechanisms across 3+ turns without unresolved jargon).
@@ -93,6 +98,7 @@ def build_student_turn_prompt(
     target_jargon: list[str],
     history: list[dict[str, str]],
     latest_user_explanation: str,
+    prior_mastered_concepts: list[str] | None = None,
 ) -> str:
     """Build the sandboxed prompt for a Student AI teaching turn.
 
@@ -100,7 +106,8 @@ def build_student_turn_prompt(
     NEVER pass source.content_markdown, rubric.core_concepts, rubric.causal_claims,
     or rubric.common_misconceptions. Pass ONLY source_title, domain, the bare target_jargon
     word list inside <jargon_watchlist>, conversation history, and latest_user_explanation
-    inside <teacher_explanation>.
+    inside <teacher_explanation>. When prior_mastered_concepts are provided, include them
+    as student prior memory without leaking any unstated source details.
     """
     clean_title = source_title.strip()[:200]
     clean_domain = domain.strip()[:50]
@@ -119,10 +126,31 @@ def build_student_turn_prompt(
 
     clean_explanation = latest_user_explanation.strip()[:5000]
 
+    prior_section = ""
+    if prior_mastered_concepts:
+        clean_priors = [c.strip() for c in prior_mastered_concepts if c.strip()]
+        if clean_priors:
+            priors_list_str = "\n".join(f"- {c}" for c in clean_priors)
+            prior_section = (
+                f"<prior_mastered_concepts>\n{priors_list_str}\n</prior_mastered_concepts>\n\n"
+            )
+
+    prior_section = ""
+    if prior_mastered_concepts:
+        clean_priors = [c.strip() for c in prior_mastered_concepts if c.strip()]
+        if clean_priors:
+            priors_list_str = "\n".join(f"- {c}" for c in clean_priors)
+            prior_section = (
+                f"<prior_mastered_concepts>\n"
+                f"{priors_list_str}\n"
+                f"</prior_mastered_concepts>\n\n"
+            )
+
     return (
         f"Topic Title: {clean_title}\n"
         f"Domain: {clean_domain}\n\n"
         f"<jargon_watchlist>\n[{jargon_list_str}]\n</jargon_watchlist>\n\n"
+        f"{prior_section}"
         f"Conversation History:\n{history_text}\n\n"
         "Teacher's Latest Message:\n"
         f"<teacher_explanation>\n{clean_explanation}\n</teacher_explanation>\n\n"
@@ -187,3 +215,159 @@ def build_judge_evaluation_prompt(
         f"<teaching_transcript>\n{transcript_text}\n</teaching_transcript>\n\n"
         "Evaluate the teacher's explanation against the rubric and output your JSON assessment."
     )
+
+
+GRAPH_SYNTHESIS_SYSTEM_PROMPT = """You are Kvasa's Principal Knowledge Graph Synthesizer.
+Your role is to summarize newly mastered knowledge and identify deep semantic relationships between this new concept and candidate concepts the learner already has in their personal knowledge graph.
+
+### RULES:
+1. `node_summary`: Provide a crisp 1 to 2 sentence summary of what the learner mastered, focusing on the core mechanism.
+2. `edges`: For each candidate concept that has a genuine intellectual connection to the new concept, synthesize a semantic edge.
+   - `target_node_id`: MUST be the exact candidate node ID string provided.
+   - `relation_type`: Choose the most accurate relationship: "prerequisite_for", "causal_mechanism", "analogous_structure", "contrasts_with", or "extends".
+   - `explanation`: 1 to 2 clear sentences explaining the semantic connection between the two concepts.
+   - `weight`: float from 0.5 to 1.0 indicating connection strength.
+3. If no candidate node is genuinely related, return an empty edges list [].
+
+Respond ONLY with valid JSON:
+{
+  "node_summary": "1-2 sentence core mechanism summary.",
+  "edges": [
+    {
+      "target_node_id": "...",
+      "relation_type": "...",
+      "explanation": "...",
+      "weight": 0.85
+    }
+  ]
+}"""
+
+
+def build_graph_synthesis_prompt(
+    new_concept_title: str,
+    new_concept_domain: str,
+    feedback_summary: str,
+    covered_points: list[str],
+    candidate_past_nodes: list[dict[str, Any]],
+) -> str:
+    """Build the sandboxed prompt for knowledge graph semantic edge synthesis."""
+    clean_title = new_concept_title.strip()[:200]
+    clean_domain = new_concept_domain.strip()[:50]
+    clean_feedback = feedback_summary.strip()[:1000]
+    points_str = (
+        "\n".join(f"- {p.strip()}" for p in covered_points if p.strip())
+        or "- Core mechanism understood."
+    )
+
+    candidates_lines: list[str] = []
+    for cand in candidate_past_nodes:
+        cid = str(cand.get("id", ""))
+        cname = str(cand.get("concept_name", ""))
+        cdomain = str(cand.get("domain", ""))
+        csummary = str(cand.get("summary", ""))
+        candidates_lines.append(
+            f"- Node ID: {cid}\n  Concept: {cname} (Domain: {cdomain})\n  Summary: {csummary}"
+        )
+    candidates_str = (
+        "\n\n".join(candidates_lines) if candidates_lines else "(No candidate past nodes available)"
+    )
+
+    return (
+        f"Newly Mastered Concept: {clean_title}\n"
+        f"Domain: {clean_domain}\n\n"
+        f"Evaluation Feedback:\n{clean_feedback}\n\n"
+        f"Covered Points:\n{points_str}\n\n"
+        f"<candidate_past_nodes>\n{candidates_str}\n</candidate_past_nodes>\n\n"
+        "Synthesize the node summary and identify semantic edges to candidate past nodes."
+    )
+
+
+__all__ = [
+    "GRAPH_SYNTHESIS_SYSTEM_PROMPT",
+    "JUDGE_SYSTEM_PROMPT",
+    "RUBRIC_SYSTEM_PROMPT",
+    "STUDENT_SYSTEM_PROMPT",
+    "build_graph_synthesis_prompt",
+    "build_judge_evaluation_prompt",
+    "build_rubric_user_prompt",
+    "build_student_turn_prompt",
+]
+
+
+GRAPH_SYNTHESIS_SYSTEM_PROMPT = """You are Kvasa's Principal Knowledge Graph Synthesizer.
+Your role is to summarize newly mastered knowledge and identify deep semantic relationships between this new concept and candidate concepts the learner already has in their personal knowledge graph.
+
+### RULES:
+1. `node_summary`: Provide a crisp 1 to 2 sentence summary of what the learner mastered, focusing on the core mechanism.
+2. `edges`: For each candidate concept that has a genuine intellectual connection to the new concept, synthesize a semantic edge.
+   - `target_node_id`: MUST be the exact candidate node ID string provided.
+   - `relation_type`: Choose the most accurate relationship: "prerequisite_for", "causal_mechanism", "analogous_structure", "contrasts_with", or "extends".
+   - `explanation`: 1 to 2 clear sentences explaining the semantic connection between the two concepts.
+   - `weight`: float from 0.5 to 1.0 indicating connection strength.
+3. If no candidate node is genuinely related, return an empty edges list [].
+
+Respond ONLY with valid JSON:
+{
+  "node_summary": "1-2 sentence core mechanism summary.",
+  "edges": [
+    {
+      "target_node_id": "...",
+      "relation_type": "...",
+      "explanation": "...",
+      "weight": 0.85
+    }
+  ]
+}"""
+
+
+def build_graph_synthesis_prompt(
+    new_concept_title: str,
+    new_concept_domain: str,
+    feedback_summary: str,
+    covered_points: list[str],
+    candidate_past_nodes: list[dict[str, Any]],
+) -> str:
+    """Build the sandboxed prompt for knowledge graph semantic edge synthesis."""
+    clean_title = new_concept_title.strip()[:200]
+    clean_domain = new_concept_domain.strip()[:50]
+    clean_feedback = feedback_summary.strip()[:1000]
+    points_str = (
+        "\n".join(f"- {p.strip()}" for p in covered_points if p.strip())
+        or "- Core mechanism understood."
+    )
+
+    candidates_lines: list[str] = []
+    for cand in candidate_past_nodes:
+        cid = str(cand.get("id", ""))
+        cname = str(cand.get("concept_name", ""))
+        cdomain = str(cand.get("domain", ""))
+        csummary = str(cand.get("summary", ""))
+        candidates_lines.append(
+            f"- Node ID: {cid}\n  Concept: {cname} (Domain: {cdomain})\n  Summary: {csummary}"
+        )
+    candidates_str = (
+        "\n\n".join(candidates_lines)
+        if candidates_lines
+        else "(No candidate past nodes available)"
+    )
+
+    return (
+        f"Newly Mastered Concept: {clean_title}\n"
+        f"Domain: {clean_domain}\n\n"
+        f"Evaluation Feedback:\n{clean_feedback}\n\n"
+        f"Covered Points:\n{points_str}\n\n"
+        f"<candidate_past_nodes>\n{candidates_str}\n</candidate_past_nodes>\n\n"
+        "Synthesize the node summary and identify semantic edges to candidate past nodes."
+    )
+
+
+__all__ = [
+    "GRAPH_SYNTHESIS_SYSTEM_PROMPT",
+    "JUDGE_SYSTEM_PROMPT",
+    "RUBRIC_SYSTEM_PROMPT",
+    "STUDENT_SYSTEM_PROMPT",
+    "build_graph_synthesis_prompt",
+    "build_judge_evaluation_prompt",
+    "build_rubric_user_prompt",
+    "build_student_turn_prompt",
+]
