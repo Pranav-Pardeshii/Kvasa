@@ -43,3 +43,12 @@ def test_env_example_keys_match_settings() -> None:
         assert field_name in settings_fields, (
             f"Key {key} from .env.example does not map to any Settings field (expected field: {field_name!r})"
         )
+
+
+def test_env_example_contains_canonical_groq_keys() -> None:
+    env_example_path = Path(__file__).resolve().parents[2] / ".env.example"
+    content = env_example_path.read_text(encoding="utf-8")
+    assert "APP_GROQ_API_KEY=" in content
+    assert "APP_GROQ_LLM_MODEL=" in content
+    assert "APP_GROQ_STT_MODEL=" in content
+    assert "\nGROQ_API_KEY=" not in content

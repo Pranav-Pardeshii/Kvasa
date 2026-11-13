@@ -241,7 +241,7 @@ export function TeachingStudio({
         {/* Left Column (Desktop Sidebar lg:col-span-4 — Concept Brief & Telemetry) */}
         <aside className="lg:col-span-4 space-y-5">
           {/* Student Brain Meter */}
-          <StudentBrainMeter stage={stage} onEvaluateClick={() => void handleEvaluate()} />
+          <StudentBrainMeter stage={stage} />
 
           {/* Session Telemetry & Pedagogical Rules Card */}
           <div className="bg-[#111827] border border-[#374151] rounded-2xl p-5 space-y-4 shadow-lg">

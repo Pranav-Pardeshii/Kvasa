@@ -68,39 +68,26 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
       role="region"
       aria-label="Student Brain Meter"
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center border ${current.badgeClass}`}
-            aria-hidden="true"
-          >
-            <IconComponent className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono uppercase tracking-wider text-slate-400">
-                Student Brain
-              </span>
-              <span
-                className={`px-2 py-0.5 text-[11px] font-medium rounded-full border ${current.badgeClass}`}
-              >
-                {current.label}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5">{current.description}</p>
-          </div>
+      <div className="flex items-center gap-2.5">
+        <div
+          className={`w-8 h-8 rounded-lg flex items-center justify-center border ${current.badgeClass}`}
+          aria-hidden="true"
+        >
+          <IconComponent className="w-4 h-4" />
         </div>
-
-        {isReady && onEvaluateClick && (
-          <button
-            type="button"
-            onClick={onEvaluateClick}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-md transition-colors"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Evaluate Session</span>
-          </button>
-        )}
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-slate-400">
+              Student Brain
+            </span>
+            <span
+              className={`px-2 py-0.5 text-[11px] font-medium rounded-full border ${current.badgeClass}`}
+            >
+              {current.label}
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 mt-0.5">{current.description}</p>
+        </div>
       </div>
 
       {/* 4-Step Progress Bar */}
@@ -133,6 +120,17 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
           })}
         </div>
       </div>
+
+      {isReady && onEvaluateClick && (
+        <button
+          type="button"
+          onClick={onEvaluateClick}
+          className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-md transition-colors"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>Evaluate Session</span>
+        </button>
+      )}
     </div>
   );
 }

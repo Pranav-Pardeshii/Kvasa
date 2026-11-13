@@ -1,10 +1,12 @@
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
+from app.infrastructure.integrations.ai.groq_client import GroqClient
 
 pytestmark = pytest.mark.skipif(
     not Settings().test_database_url,
@@ -378,3 +380,98 @@ async def test_get_user_profile(source_context: Any) -> None:
     assert profile["sessions_completed"] >= 0
     assert profile["concepts_mastered"] >= 0
     assert 1 <= profile["xp_to_next_level"] <= 250
+
+
+async def test_submit_turn_when_groq_unconfigured_returns_503(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    curated_res = await client.get("/api/v1/sources/curated")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    # Unset Groq API key in Settings
+    monkeypatch.setattr(
+        "app.modules.sessions.service.get_settings",
+        lambda: Settings(_env_file=None, groq_api_key=None),
+    )
+
+    turn_res = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the concept from the beginning."},
+    )
+    assert turn_res.status_code == 503
+    error_data = turn_res.json()
+    assert error_data["status"] == 503
+    assert "groq ai service is not configured" in error_data["detail"].lower()
+
+    # Verify session remains with only the 1 initial student greeting turn (no partial state)
+    get_res = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_res.status_code == 200
+    assert len(get_res.json()["turns"]) == 1
+
+
+async def test_submit_turn_when_groq_upstream_fails_returns_503(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    curated_res = await client.get("/api/v1/sources/curated")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    # Mock Groq upstream 500 error
+    error_transport = httpx.MockTransport(
+        lambda req: httpx.Response(500, text="Internal Groq Error", request=req)
+    )
+    monkeypatch.setattr(GroqClient, "_default_transport", error_transport)
+
+    turn_res = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the concept from the beginning."},
+    )
+    assert turn_res.status_code == 503
+    error_data = turn_res.json()
+    assert error_data["status"] == 503
+    assert "upstream error" in error_data["detail"].lower()
+
+    # Verify no partial turns persisted
+    get_res = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_res.status_code == 200
+    assert len(get_res.json()["turns"]) == 1
+
+
+async def test_evaluate_session_when_groq_fails_returns_503(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    curated_res = await client.get("/api/v1/sources/curated")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the concept thoroughly."},
+    )
+
+    # Mock Groq timeout during evaluation
+    def timeout_handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Read timed out", request=req)
+
+    monkeypatch.setattr(GroqClient, "_default_transport", httpx.MockTransport(timeout_handler))
+
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 503
+    error_data = eval_res.json()
+    assert error_data["status"] == 503
+    assert "timed out" in error_data["detail"].lower()
+
+    # Verify session status is still "active" rather than corrupted "completed"
+    get_res = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["status"] == "active"
