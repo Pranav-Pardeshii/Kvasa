@@ -259,10 +259,10 @@ def evaluate_fallback_session(
         and causal_indicator_count >= 1
         and unresolved_jargon_count == 0
     ):
-        covered = [str(c) for c in core_concepts[:3]]
+        covered = list(core_concepts[:3])
         missed_raw = core_concepts[3:]
         missed = (
-            [str(c) for c in missed_raw]
+            list(missed_raw)
             if missed_raw
             else ["Deeper causal chain analysis was not fully explored"]
         )
@@ -282,9 +282,9 @@ def evaluate_fallback_session(
         )
 
     # LOW MASTERY PATH
-    covered_low = [str(core_concepts[0])] if core_concepts else ["Basic topic introduction"]
+    covered_low = [core_concepts[0]] if core_concepts else ["Basic topic introduction"]
     missed_low = (
-        [str(c) for c in core_concepts[1:4]]
+        list(core_concepts[1:4])
         if len(core_concepts) > 1
         else [
             "Causal mechanism explanation",
