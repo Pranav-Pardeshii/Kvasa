@@ -1,22 +1,26 @@
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient
-from app.modules.sessions.models import SessionTurn, TeachingSession
+from app.modules.sessions.models import SessionTurn, TeachingSession, UserProfile
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
     OffsetPagination,
     SessionDetailResponse,
+    SessionEvaluationResponse,
     SessionListResponse,
     SessionResponse,
     SessionTurnResponse,
     TurnExchangeResponse,
+    UserProfileResponse,
 )
-from app.modules.sources.public import get_source_for_session
+from app.modules.sources.public import get_rubric_for_judge, get_source_for_session
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
 
@@ -116,8 +120,173 @@ class SessionService:
             status=teaching_session.status,
             comprehension_stage=teaching_session.comprehension_stage,
             turns=[SessionTurnResponse.model_validate(t) for t in turns],
+            overall_score=teaching_session.overall_score,
+            accuracy_score=teaching_session.accuracy_score,
+            clarity_score=teaching_session.clarity_score,
+            jargon_simplicity_score=teaching_session.jargon_simplicity_score,
+            completeness_score=teaching_session.completeness_score,
+            covered_points=list(teaching_session.covered_points or []),
+            missed_points=list(teaching_session.missed_points or []),
+            feedback_summary=teaching_session.feedback_summary,
+            xp_awarded=teaching_session.xp_awarded,
+            evaluated_at=teaching_session.evaluated_at,
             created_at=teaching_session.created_at,
             updated_at=teaching_session.updated_at,
+        )
+
+    async def get_user_profile(self, owner_subject: str) -> UserProfileResponse:
+        result = await self.session.execute(
+            select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+        )
+        profile = result.scalar_one_or_none()
+        if profile is None:
+            profile = UserProfile(owner_subject=owner_subject)
+            self.session.add(profile)
+            await self.session.commit()
+            await self.session.refresh(profile)
+
+        xp_to_next_level = 250 - (profile.xp % 250)
+        return UserProfileResponse(
+            owner_subject=profile.owner_subject,
+            xp=profile.xp,
+            student_level=profile.student_level,
+            streak_days=profile.streak_days,
+            sessions_completed=profile.sessions_completed,
+            concepts_mastered=profile.concepts_mastered,
+            xp_to_next_level=xp_to_next_level,
+        )
+
+    async def evaluate_session(
+        self, owner_subject: str, session_id: UUID
+    ) -> SessionEvaluationResponse:
+        teaching_session = await self.repository.get_session_for_owner(session_id, owner_subject)
+        if teaching_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Teaching session was not found.",
+            )
+
+        turns = await self.repository.list_turns_for_session(session_id)
+        user_turns = [t for t in turns if t.role == "user"]
+        if len(user_turns) == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one teaching explanation turn is required before evaluation.",
+            )
+
+        # Idempotency: return existing evaluation without re-awarding XP
+        if teaching_session.status == "completed" and teaching_session.overall_score is not None:
+            profile_resp = await self.get_user_profile(owner_subject)
+            return SessionEvaluationResponse(
+                session_id=teaching_session.id,
+                source_id=teaching_session.source_id,
+                status=teaching_session.status,
+                mastered=teaching_session.overall_score >= 70,
+                accuracy_score=teaching_session.accuracy_score or 0,
+                clarity_score=teaching_session.clarity_score or 0,
+                jargon_simplicity_score=teaching_session.jargon_simplicity_score or 0,
+                completeness_score=teaching_session.completeness_score or 0,
+                overall_score=teaching_session.overall_score,
+                covered_points=[str(p) for p in (teaching_session.covered_points or [])],
+                missed_points=[str(p) for p in (teaching_session.missed_points or [])],
+                feedback_summary=teaching_session.feedback_summary or "",
+                xp_awarded=teaching_session.xp_awarded,
+                evaluated_at=teaching_session.evaluated_at or datetime.now(UTC),
+                user_profile=profile_resp,
+            )
+
+        rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
+        if rubric is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Source rubric was not found.",
+            )
+
+        turns_data: list[dict[str, Any]] = [
+            {"role": t.role, "content": t.content, "flagged_jargon": t.flagged_jargon}
+            for t in turns
+        ]
+
+        # Call Judge Agent AI outside of DB transaction
+        evaluation = await self.groq_client.evaluate_session(
+            source_title=rubric.title,
+            domain=rubric.domain,
+            core_concepts=rubric.core_concepts,
+            causal_claims=rubric.causal_claims,
+            target_jargon=rubric.target_jargon,
+            common_misconceptions=rubric.common_misconceptions,
+            turns=turns_data,
+        )
+
+        xp_awarded = max(20, evaluation.overall_score) + (
+            50 if evaluation.overall_score >= 70 else 0
+        )
+        evaluated_at = datetime.now(UTC)
+
+        teaching_session.status = "completed"
+        teaching_session.accuracy_score = evaluation.accuracy_score
+        teaching_session.clarity_score = evaluation.clarity_score
+        teaching_session.jargon_simplicity_score = evaluation.jargon_simplicity_score
+        teaching_session.completeness_score = evaluation.completeness_score
+        teaching_session.overall_score = evaluation.overall_score
+        teaching_session.covered_points = evaluation.covered_points
+        teaching_session.missed_points = evaluation.missed_points
+        teaching_session.feedback_summary = evaluation.feedback_summary
+        teaching_session.xp_awarded = xp_awarded
+        teaching_session.evaluated_at = evaluated_at
+
+        # Upsert user profile
+        result = await self.session.execute(
+            select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+        )
+        profile = result.scalar_one_or_none()
+        if profile is None:
+            profile = UserProfile(
+                owner_subject=owner_subject,
+                xp=0,
+                student_level=1,
+                streak_days=1,
+                sessions_completed=0,
+                concepts_mastered=0,
+            )
+            self.session.add(profile)
+
+        profile.xp += xp_awarded
+        profile.sessions_completed += 1
+        if evaluation.overall_score >= 70:
+            profile.concepts_mastered += 1
+        profile.student_level = (profile.xp // 250) + 1
+
+        await self.session.commit()
+        await self.session.refresh(profile)
+
+        xp_to_next_level = 250 - (profile.xp % 250)
+        profile_resp = UserProfileResponse(
+            owner_subject=profile.owner_subject,
+            xp=profile.xp,
+            student_level=profile.student_level,
+            streak_days=profile.streak_days,
+            sessions_completed=profile.sessions_completed,
+            concepts_mastered=profile.concepts_mastered,
+            xp_to_next_level=xp_to_next_level,
+        )
+
+        return SessionEvaluationResponse(
+            session_id=teaching_session.id,
+            source_id=teaching_session.source_id,
+            status="completed",
+            mastered=evaluation.overall_score >= 70,
+            accuracy_score=evaluation.accuracy_score,
+            clarity_score=evaluation.clarity_score,
+            jargon_simplicity_score=evaluation.jargon_simplicity_score,
+            completeness_score=evaluation.completeness_score,
+            overall_score=evaluation.overall_score,
+            covered_points=evaluation.covered_points,
+            missed_points=evaluation.missed_points,
+            feedback_summary=evaluation.feedback_summary,
+            xp_awarded=xp_awarded,
+            evaluated_at=evaluated_at,
+            user_profile=profile_resp,
         )
 
     async def list_sessions(
@@ -227,6 +396,19 @@ class SessionService:
         session_id: UUID,
         audio_file: UploadFile,
     ) -> TurnExchangeResponse:
+        teaching_session = await self.repository.get_session_for_owner(session_id, owner_subject)
+        if teaching_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Teaching session was not found.",
+            )
+
+        if teaching_session.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Teaching session is no longer active.",
+            )
+
         audio_bytes = await audio_file.read()
         if not audio_bytes or len(audio_bytes) == 0:
             raise HTTPException(
@@ -261,4 +443,3 @@ class SessionService:
             content=transcript.strip(),
             input_mode="voice",
         )
-

@@ -139,4 +139,3 @@ async def test_groq_client_transcribe_audio_offline() -> None:
     )
     assert isinstance(result, str)
     assert len(result) > 0
-

@@ -22,6 +22,17 @@ class SourceSessionContext:
     target_jargon: list[str]
 
 
+@dataclass(frozen=True)
+class JudgeRubricContext:
+    source_id: UUID
+    title: str
+    domain: str
+    core_concepts: list[str]
+    causal_claims: list[str]
+    target_jargon: list[str]
+    common_misconceptions: list[str]
+
+
 async def get_source_for_session(
     session: AsyncSession,
     source_id: UUID,
@@ -32,12 +43,24 @@ async def get_source_for_session(
     return await SourceService(session).get_source_session_context(source_id, caller_subject)
 
 
+async def get_rubric_for_judge(
+    session: AsyncSession,
+    source_id: UUID,
+    caller_subject: str,
+) -> JudgeRubricContext | None:
+    from app.modules.sources.service import SourceService
+
+    return await SourceService(session).get_rubric_for_judge(source_id, caller_subject)
+
+
 __all__ = [
     "CuratedSourceResponse",
+    "JudgeRubricContext",
     "SourceCreate",
     "SourceDetailResponse",
     "SourceListResponse",
     "SourceResponse",
     "SourceSessionContext",
+    "get_rubric_for_judge",
     "get_source_for_session",
 ]

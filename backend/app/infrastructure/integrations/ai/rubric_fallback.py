@@ -24,6 +24,17 @@ class StudentTurnPayload(BaseModel):
     comprehension_stage: ComprehensionStage = "confused"
 
 
+class JudgeEvaluationPayload(BaseModel):
+    accuracy_score: int
+    clarity_score: int
+    jargon_simplicity_score: int
+    completeness_score: int
+    overall_score: int
+    covered_points: list[str] = Field(default_factory=list)
+    missed_points: list[str] = Field(default_factory=list)
+    feedback_summary: str
+
+
 def extract_fallback_rubric(title: str, content_markdown: str) -> RubricPayload:
     """Deterministically extracts a rubric from markdown structure when no API key is provided."""
     headings: list[str] = []
@@ -193,4 +204,105 @@ def generate_fallback_student_turn(
         reply=reply,
         flagged_jargon=[],
         comprehension_stage=stage,
+    )
+
+
+def evaluate_fallback_session(
+    source_title: str,
+    core_concepts: list[str],
+    causal_claims: list[str],
+    target_jargon: list[str],
+    common_misconceptions: list[str],
+    turns: list[dict[str, str]],
+) -> JudgeEvaluationPayload:
+    """Deterministic fallback judge evaluation when no API key is configured."""
+    # 1. Extract user explanation text
+    user_texts = [t.get("content", "") for t in turns if t.get("role") == "user"]
+    combined_user_text = " ".join(user_texts)
+    lower_text = combined_user_text.lower()
+
+    # 2. Count total words in user explanations
+    total_words = len(combined_user_text.split())
+
+    # 3. Count causal indicators present
+    causal_indicators = [
+        "because",
+        "therefore",
+        "causes",
+        "leads to",
+        "like a",
+        "for example",
+        "imagine",
+        "works by",
+        "when",
+        "if",
+    ]
+    causal_indicator_count = sum(1 for ind in causal_indicators if ind in lower_text)
+
+    # 4. Count how many core_concepts keywords appear in user explanation text (case-insensitive)
+    concepts_covered = sum(1 for concept in core_concepts if concept.lower() in lower_text)
+
+    # 5. Count unresolved flagged_jargon across all student turns that also appear in target_jargon
+    student_flagged: set[str] = set()
+    for t in turns:
+        if t.get("role") == "student":
+            flagged = t.get("flagged_jargon", [])
+            if isinstance(flagged, list):
+                for term in flagged:
+                    student_flagged.add(str(term).strip().lower())
+    jargon_lower = {j.strip().lower() for j in target_jargon}
+    unresolved_jargon_count = len(student_flagged & jargon_lower)
+
+    # HIGH MASTERY PATH
+    if (
+        (total_words >= 25 or concepts_covered >= 1)
+        and causal_indicator_count >= 1
+        and unresolved_jargon_count == 0
+    ):
+        covered = [str(c) for c in core_concepts[:3]]
+        missed_raw = core_concepts[3:]
+        missed = (
+            [str(c) for c in missed_raw]
+            if missed_raw
+            else ["Deeper causal chain analysis was not fully explored"]
+        )
+        return JudgeEvaluationPayload(
+            accuracy_score=80,
+            clarity_score=78,
+            jargon_simplicity_score=85,
+            completeness_score=72,
+            overall_score=79,
+            covered_points=covered,
+            missed_points=missed,
+            feedback_summary=(
+                "Your explanation demonstrated clear causal reasoning in plain language. "
+                "The core mechanism was well articulated. Consider exploring edge cases and "
+                "failure modes to deepen mastery. Good job avoiding unexplained jargon."
+            ),
+        )
+
+    # LOW MASTERY PATH
+    covered_low = [str(core_concepts[0])] if core_concepts else ["Basic topic introduction"]
+    missed_low = (
+        [str(c) for c in core_concepts[1:4]]
+        if len(core_concepts) > 1
+        else [
+            "Causal mechanism explanation",
+            "Plain-language definition of technical terms",
+            "Concrete analogies or examples",
+        ]
+    )
+    return JudgeEvaluationPayload(
+        accuracy_score=50,
+        clarity_score=48,
+        jargon_simplicity_score=45,
+        completeness_score=55,
+        overall_score=50,
+        covered_points=covered_low,
+        missed_points=missed_low,
+        feedback_summary=(
+            "The explanation was too brief or relied on unexplained technical terminology. "
+            "Focus on explaining the causal mechanism in plain language—how does one step cause the next? "
+            "Use simple analogies and avoid jargon without definition."
+        ),
     )

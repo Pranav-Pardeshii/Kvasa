@@ -15,6 +15,7 @@ async def client() -> AsyncIterator[AsyncClient]:
             environment="test",
             database_url=None,
             cors_origins=[],
+            supabase_url=None,
         )
     )
     async with application.router.lifespan_context(application):
