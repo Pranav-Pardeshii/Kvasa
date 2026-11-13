@@ -39,6 +39,22 @@ class TeachingSession(Base):
         default="confused",
         server_default=func.text("'confused'"),
     )
+    accuracy_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    clarity_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    jargon_simplicity_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completeness_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overall_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    covered_points: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
+    )
+    missed_points: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
+    )
+    feedback_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    xp_awarded: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=func.text("0")
+    )
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -98,4 +114,37 @@ class SessionTurn(Base):
         "TeachingSession",
         back_populates="turns",
         lazy="raise",
+    )
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+    __table_args__ = (Index("ix_user_profiles_owner_subject", "owner_subject"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    owner_subject: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    xp: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=func.text("0")
+    )
+    student_level: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=func.text("1")
+    )
+    streak_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=func.text("1")
+    )
+    sessions_completed: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=func.text("0")
+    )
+    concepts_mastered: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=func.text("0")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
+        onupdate=_utc_now,
     )

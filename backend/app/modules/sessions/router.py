@@ -10,9 +10,11 @@ from app.infrastructure.database.session import get_db_session
 from app.modules.sessions.schemas import (
     SessionCreate,
     SessionDetailResponse,
+    SessionEvaluationResponse,
     SessionListResponse,
     SessionTurnCreate,
     TurnExchangeResponse,
+    UserProfileResponse,
 )
 from app.modules.sessions.service import SessionService
 
@@ -64,6 +66,17 @@ async def list_sessions(
 
 
 @router.get(
+    "/profile",
+    responses=SESSION_ERRORS,
+)
+async def get_user_profile(
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> UserProfileResponse:
+    return await SessionService(session).get_user_profile(principal.subject)
+
+
+@router.get(
     "/{session_id}",
     responses=SESSION_ERRORS,
 )
@@ -73,6 +86,19 @@ async def get_session(
     session: DbSession,
 ) -> SessionDetailResponse:
     return await SessionService(session).get_session(principal.subject, session_id)
+
+
+@router.post(
+    "/{session_id}/evaluate",
+    status_code=status.HTTP_200_OK,
+    responses=SESSION_ERRORS,
+)
+async def evaluate_session(
+    session_id: UUID,
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> SessionEvaluationResponse:
+    return await SessionService(session).evaluate_session(principal.subject, session_id)
 
 
 @router.post(
@@ -110,4 +136,3 @@ async def submit_voice_turn(
         session_id=session_id,
         audio_file=audio,
     )
-

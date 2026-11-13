@@ -123,6 +123,32 @@ class SourceService:
             target_jargon=jargon,
         )
 
+    async def get_rubric_for_judge(
+        self,
+        source_id: UUID,
+        caller_subject: str,
+    ) -> Any:
+        from app.modules.sources.public import JudgeRubricContext
+
+        await self.ensure_curated_sources_seeded()
+        row = await self.repository.get_source_with_rubric(source_id)
+        if row is None:
+            return None
+        source, rubric = row
+        if not source.is_curated and source.owner_subject != caller_subject:
+            return None
+        if rubric is None:
+            return None
+        return JudgeRubricContext(
+            source_id=source.id,
+            title=source.title,
+            domain=source.domain,
+            core_concepts=[str(x) for x in rubric.core_concepts or []],
+            causal_claims=[str(x) for x in rubric.causal_claims or []],
+            target_jargon=[str(x) for x in rubric.target_jargon or []],
+            common_misconceptions=[str(x) for x in rubric.common_misconceptions or []],
+        )
+
     async def create(self, owner_subject: str, data: SourceCreate) -> SourceResponse:
         # Note: External HTTP calls occur outside of any active DB transaction
         title: str

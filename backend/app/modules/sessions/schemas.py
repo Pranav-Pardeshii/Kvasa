@@ -53,6 +53,7 @@ class SessionResponse(BaseModel):
     source_id: UUID
     status: str
     comprehension_stage: str
+    overall_score: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -67,6 +68,16 @@ class SessionDetailResponse(BaseModel):
     status: str
     comprehension_stage: str
     turns: list[SessionTurnResponse] = Field(default_factory=list[SessionTurnResponse])
+    overall_score: int | None = None
+    accuracy_score: int | None = None
+    clarity_score: int | None = None
+    jargon_simplicity_score: int | None = None
+    completeness_score: int | None = None
+    covered_points: list[str] = Field(default_factory=list)
+    missed_points: list[str] = Field(default_factory=list)
+    feedback_summary: str | None = None
+    xp_awarded: int = 0
+    evaluated_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -80,3 +91,35 @@ class TurnExchangeResponse(BaseModel):
     user_turn: SessionTurnResponse
     student_turn: SessionTurnResponse
     comprehension_stage: str
+
+
+class UserProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    owner_subject: str
+    xp: int
+    student_level: int
+    streak_days: int
+    sessions_completed: int
+    concepts_mastered: int
+    xp_to_next_level: int
+
+
+class SessionEvaluationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    session_id: UUID
+    source_id: UUID
+    status: str
+    mastered: bool
+    accuracy_score: int
+    clarity_score: int
+    jargon_simplicity_score: int
+    completeness_score: int
+    overall_score: int
+    covered_points: list[str]
+    missed_points: list[str]
+    feedback_summary: str
+    xp_awarded: int
+    evaluated_at: datetime
+    user_profile: UserProfileResponse

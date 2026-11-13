@@ -231,3 +231,150 @@ async def test_empty_turn_content_returns_422(source_context: Any) -> None:
         json={"content": "   "},
     )
     assert blank_res.status_code == 422
+
+
+async def test_evaluate_session_success(source_context: Any) -> None:
+    client = source_context.client
+
+    # 1. Fetch curated article
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    article = curated_res.json()[0]
+
+    # 2. Create teaching session
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert create_res.status_code == 201
+    session_id = create_res.json()["id"]
+
+    # 3. Submit a thorough user turn
+    turn_res = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={
+            "content": (
+                "Write-ahead logging works by recording every transaction sequentially on disk before "
+                "modifying the actual data pages in memory. Because the log is written first, "
+                "the database can recover from sudden crashes therefore guaranteeing durability and consistency."
+            )
+        },
+    )
+    assert turn_res.status_code == 200
+
+    # 4. Trigger evaluation
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 200
+    data = eval_res.json()
+
+    assert data["session_id"] == session_id
+    assert data["source_id"] == article["id"]
+    assert data["status"] == "completed"
+    assert isinstance(data["overall_score"], int)
+    assert 0 <= data["overall_score"] <= 100
+    assert isinstance(data["accuracy_score"], int)
+    assert isinstance(data["clarity_score"], int)
+    assert isinstance(data["jargon_simplicity_score"], int)
+    assert isinstance(data["completeness_score"], int)
+    assert isinstance(data["covered_points"], list)
+    assert len(data["covered_points"]) >= 1
+    assert isinstance(data["missed_points"], list)
+    assert isinstance(data["feedback_summary"], str)
+    assert len(data["feedback_summary"]) > 0
+    assert data["xp_awarded"] > 0
+    assert data["user_profile"]["xp"] > 0
+    assert data["user_profile"]["sessions_completed"] == 1
+    assert data["user_profile"]["student_level"] >= 1
+    assert 1 <= data["user_profile"]["xp_to_next_level"] <= 250
+
+
+async def test_evaluate_session_zero_turns_returns_400(source_context: Any) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    # Evaluate without user turns -> 400 Bad Request
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 400
+    assert "explanation" in eval_res.json()["detail"].lower()
+
+
+async def test_evaluate_session_idempotent(source_context: Any) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={
+            "content": (
+                "A thorough explanation of the core concept because it works by causal mechanism X "
+                "which causes event Y therefore ensuring outcome Z."
+            )
+        },
+    )
+
+    # First evaluation
+    eval1 = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval1.status_code == 200
+    data1 = eval1.json()
+
+    # Second evaluation -> idempotent, exact same score & XP
+    eval2 = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval2.status_code == 200
+    data2 = eval2.json()
+
+    assert data1["overall_score"] == data2["overall_score"]
+    assert data1["xp_awarded"] == data2["xp_awarded"]
+    assert data1["user_profile"]["xp"] == data2["user_profile"]["xp"]
+    assert (
+        data1["user_profile"]["sessions_completed"] == data2["user_profile"]["sessions_completed"]
+    )
+
+
+async def test_evaluate_session_cross_user_isolation(source_context: Any) -> None:
+    client = source_context.client
+    app = source_context.application
+
+    curated_res = await client.get("/api/v1/sources/curated")
+    article = curated_res.json()[0]
+
+    # User A creates session and submits a turn
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    session_id = create_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "User A explanation of the mechanism."},
+    )
+
+    # User B arrives
+    user_b_subject = str(uuid4())
+    source_context.subjects.add(user_b_subject)
+    app.dependency_overrides[get_current_principal] = lambda: AuthenticatedPrincipal(
+        subject=user_b_subject
+    )
+
+    # User B tries to evaluate User A's session -> Must be 404
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 404
+
+
+async def test_get_user_profile(source_context: Any) -> None:
+    client = source_context.client
+
+    profile_res = await client.get("/api/v1/sessions/profile")
+    assert profile_res.status_code == 200
+    profile = profile_res.json()
+
+    assert profile["xp"] >= 0
+    assert profile["student_level"] >= 1
+    assert profile["streak_days"] >= 1
+    assert profile["sessions_completed"] >= 0
+    assert profile["concepts_mastered"] >= 0
+    assert 1 <= profile["xp_to_next_level"] <= 250
