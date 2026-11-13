@@ -136,4 +136,3 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
     </div>
   );
 }
-

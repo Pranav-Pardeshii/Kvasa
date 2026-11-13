@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BookOpen, Clock, Sparkles } from "lucide-react";
+import { BookOpen, Clock } from "lucide-react";
+
 import type { CuratedSource, DomainType } from "../api/sources-api";
 
 interface CuratedFeedProps {
@@ -26,8 +26,6 @@ export function CuratedFeed({
   selectedDomain = "all",
   onDomainChange,
 }: CuratedFeedProps) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-
   return (
     <div className="space-y-6">
       {/* Domain Filter Pills */}
@@ -39,10 +37,10 @@ export function CuratedFeed({
               key={domain.id}
               type="button"
               onClick={() => onDomainChange(domain.id)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-all duration-150 border ${
+              className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider rounded-lg transition-all duration-150 border ${
                 isActive
-                  ? "bg-blue-600 border-blue-500 text-white shadow-sm"
-                  : "bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  ? "bg-[#3B82F6] border-[#3B82F6] text-white shadow-sm"
+                  : "bg-[#111827] border-[#374151] text-[#9CA3AF] hover:bg-[#1F2937] hover:text-[#F9FAFB]"
               }`}
             >
               {domain.label}
@@ -52,66 +50,72 @@ export function CuratedFeed({
       </div>
 
       {loading && (
-        <div className="p-12 text-center text-slate-400 bg-slate-900/50 rounded-xl border border-slate-800">
-          <p className="text-sm">Loading curated articles...</p>
+        <div className="p-12 text-center text-[#9CA3AF] bg-[#111827] rounded-xl border border-[#374151]">
+          <p className="text-sm font-mono">Loading curated articles...</p>
         </div>
       )}
 
       {!loading && articles.length === 0 && (
-        <div className="p-12 text-center text-slate-400 bg-slate-900/50 rounded-xl border border-slate-800">
+        <div className="p-12 text-center text-[#9CA3AF] bg-[#111827] rounded-xl border border-[#374151]">
           <p className="text-sm">No curated articles found for this domain.</p>
         </div>
       )}
 
       {/* Articles Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {articles.map((article) => (
-          <article
-            key={article.id}
-            onMouseEnter={() => setHoveredId(article.id)}
-            onMouseLeave={() => setHoveredId(null)}
-            className="flex flex-col justify-between p-5 bg-[#111827] border border-slate-800 rounded-xl shadow-lg transition-all duration-200 hover:border-slate-700 hover:shadow-blue-950/20"
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-0.5 text-[11px] font-mono uppercase tracking-wider bg-slate-800 text-blue-400 border border-slate-700 rounded-md">
-                  {article.domain}
-                </span>
-                <span className="flex items-center gap-1 text-xs text-slate-400">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>~5 min read</span>
-                </span>
+        {articles.map((article, index) => {
+          const paddedIndex = String(index + 1).padStart(2, "0");
+          const wordCount = article.content_markdown.split(/\s+/).length;
+          const readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+
+          return (
+            <article
+              key={article.id}
+              onClick={() => onSelectArticle(article)}
+              className="flex flex-col justify-between p-6 bg-[#111827] border border-[#374151] hover:border-[#3B82F6]/60 rounded-xl shadow-lg transition-all duration-200 cursor-pointer group"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs uppercase tracking-wider text-[#9CA3AF] group-hover:text-[#3B82F6] transition-colors">
+                    <span>{paddedIndex} // </span>
+                    <span>{article.domain}</span>
+                  </span>
+                  <span className="flex items-center gap-1 text-xs text-[#9CA3AF]">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>~{readTimeMinutes} min</span>
+                  </span>
+                </div>
+
+                <h3 className="font-serif text-xl font-bold text-[#F9FAFB] tracking-tight leading-snug group-hover:text-white transition-colors">
+                  {article.title}
+                </h3>
+
+                <p className="text-sm text-[#D1D5DB] line-clamp-3 leading-relaxed">
+                  {article.content_markdown
+                    .replace(/^#+\s.*$/gm, "")
+                    .trim()
+                    .slice(0, 180)}
+                  ...
+                </p>
               </div>
 
-              <h3 className="text-lg font-semibold text-white tracking-tight leading-snug">
-                {article.title}
-              </h3>
-
-              <p className="text-xs text-slate-400 line-clamp-3 leading-relaxed">
-                {article.content_markdown
-                  .replace(/^#+\s.*$/gm, "")
-                  .trim()
-                  .slice(0, 200)}
-                ...
-              </p>
-            </div>
-
-            <div className="pt-4 mt-4 border-t border-slate-800 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">Hidden Rubric Ready</span>
-              <button
-                type="button"
-                onClick={() => onSelectArticle(article)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Read & Teach</span>
-                {hoveredId === article.id && (
-                  <Sparkles className="w-3 h-3 text-amber-300 animate-pulse" />
-                )}
-              </button>
-            </div>
-          </article>
-        ))}
+              <div className="pt-4 mt-4 border-t border-[#1F2937] flex items-center justify-between text-xs">
+                <span className="text-[#9CA3AF] font-mono text-[11px]">Hidden Rubric Ready</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectArticle(article);
+                  }}
+                  className="flex items-center gap-1.5 font-medium text-[#3B82F6] hover:underline"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Read & Teach</span>
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </div>
   );

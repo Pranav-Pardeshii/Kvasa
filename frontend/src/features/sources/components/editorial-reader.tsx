@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Clock, Moon, Sparkles, Sun } from "lucide-react";
+import { ArrowLeft, BookOpen, Clock, GraduationCap, Moon, Sun } from "lucide-react";
 import type { CuratedSource, SourceDetail } from "../api/sources-api";
 
 interface EditorialReaderProps {
@@ -73,9 +73,9 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
           <button
             type="button"
             onClick={() => onStartTeaching?.(article)}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-lg shadow-md transition-colors"
+            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-lg shadow-md transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <GraduationCap className="w-3.5 h-3.5" />
             <span>Teach this Concept</span>
           </button>
         </div>
@@ -195,12 +195,40 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
           <button
             type="button"
             onClick={() => onStartTeaching?.(article)}
-            className="shrink-0 flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg shadow transition-colors"
+            className="shrink-0 flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-lg shadow transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <GraduationCap className="w-3.5 h-3.5" />
             <span>Start Teaching Session</span>
           </button>
         </footer>
+
+        {/* Sticky Bottom Floating Action Bar */}
+        <div
+          className={`sticky bottom-4 z-20 mx-auto max-w-2xl px-5 py-3 rounded-xl border backdrop-blur-md shadow-2xl flex items-center justify-between mt-8 ${
+            isDark
+              ? "bg-[#111827]/90 border-[#374151] text-[#9CA3AF]"
+              : "bg-[#FFFFFF]/90 border-slate-300 text-slate-600"
+          }`}
+        >
+          <div className="flex items-center gap-4 text-xs font-mono">
+            <div className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <span>{readMinutes} min read</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="uppercase">{article.domain}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onStartTeaching?.(article)}
+            className="flex items-center gap-2 px-4 py-2 bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-semibold rounded-lg shadow transition-colors active:scale-[0.98]"
+          >
+            <GraduationCap className="w-4 h-4" />
+            <span>Teach this Concept</span>
+          </button>
+        </div>
       </article>
     </div>
   );

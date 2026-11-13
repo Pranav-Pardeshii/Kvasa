@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, GraduationCap, Import, Library, LogOut } from "lucide-react";
+import { BookOpen, GraduationCap, Import, Library, LogOut, TrendingUp, Zap } from "lucide-react";
 
 import { AuthPanel } from "../../auth/auth-panel";
 import { useAuth } from "../../auth/auth-provider";
-import { createSession, type TeachingSessionDetail } from "../../sessions/api/sessions-api";
+import {
+  createSession,
+  getUserProfile,
+  type TeachingSessionDetail,
+} from "../../sessions/api/sessions-api";
 import { TeachingStudio } from "../../sessions/pages/teaching-studio";
 import {
   deleteSource,
@@ -52,6 +56,12 @@ export function SourcesPage() {
   const mySourcesQuery = useQuery({
     queryKey: ["my_sources", userId, offset],
     queryFn: () => listUserSources(token, offset, PAGE_SIZE),
+    enabled: Boolean(token),
+  });
+
+  const profileQuery = useQuery({
+    queryKey: ["user_profile", userId],
+    queryFn: () => getUserProfile(token),
     enabled: Boolean(token),
   });
 
@@ -147,21 +157,53 @@ export function SourcesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-cognitive-grid text-[#F9FAFB] flex flex-col font-sans">
       {/* Workspace Header */}
-      <header className="border-b border-slate-800 bg-[#0B0F17]/95 sticky top-0 z-20 backdrop-blur-md px-6 py-3.5 flex items-center justify-between">
+      <header className="border-b border-[#1F2937] bg-[#0B0F17]/90 sticky top-0 z-30 backdrop-blur-md px-6 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 text-blue-400">
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-[#3B82F6]/20 border border-[#3B82F6]/30 text-[#3B82F6]">
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-white">Kvasa</h1>
-            <p className="text-[11px] text-slate-400 hidden sm:block">Learn-by-Teaching Studio</p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base font-serif font-bold tracking-tight text-[#F9FAFB]">
+                Kvasa
+              </h1>
+              <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 bg-[#1F2937] text-[#9CA3AF] rounded">
+                COGNITIVE STUDIO
+              </span>
+            </div>
+            <p className="text-[11px] text-[#9CA3AF] hidden sm:block">Learn-by-Teaching Studio</p>
           </div>
         </div>
 
+        {/* Student Level & XP HUD Pill */}
+        {profileQuery.data && (
+          <div className="flex items-center gap-3 px-3.5 py-1.5 bg-[#111827] border border-[#374151] rounded-full text-xs shadow-inner">
+            <div className="flex items-center gap-1.5 text-[#9CA3AF] font-mono">
+              <TrendingUp className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <span>LVL {profileQuery.data.student_level}</span>
+            </div>
+            <div className="flex items-center gap-1 text-[#F59E0B]">
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span className="font-mono font-semibold">{profileQuery.data.xp} XP</span>
+            </div>
+            <div className="w-16 sm:w-24 h-1.5 bg-[#1F2937] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#F59E0B] rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(0, ((250 - profileQuery.data.xp_to_next_level) / 250) * 100),
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center gap-4">
-          <span className="text-xs text-slate-400 hidden md:inline truncate max-w-xs">
+          <span className="text-xs text-[#9CA3AF] hidden md:inline truncate max-w-xs font-mono">
             {session.user.email}
           </span>
           <button
@@ -173,7 +215,7 @@ export function SourcesPage() {
                 setSignOutError(cause instanceof Error ? cause.message : "Sign out failed");
               }
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 border border-slate-800 hover:border-slate-700 hover:text-white text-slate-300 rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#111827] border border-[#374151] hover:border-[#4B5563] hover:text-white text-[#D1D5DB] rounded-lg transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign out</span>
@@ -196,7 +238,13 @@ export function SourcesPage() {
         )}
 
         {activeSession ? (
-          <TeachingStudio initialSession={activeSession} onBack={() => setActiveSession(null)} />
+          <TeachingStudio
+            initialSession={activeSession}
+            onBack={() => setActiveSession(null)}
+            onProfileRefresh={() => {
+              void queryClient.invalidateQueries({ queryKey: ["user_profile", userId] });
+            }}
+          />
         ) : readingArticle ? (
           <EditorialReader
             article={readingArticle}

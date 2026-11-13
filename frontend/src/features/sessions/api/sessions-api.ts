@@ -41,6 +41,34 @@ export interface TurnExchange {
   comprehension_stage: ComprehensionStageType;
 }
 
+export interface UserProfileResponse {
+  owner_subject: string;
+  xp: number;
+  student_level: number;
+  streak_days: number;
+  sessions_completed: number;
+  concepts_mastered: number;
+  xp_to_next_level: number;
+}
+
+export interface SessionEvaluationResponse {
+  session_id: string;
+  source_id: string;
+  status: string;
+  mastered: boolean;
+  accuracy_score: number;
+  clarity_score: number;
+  jargon_simplicity_score: number;
+  completeness_score: number;
+  overall_score: number;
+  covered_points: string[];
+  missed_points: string[];
+  feedback_summary: string;
+  xp_awarded: number;
+  evaluated_at: string;
+  user_profile: UserProfileResponse;
+}
+
 interface ApiProblemDetails {
   title?: string;
   detail?: string;
@@ -120,5 +148,18 @@ export function submitVoiceTurn(
   return request<TurnExchange>(token, `/sessions/${sessionId}/voice-turns`, {
     method: "POST",
     body: formData,
+  });
+}
+
+export function getUserProfile(token: string): Promise<UserProfileResponse> {
+  return request<UserProfileResponse>(token, "/sessions/profile");
+}
+
+export function evaluateSession(
+  token: string,
+  sessionId: string,
+): Promise<SessionEvaluationResponse> {
+  return request<SessionEvaluationResponse>(token, `/sessions/${sessionId}/evaluate`, {
+    method: "POST",
   });
 }

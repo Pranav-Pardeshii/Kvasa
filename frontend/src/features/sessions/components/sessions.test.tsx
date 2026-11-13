@@ -2,8 +2,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SessionTurn, TeachingSessionDetail } from "../api/sessions-api";
+import type {
+  SessionEvaluationResponse,
+  SessionTurn,
+  TeachingSessionDetail,
+} from "../api/sessions-api";
 import { ChatDialogue } from "./chat-dialogue";
+import { EvaluationScorecard } from "./evaluation-scorecard";
 import { StudentBrainMeter } from "./student-brain-meter";
 import { StudioInput } from "./studio-input";
 import { TeachingStudio } from "../pages/teaching-studio";
@@ -121,8 +126,8 @@ describe("ChatDialogue", () => {
       screen.getByText("Raft maintains consensus across distributed nodes."),
     ).toBeInTheDocument();
     expect(screen.getByText("Voice")).toBeInTheDocument();
-    expect(screen.getByText("Unexplained Jargon Detected")).toBeInTheDocument();
-    expect(screen.getByText("consensus")).toBeInTheDocument();
+    expect(screen.getByText(/Flagged Jargon/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/consensus/i).length).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -222,5 +227,134 @@ describe("TeachingStudio", () => {
 
     expect(screen.getByText("Grasping Basics")).toBeInTheDocument();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("EvaluationScorecard", () => {
+  const mockMasteredEvaluation: SessionEvaluationResponse = {
+    session_id: "22222222-2222-2222-2222-222222222222",
+    source_id: "11111111-1111-1111-1111-111111111111",
+    status: "completed",
+    mastered: true,
+    overall_score: 82,
+    accuracy_score: 85,
+    clarity_score: 80,
+    jargon_simplicity_score: 78,
+    completeness_score: 83,
+    covered_points: [
+      "Leader election ensures a single coordinator at any term",
+      "Heartbeats maintain leadership authority without log inconsistencies",
+    ],
+    missed_points: ["Log compaction through snapshots was omitted"],
+    feedback_summary:
+      "Your explanation demonstrated clear causal reasoning in plain language. The core leader election mechanism was well articulated.",
+    xp_awarded: 132,
+    evaluated_at: "2026-11-10T00:05:00Z",
+    user_profile: {
+      owner_subject: "user-123",
+      xp: 132,
+      student_level: 1,
+      streak_days: 1,
+      sessions_completed: 1,
+      concepts_mastered: 1,
+      xp_to_next_level: 118,
+    },
+  };
+
+  const mockRefinementEvaluation: SessionEvaluationResponse = {
+    ...mockMasteredEvaluation,
+    mastered: false,
+    overall_score: 55,
+    xp_awarded: 55,
+    feedback_summary:
+      "The explanation was too brief or relied on unexplained technical terminology.",
+  };
+
+  it("renders mastery achieved banner when overall_score >= 70", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockMasteredEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Mastery Achieved! Added to Knowledge Graph/i)).toBeInTheDocument();
+    expect(screen.getByText("82")).toBeInTheDocument();
+    expect(screen.getByText("+132 XP")).toBeInTheDocument();
+    expect(screen.getByText("Level 1")).toBeInTheDocument();
+  });
+
+  it("renders needs refinement banner when overall_score < 70", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockRefinementEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Needs Refinement/i)).toBeInTheDocument();
+    expect(screen.getByText("55")).toBeInTheDocument();
+  });
+
+  it("renders all 4 sub-score labels and gauges", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockMasteredEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Accuracy")).toBeInTheDocument();
+    expect(screen.getByText("Clarity")).toBeInTheDocument();
+    expect(screen.getByText("Simplicity")).toBeInTheDocument();
+    expect(screen.getByText("Completeness")).toBeInTheDocument();
+    expect(screen.getByText("85%")).toBeInTheDocument();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByText("78%")).toBeInTheDocument();
+    expect(screen.getByText("83%")).toBeInTheDocument();
+  });
+
+  it("renders covered points and missed opportunities", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockMasteredEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText("Leader election ensures a single coordinator at any term"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Log compaction through snapshots was omitted")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Your explanation demonstrated clear causal reasoning/i),
+    ).toBeInTheDocument();
+  });
+
+  it("fires retry and back to feed actions", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const onBackToFeed = vi.fn();
+
+    render(
+      <EvaluationScorecard
+        evaluation={mockMasteredEvaluation}
+        onRetry={onRetry}
+        onBackToFeed={onBackToFeed}
+      />,
+    );
+
+    const retryBtn = screen.getByRole("button", { name: /Retry Teaching/i });
+    const backBtn = screen.getByRole("button", { name: /Back to Feed/i });
+
+    await user.click(retryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await user.click(backBtn);
+    expect(onBackToFeed).toHaveBeenCalledTimes(1);
   });
 });
