@@ -577,13 +577,14 @@ Groq provides near-instantaneous inference speeds (hundreds of tokens per second
 
 #### Consequences
 
-- Requires `GROQ_API_KEY` in environment configuration.
+- Requires `APP_GROQ_API_KEY` in environment configuration (with optional `APP_GROQ_LLM_MODEL` and `APP_GROQ_STT_MODEL` overrides).
+- Production code fails fast with `GroqServiceError` (HTTP 503 Service Unavailable) when `APP_GROQ_API_KEY` is missing or upstream Groq calls fail; hardcoded fake fallback responses are strictly prohibited in production.
 - Voice audio can be submitted directly as `multipart/form-data` and transcribed in milliseconds.
-- Testing can cleanly mock HTTP responses via `respx` or pytest fixtures.
+- Testing mocks HTTP responses via `httpx.AsyncBaseTransport` / `httpx.MockTransport` in `backend/tests/` rather than production fallback code.
 
 #### Implementation Requirements
 
-Implement a dedicated `GroqClient` in `backend/app/infrastructure/` with asynchronous methods for completions and transcriptions.
+Implement a dedicated `GroqClient` in `backend/app/infrastructure/` with asynchronous methods for completions and transcriptions, raising typed `GroqServiceError` on configuration, network, or upstream errors.
 
 ---
 

@@ -2,10 +2,12 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
+import httpx
 import pytest
 from sqlalchemy import select
 
 from app.core.config import Settings
+from app.infrastructure.integrations.ai.groq_client import GroqClient
 from app.infrastructure.integrations.jina_reader import ExtractedContent, JinaReaderError
 from app.modules.sources.curated_data import CURATED_ARTICLES
 from app.modules.sources.models import Rubric
@@ -257,3 +259,28 @@ async def test_delete_source_cascades_rubric_deletion(
     async with session_factory() as session:
         rubric_after = await session.scalar(select(Rubric).where(Rubric.source_id == source_id))
         assert rubric_after is None
+
+
+async def test_create_source_when_groq_fails_returns_503(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+
+    # Mock Groq upstream 503 error
+    error_transport = httpx.MockTransport(
+        lambda req: httpx.Response(503, text="Service Unavailable", request=req)
+    )
+    monkeypatch.setattr(GroqClient, "_default_transport", error_transport)
+
+    res = await client.post(
+        "/api/v1/sources",
+        json={
+            "title": "Failing Source",
+            "domain": "tech",
+            "content_markdown": "# Failing Source\n\nContent explaining mechanisms.",
+        },
+    )
+    assert res.status_code == 503
+    data = res.json()
+    assert data["status"] == 503
+    assert "upstream error" in data["detail"].lower()

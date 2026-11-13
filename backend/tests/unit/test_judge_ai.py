@@ -1,20 +1,21 @@
-"""Unit tests for Judge Agent AI prompt engineering, fallback scoring, and GroqClient."""
+"""Unit tests for Judge Agent AI prompt engineering, mock scoring, and GroqClient."""
 
+import json
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 
-from app.infrastructure.integrations.ai.groq_client import GroqClient
+from app.infrastructure.integrations.ai.groq_client import (
+    GroqClient,
+    GroqServiceError,
+    JudgeEvaluationPayload,
+)
 from app.infrastructure.integrations.ai.prompts import (
     JUDGE_SYSTEM_PROMPT,
     build_judge_evaluation_prompt,
 )
-from app.infrastructure.integrations.ai.rubric_fallback import (
-    JudgeEvaluationPayload,
-    evaluate_fallback_session,
-)
+from tests.conftest import create_mock_groq_transport
 
 
 def test_judge_prompt_sandboxes_transcript() -> None:
@@ -61,9 +62,11 @@ def test_judge_prompt_includes_rubric_elements() -> None:
     assert "Cartesian products are always fast" in prompt
 
 
-def test_fallback_high_mastery_path() -> None:
-    result = evaluate_fallback_session(
+async def test_judge_evaluation_high_mastery_with_mock_transport() -> None:
+    client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
+    result = await client.evaluate_session(
         source_title="Write-Ahead Logging",
+        domain="tech",
         core_concepts=[
             "WAL guarantees durability by flushing log records before mutating data pages",
             "Atomicity ensures partial transactions are undone on recovery",
@@ -95,9 +98,11 @@ def test_fallback_high_mastery_path() -> None:
     assert "causal reasoning" in result.feedback_summary.lower()
 
 
-def test_fallback_low_mastery_path() -> None:
-    result = evaluate_fallback_session(
+async def test_judge_evaluation_low_mastery_with_mock_transport() -> None:
+    client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
+    result = await client.evaluate_session(
         source_title="Write-Ahead Logging",
+        domain="tech",
         core_concepts=[
             "WAL guarantees durability by flushing log records before mutating data pages",
             "Atomicity ensures partial transactions are undone on recovery",
@@ -116,9 +121,42 @@ def test_fallback_low_mastery_path() -> None:
     assert "brief" in result.feedback_summary.lower() or "jargon" in result.feedback_summary.lower()
 
 
-@pytest.mark.asyncio
+async def test_judge_evaluation_missing_api_key_raises_503() -> None:
+    client = GroqClient(api_key=None)
+    with pytest.raises(GroqServiceError) as exc_info:
+        await client.evaluate_session(
+            source_title="Test Topic",
+            domain="tech",
+            core_concepts=["Concept 1"],
+            causal_claims=["Claim 1"],
+            target_jargon=["jargon1"],
+            common_misconceptions=["Misconception 1"],
+            turns=[{"role": "user", "content": "Explanation"}],
+        )
+    assert exc_info.value.status_code == 503
+    assert "APP_GROQ_API_KEY" in exc_info.value.message
+
+
+async def test_judge_evaluation_upstream_error_raises_503() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Internal Server Error", request=req)
+
+    client = GroqClient(api_key="test-key", transport=httpx.MockTransport(handler))
+    with pytest.raises(GroqServiceError) as exc_info:
+        await client.evaluate_session(
+            source_title="Test Topic",
+            domain="tech",
+            core_concepts=["Concept 1"],
+            causal_claims=["Claim 1"],
+            target_jargon=["jargon1"],
+            common_misconceptions=["Misconception 1"],
+            turns=[{"role": "user", "content": "Explanation"}],
+        )
+    assert exc_info.value.status_code == 503
+    assert "upstream error" in exc_info.value.message.lower()
+
+
 async def test_groq_client_clamps_scores() -> None:
-    client = GroqClient(api_key="gsk-testkey")
     mock_response: dict[str, Any] = {
         "accuracy_score": 150,
         "clarity_score": -20,
@@ -130,16 +168,23 @@ async def test_groq_client_clamps_scores() -> None:
         "feedback_summary": "Great explanation.",
     }
 
-    with patch.object(client, "complete_json", new=AsyncMock(return_value=mock_response)):
-        result = await client.evaluate_session(
-            source_title="Test Topic",
-            domain="tech",
-            core_concepts=["Concept 1"],
-            causal_claims=["Claim 1"],
-            target_jargon=["jargon1"],
-            common_misconceptions=["Misconception 1"],
-            turns=[{"role": "user", "content": "A detailed explanation."}],
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(mock_response)}}]},
+            request=req,
         )
+
+    client = GroqClient(api_key="gsk-testkey", transport=httpx.MockTransport(handler))
+    result = await client.evaluate_session(
+        source_title="Test Topic",
+        domain="tech",
+        core_concepts=["Concept 1"],
+        causal_claims=["Claim 1"],
+        target_jargon=["jargon1"],
+        common_misconceptions=["Misconception 1"],
+        turns=[{"role": "user", "content": "A detailed explanation."}],
+    )
 
     assert result.accuracy_score == 100
     assert result.clarity_score == 0
@@ -148,40 +193,3 @@ async def test_groq_client_clamps_scores() -> None:
     assert result.overall_score == 100
     assert result.covered_points == ["Point A"]
     assert result.missed_points == ["Point B"]
-
-
-@pytest.mark.asyncio
-async def test_groq_client_falls_back_on_http_error() -> None:
-    client = GroqClient(api_key="gsk-testkey")
-    mock_request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
-    mock_response = httpx.Response(status_code=500, request=mock_request)
-
-    with patch.object(
-        client,
-        "complete_json",
-        new=AsyncMock(
-            side_effect=httpx.HTTPStatusError(
-                "Server error", request=mock_request, response=mock_response
-            )
-        ),
-    ):
-        result = await client.evaluate_session(
-            source_title="Test Topic",
-            domain="tech",
-            core_concepts=["Concept 1"],
-            causal_claims=["Claim 1"],
-            target_jargon=["jargon1"],
-            common_misconceptions=["Misconception 1"],
-            turns=[
-                {
-                    "role": "user",
-                    "content": (
-                        "This is a thorough explanation because mechanism X causes Y therefore "
-                        "ensuring property Z without failure across the system."
-                    ),
-                }
-            ],
-        )
-
-    assert isinstance(result, JudgeEvaluationPayload)
-    assert result.overall_score >= 0

@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.infrastructure.integrations.ai.groq_client import GroqClient
+from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
 from app.infrastructure.integrations.jina_reader import JinaReaderClient, JinaReaderError
 from app.modules.sources.curated_data import CURATED_ARTICLES
 from app.modules.sources.models import Rubric, Source
@@ -176,8 +176,14 @@ class SourceService:
             title = data.title
             content_markdown = data.content_markdown
 
-        # Extract Ground-Truth Rubric via Groq (or fallback) outside DB transaction
-        rubric_payload = await self.groq_client.extract_rubric(title, content_markdown)
+        # Extract Ground-Truth Rubric via Groq outside DB transaction
+        try:
+            rubric_payload = await self.groq_client.extract_rubric(title, content_markdown)
+        except GroqServiceError as err:
+            raise HTTPException(
+                status_code=err.status_code,
+                detail=err.message,
+            ) from err
 
         # Open DB transaction to persist Source and Rubric atomically
         source = Source(

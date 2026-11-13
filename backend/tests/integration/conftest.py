@@ -40,6 +40,7 @@ async def source_context() -> AsyncIterator[SourceTestContext]:
                 "database_url": database_url,
                 "cors_origins": [],
                 "supabase_url": None,
+                "groq_api_key": "test-groq-key",
             }
         )
     )
