@@ -32,6 +32,7 @@
 | Slice 1: Sources Ingestion, Curated Feed & Cognitive Studio Reader | Completed | `python scripts/check.py` passed (60 backend tests, 6 frontend tests, 0 skipped) |
 | Slice 2: Epistemically Isolated Student AI & Voice Studio | Completed | `python scripts/check.py` passed (76 backend tests, 15 frontend tests, 0 skipped, 90% coverage) |
 | Slice 3: Judge Agent Evaluation & Cognitive Studio UI Overhaul | Completed | `python scripts/check.py` passed (87 backend tests, 20 frontend tests, 0 skipped) |
+| Hardened AI Integration Layer & Fail-Fast Groq HTTP 503 Architecture | Completed | Removed fake fallbacks; enforced HTTP 503 with typed `GroqServiceError`; standardized on `APP_GROQ_API_KEY`; mock transport in tests; fixed Studio Brain Meter UI button |
 | Slice 4: Knowledge Graph (PostgreSQL + pgvector) | Pending | Scheduled next |
 | Deployment validation | Pending | Not started |
 

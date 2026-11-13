@@ -1,5 +1,6 @@
 import json
-from typing import Any
+import logging
+from typing import Any, cast
 
 import httpx
 
@@ -16,13 +17,21 @@ from app.infrastructure.integrations.ai.rubric_fallback import (
     JudgeEvaluationPayload,
     RubricPayload,
     StudentTurnPayload,
-    evaluate_fallback_session,
-    extract_fallback_rubric,
-    generate_fallback_student_turn,
 )
+
+logger = logging.getLogger(__name__)
+
+
+class GroqServiceError(Exception):
+    def __init__(self, message: str, status_code: int = 503) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 class GroqClient:
+    _default_transport: httpx.AsyncBaseTransport | None = None
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -37,7 +46,37 @@ class GroqClient:
         self.stt_model = stt_model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        self.transport = transport
+        self.transport = transport if transport is not None else self._default_transport
+
+    @staticmethod
+    def _parse_json_object(raw_text: str) -> dict[str, Any]:
+        """Strip optional markdown code fences and parse JSON object."""
+        text = raw_text.strip()
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+        try:
+            parsed_any: Any = json.loads(text)
+            if not isinstance(parsed_any, dict):
+                logger.error("Groq AI returned non-dict JSON: %s", raw_text)
+                raise GroqServiceError(
+                    "Groq AI returned an invalid response format. Please retry.",
+                    status_code=502,
+                )
+            result: dict[str, Any] = cast(dict[str, Any], parsed_any)
+            return result
+        except (json.JSONDecodeError, Exception) as err:
+            if isinstance(err, GroqServiceError):
+                raise
+            logger.error("Failed to parse Groq AI JSON response: %s; error: %s", raw_text, err)
+            raise GroqServiceError(
+                "Groq AI returned an invalid response format. Please retry.",
+                status_code=502,
+            ) from err
 
     async def complete_json(
         self,
@@ -47,7 +86,11 @@ class GroqClient:
     ) -> dict[str, Any]:
         """Reusable JSON completion helper using Groq's OpenAI-compatible endpoint."""
         if not self.api_key or not self.api_key.strip():
-            raise ValueError("Groq API key is not configured.")
+            logger.warning("APP_GROQ_API_KEY is not configured.")
+            raise GroqServiceError(
+                "Groq AI service is not configured. Please set APP_GROQ_API_KEY in the backend environment.",
+                status_code=503,
+            )
 
         url = f"{self.base_url}/chat/completions"
         headers = {
@@ -64,37 +107,65 @@ class GroqClient:
             "temperature": temperature,
         }
 
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            transport=self.transport,
-        ) as client:
-            response = await client.post(url, headers=headers, json=body)
-            response.raise_for_status()
-            data = response.json()
-            raw_text = data["choices"][0]["message"]["content"]
-            result: dict[str, Any] = json.loads(raw_text)
-            return result
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout,
+                transport=self.transport,
+            ) as client:
+                response = await client.post(url, headers=headers, json=body)
+                response.raise_for_status()
+                data = response.json()
+                raw_text = data["choices"][0]["message"]["content"]
+                return self._parse_json_object(raw_text)
+        except httpx.TimeoutException as err:
+            logger.error("Groq AI request timed out: %s", err)
+            raise GroqServiceError(
+                "Groq AI request timed out. Please try again.",
+                status_code=503,
+            ) from err
+        except httpx.HTTPStatusError as err:
+            logger.error(
+                "Groq AI HTTP error %s: %s",
+                err.response.status_code,
+                err.response.text,
+            )
+            raise GroqServiceError(
+                "Groq AI service returned an upstream error. Please try again shortly.",
+                status_code=503,
+            ) from err
+        except httpx.RequestError as err:
+            logger.error("Groq AI request error: %s", err)
+            raise GroqServiceError(
+                "Unable to reach Groq AI service. Please check network connectivity.",
+                status_code=503,
+            ) from err
 
     async def extract_rubric(self, title: str, content_markdown: str) -> RubricPayload:
-        """Extract a structured Ground-Truth Rubric using Groq LLM, with offline fallback."""
-        if not self.api_key or not self.api_key.strip():
-            return extract_fallback_rubric(title, content_markdown)
-
+        """Extract a structured Ground-Truth Rubric using Groq LLM."""
         user_prompt = build_rubric_user_prompt(title, content_markdown)
+        parsed = await self.complete_json(
+            system_prompt=RUBRIC_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            temperature=0.2,
+        )
+
         try:
-            parsed = await self.complete_json(
-                system_prompt=RUBRIC_SYSTEM_PROMPT,
-                user_prompt=user_prompt,
-                temperature=0.2,
-            )
             return RubricPayload(
                 core_concepts=list(parsed.get("core_concepts", [])) or [title],
                 causal_claims=list(parsed.get("causal_claims", [])),
                 target_jargon=list(parsed.get("target_jargon", [])),
                 common_misconceptions=list(parsed.get("common_misconceptions", [])),
             )
-        except Exception:
-            return extract_fallback_rubric(title, content_markdown)
+        except Exception as err:
+            logger.error(
+                "Invalid Rubric schema returned by Groq AI: %s; error: %s",
+                parsed,
+                err,
+            )
+            raise GroqServiceError(
+                "Groq AI returned an invalid response format. Please retry.",
+                status_code=502,
+            ) from err
 
     async def generate_student_turn(
         self,
@@ -105,14 +176,6 @@ class GroqClient:
         latest_user_explanation: str,
     ) -> StudentTurnPayload:
         """Generate epistemically isolated Student AI dialogue turn."""
-        if not self.api_key or not self.api_key.strip():
-            return generate_fallback_student_turn(
-                source_title=source_title,
-                target_jargon=target_jargon,
-                history=history,
-                latest_user_explanation=latest_user_explanation,
-            )
-
         user_prompt = build_student_turn_prompt(
             source_title=source_title,
             domain=domain,
@@ -121,37 +184,47 @@ class GroqClient:
             latest_user_explanation=latest_user_explanation,
         )
 
+        parsed = await self.complete_json(
+            system_prompt=STUDENT_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            temperature=0.3,
+        )
+
         try:
-            parsed = await self.complete_json(
-                system_prompt=STUDENT_SYSTEM_PROMPT,
-                user_prompt=user_prompt,
-                temperature=0.3,
-            )
             reply = str(parsed.get("reply", "")).strip()
             flagged = [
                 str(j).strip().lower() for j in parsed.get("flagged_jargon", []) if str(j).strip()
             ]
-            stage: ComprehensionStage = parsed.get("comprehension_stage", "confused")
+            raw_stage = parsed.get("comprehension_stage", "confused")
             valid_stages: set[ComprehensionStage] = {
                 "confused",
                 "grasping_basics",
                 "probing_mechanisms",
                 "ready_for_evaluation",
             }
-            if stage not in valid_stages:
+            stage: ComprehensionStage = raw_stage if raw_stage in valid_stages else "confused"
+
+            # Sanity clamp: if the latest user explanation has fewer than 6 words,
+            # never allow comprehension_stage to advance to probing_mechanisms or ready_for_evaluation
+            word_count = len(latest_user_explanation.strip().split())
+            if word_count < 6 and stage in ("probing_mechanisms", "ready_for_evaluation"):
                 stage = "confused"
+
             return StudentTurnPayload(
                 reply=reply or "Wait, could you explain that in simpler terms?",
                 flagged_jargon=flagged,
                 comprehension_stage=stage,
             )
-        except Exception:
-            return generate_fallback_student_turn(
-                source_title=source_title,
-                target_jargon=target_jargon,
-                history=history,
-                latest_user_explanation=latest_user_explanation,
+        except Exception as err:
+            logger.error(
+                "Invalid Student turn schema returned by Groq AI: %s; error: %s",
+                parsed,
+                err,
             )
+            raise GroqServiceError(
+                "Groq AI returned an invalid response format. Please retry.",
+                status_code=502,
+            ) from err
 
     async def evaluate_session(
         self,
@@ -164,16 +237,6 @@ class GroqClient:
         turns: list[dict[str, Any]],
     ) -> JudgeEvaluationPayload:
         """Evaluate a teaching session against the hidden Ground-Truth Rubric using Groq LLM."""
-        if not self.api_key or not self.api_key.strip():
-            return evaluate_fallback_session(
-                source_title=source_title,
-                core_concepts=core_concepts,
-                causal_claims=causal_claims,
-                target_jargon=target_jargon,
-                common_misconceptions=common_misconceptions,
-                turns=turns,
-            )
-
         user_prompt = build_judge_evaluation_prompt(
             source_title=source_title,
             domain=domain,
@@ -184,12 +247,13 @@ class GroqClient:
             turns=turns,
         )
 
+        parsed = await self.complete_json(
+            system_prompt=JUDGE_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            temperature=0.1,
+        )
+
         try:
-            parsed = await self.complete_json(
-                system_prompt=JUDGE_SYSTEM_PROMPT,
-                user_prompt=user_prompt,
-                temperature=0.1,
-            )
 
             def clamp(val: Any) -> int:
                 try:
@@ -218,15 +282,16 @@ class GroqClient:
                 feedback_summary=feedback
                 or "Evaluation completed against the Ground-Truth Rubric.",
             )
-        except Exception:
-            return evaluate_fallback_session(
-                source_title=source_title,
-                core_concepts=core_concepts,
-                causal_claims=causal_claims,
-                target_jargon=target_jargon,
-                common_misconceptions=common_misconceptions,
-                turns=turns,
+        except Exception as err:
+            logger.error(
+                "Invalid Judge evaluation schema returned by Groq AI: %s; error: %s",
+                parsed,
+                err,
             )
+            raise GroqServiceError(
+                "Groq AI returned an invalid response format. Please retry.",
+                status_code=502,
+            ) from err
 
     async def transcribe_audio(
         self,
@@ -236,7 +301,11 @@ class GroqClient:
     ) -> str:
         """Transcribe audio turn using Groq Whisper (whisper-large-v3-turbo)."""
         if not self.api_key or not self.api_key.strip():
-            return "This is a simulated transcription of the audio explanation about the core mechanism."
+            logger.warning("APP_GROQ_API_KEY is not configured.")
+            raise GroqServiceError(
+                "Groq AI service is not configured. Please set APP_GROQ_API_KEY in the backend environment.",
+                status_code=503,
+            )
 
         url = f"{self.base_url}/audio/transcriptions"
         headers = {
@@ -259,16 +328,34 @@ class GroqClient:
                 response.raise_for_status()
                 result = response.json()
                 return str(result.get("text", "")).strip()
-        except Exception:
-            return "This is a simulated transcription of the audio explanation about the core mechanism."
-
-    def _extract_fallback_rubric(self, title: str, content_markdown: str) -> RubricPayload:
-        return extract_fallback_rubric(title, content_markdown)
+        except httpx.TimeoutException as err:
+            logger.error("Groq AI audio request timed out: %s", err)
+            raise GroqServiceError(
+                "Groq AI request timed out. Please try again.",
+                status_code=503,
+            ) from err
+        except httpx.HTTPStatusError as err:
+            logger.error(
+                "Groq AI audio HTTP error %s: %s",
+                err.response.status_code,
+                err.response.text,
+            )
+            raise GroqServiceError(
+                "Groq AI service returned an upstream error. Please try again shortly.",
+                status_code=503,
+            ) from err
+        except httpx.RequestError as err:
+            logger.error("Groq AI audio request error: %s", err)
+            raise GroqServiceError(
+                "Unable to reach Groq AI service. Please check network connectivity.",
+                status_code=503,
+            ) from err
 
 
 __all__ = [
     "ComprehensionStage",
     "GroqClient",
+    "GroqServiceError",
     "JudgeEvaluationPayload",
     "RubricPayload",
     "StudentTurnPayload",

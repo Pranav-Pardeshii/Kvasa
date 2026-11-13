@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.infrastructure.integrations.ai.groq_client import GroqClient
+from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
 from app.modules.sessions.models import SessionTurn, TeachingSession, UserProfile
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
@@ -208,15 +208,21 @@ class SessionService:
         ]
 
         # Call Judge Agent AI outside of DB transaction
-        evaluation = await self.groq_client.evaluate_session(
-            source_title=rubric.title,
-            domain=rubric.domain,
-            core_concepts=rubric.core_concepts,
-            causal_claims=rubric.causal_claims,
-            target_jargon=rubric.target_jargon,
-            common_misconceptions=rubric.common_misconceptions,
-            turns=turns_data,
-        )
+        try:
+            evaluation = await self.groq_client.evaluate_session(
+                source_title=rubric.title,
+                domain=rubric.domain,
+                core_concepts=rubric.core_concepts,
+                causal_claims=rubric.causal_claims,
+                target_jargon=rubric.target_jargon,
+                common_misconceptions=rubric.common_misconceptions,
+                turns=turns_data,
+            )
+        except GroqServiceError as err:
+            raise HTTPException(
+                status_code=err.status_code,
+                detail=err.message,
+            ) from err
 
         xp_awarded = max(20, evaluation.overall_score) + (
             50 if evaluation.overall_score >= 70 else 0
@@ -348,13 +354,19 @@ class SessionService:
 
         # Epistemic Isolation: Call Groq Student AI outside DB transaction.
         # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims/common_misconceptions.
-        student_payload = await self.groq_client.generate_student_turn(
-            source_title=source_context.title,
-            domain=source_context.domain,
-            target_jargon=source_context.target_jargon,
-            history=history,
-            latest_user_explanation=clean_content,
-        )
+        try:
+            student_payload = await self.groq_client.generate_student_turn(
+                source_title=source_context.title,
+                domain=source_context.domain,
+                target_jargon=source_context.target_jargon,
+                history=history,
+                latest_user_explanation=clean_content,
+            )
+        except GroqServiceError as err:
+            raise HTTPException(
+                status_code=err.status_code,
+                detail=err.message,
+            ) from err
 
         current_max_order = turns[-1].turn_order if turns else 0
 
@@ -425,11 +437,17 @@ class SessionService:
         content_type = audio_file.content_type or "audio/webm"
 
         # External Whisper STT call outside DB transaction
-        transcript = await self.groq_client.transcribe_audio(
-            audio_bytes=audio_bytes,
-            filename=filename,
-            content_type=content_type,
-        )
+        try:
+            transcript = await self.groq_client.transcribe_audio(
+                audio_bytes=audio_bytes,
+                filename=filename,
+                content_type=content_type,
+            )
+        except GroqServiceError as err:
+            raise HTTPException(
+                status_code=err.status_code,
+                detail=err.message,
+            ) from err
 
         if not transcript or not transcript.strip():
             raise HTTPException(

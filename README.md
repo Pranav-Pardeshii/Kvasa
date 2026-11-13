@@ -78,6 +78,9 @@ Configure these values in the root `.env`:
 - `APP_TEST_DATABASE_URL`: a dedicated test database (pre-configured in `.env.example` as `postgresql+asyncpg://starter:starter@localhost:5432/starter_test`); never point it at production.
 - `APP_SUPABASE_URL`: Supabase project URL, used by the backend JWKS verifier.
 - `APP_SUPABASE_JWT_AUDIENCE`: normally `authenticated`.
+- `APP_GROQ_API_KEY`: Groq API key for Student AI dialogues, Judge Agent rubric evaluation, and Whisper STT (required for AI features).
+- `APP_GROQ_LLM_MODEL`: Groq LLM model name (defaults to `llama-3.3-70b-versatile`).
+- `APP_GROQ_STT_MODEL`: Groq Whisper speech-to-text model name (defaults to `whisper-large-v3-turbo`).
 - `VITE_SUPABASE_URL`: same Supabase project URL for the browser client.
 - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase publishable key. This is designed to be public; never place a secret/service-role key in a `VITE_*` variable.
 - `VITE_API_BASE_URL`: defaults to `/api/v1`; Vite proxies `/api` to the local FastAPI server.

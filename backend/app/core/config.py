@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     groq_llm_model: str = "llama-3.3-70b-versatile"
     groq_stt_model: str = "whisper-large-v3-turbo"
     jina_reader_base_url: str = "https://r.jina.ai"
+
+    @field_validator("groq_api_key")
+    @classmethod
+    def validate_groq_api_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().strip("'\"").strip()
+        return cleaned if cleaned else None
 
     @model_validator(mode="after")
     def validate_production_configuration(self) -> "Settings":
