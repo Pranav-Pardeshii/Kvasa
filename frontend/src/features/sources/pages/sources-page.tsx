@@ -1,9 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, GraduationCap, Import, Library, LogOut, TrendingUp, Zap } from "lucide-react";
+import {
+  BookOpen,
+  GraduationCap,
+  Import,
+  Library,
+  LogOut,
+  Network,
+  TrendingUp,
+  Zap,
+} from "lucide-react";
 
 import { AuthPanel } from "../../auth/auth-panel";
 import { useAuth } from "../../auth/auth-provider";
+import { KnowledgeGraphCanvas } from "../../knowledge-graph/components/knowledge-graph-canvas";
 import {
   createSession,
   getUserProfile,
@@ -33,7 +43,9 @@ export function SourcesPage() {
   const { configured, loading, session, signOut } = useAuth();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<"curated" | "my-sources" | "ingest">("curated");
+  const [activeTab, setActiveTab] = useState<
+    "curated" | "my-sources" | "ingest" | "knowledge-graph"
+  >("curated");
   const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
   const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
   const [readingLoading, setReadingLoading] = useState(false);
@@ -107,6 +119,21 @@ export function SourcesPage() {
     setTeachingError(null);
     try {
       const sessionDetail = await createSession(token, article.id);
+      setActiveSession(sessionDetail);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
+      setTeachingError(msg);
+    } finally {
+      setTeachingLoading(false);
+    }
+  };
+
+  const handleStartTeachingSourceId = async (sourceId: string) => {
+    if (!token) return;
+    setTeachingLoading(true);
+    setTeachingError(null);
+    try {
+      const sessionDetail = await createSession(token, sourceId);
       setActiveSession(sessionDetail);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
@@ -241,6 +268,10 @@ export function SourcesPage() {
           <TeachingStudio
             initialSession={activeSession}
             onBack={() => setActiveSession(null)}
+            onViewInGraph={() => {
+              setActiveSession(null);
+              setActiveTab("knowledge-graph");
+            }}
             onProfileRefresh={() => {
               void queryClient.invalidateQueries({ queryKey: ["user_profile", userId] });
             }}
@@ -294,6 +325,18 @@ export function SourcesPage() {
                   <Import className="w-4 h-4" />
                   <span>Ingest Source</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("knowledge-graph")}
+                  className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
+                    activeTab === "knowledge-graph"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                  }`}
+                >
+                  <Network className="w-4 h-4" />
+                  <span>Knowledge Graph</span>
+                </button>
               </nav>
 
               {(readingLoading || teachingLoading) && (
@@ -336,6 +379,13 @@ export function SourcesPage() {
                 onSubmit={async (input) => {
                   await ingestMutation.mutateAsync(input);
                 }}
+              />
+            )}
+
+            {activeTab === "knowledge-graph" && (
+              <KnowledgeGraphCanvas
+                onStartTeachingSource={handleStartTeachingSourceId}
+                onNavigateCurated={() => setActiveTab("curated")}
               />
             )}
           </>

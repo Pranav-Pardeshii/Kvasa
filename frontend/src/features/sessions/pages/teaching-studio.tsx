@@ -31,6 +31,7 @@ interface TeachingStudioProps {
   onBack: () => void;
   onEvaluate?: (session: TeachingSessionDetail) => void;
   onProfileRefresh?: () => void;
+  onViewInGraph?: () => void;
 }
 
 export function TeachingStudio({
@@ -38,6 +39,7 @@ export function TeachingStudio({
   onBack,
   onEvaluate,
   onProfileRefresh,
+  onViewInGraph,
 }: TeachingStudioProps) {
   const { session: authSession } = useAuth();
   const token = authSession?.access_token ?? "";
@@ -157,6 +159,7 @@ export function TeachingStudio({
         evaluation={evaluation}
         onRetry={() => void handleRetry()}
         onBackToFeed={onBack}
+        onViewInGraph={onViewInGraph}
       />
     );
   }

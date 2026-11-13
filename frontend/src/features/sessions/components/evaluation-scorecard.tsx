@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Network,
   RotateCcw,
   Scale,
   TrendingUp,
@@ -14,12 +15,14 @@ interface EvaluationScorecardProps {
   evaluation: SessionEvaluationResponse;
   onRetry: () => void;
   onBackToFeed: () => void;
+  onViewInGraph?: () => void;
 }
 
 export function EvaluationScorecard({
   evaluation,
   onRetry,
   onBackToFeed,
+  onViewInGraph,
 }: EvaluationScorecardProps) {
   const isMastered = evaluation.overall_score >= 70;
 
@@ -203,6 +206,16 @@ export function EvaluationScorecard({
 
       {/* 5. Footer Actions */}
       <footer className="pt-4 flex flex-wrap items-center justify-center gap-4">
+        {onViewInGraph && (
+          <button
+            type="button"
+            onClick={onViewInGraph}
+            className="flex items-center gap-2 px-6 py-2.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl text-sm font-semibold shadow-lg shadow-emerald-950/40 transition-all active:scale-[0.98]"
+          >
+            <Network className="w-4 h-4" />
+            <span>View in Knowledge Graph</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onRetry}
