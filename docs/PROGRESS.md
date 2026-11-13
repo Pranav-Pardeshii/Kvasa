@@ -8,18 +8,18 @@
 
 ## 1. Project Status
 
-- **Current status:** Slice 2 Complete — Ready for Slice 3 (Judge Agent Evaluation & Scoring)
-- **Current milestone:** Slice 2: Epistemically Isolated Student AI & Voice Studio Complete
-- **Last updated:** 2026-11-10
+- **Current status:** Slice 3 Complete — Ready for Slice 4 (Knowledge Graph)
+- **Current milestone:** Slice 3: Judge Agent Evaluation, Rubric Scoring, XP/Level Progression & Cognitive Studio UI Overhaul Complete
+- **Last updated:** 2026-11-13
 - **Current branch:** main
 
 ## 2. Project Snapshot
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Prepare and execute Slice 3: Judge Agent Evaluation & Scoring (`FR-007`), scoring teaching sessions against the hidden Ground-Truth Rubric, updating user XP, and advancing Student Level.
+**Current objective:** Prepare and execute Slice 4: Knowledge Graph (`FR-008`, `FR-009`) with PostgreSQL + pgvector concept node/edge synthesis.
 
-**Overall implementation state:** Slice 1 and Slice 2 are 100% complete and verified. Alembic migration `0004_teaching_sessions_and_turns.py` has been applied to both development (`starter`) and test (`starter_test`) PostgreSQL databases. The backend `sessions` module implements session creation, turn submission, and audio upload transcription via Groq Whisper (`whisper-large-v3-turbo`). Strict Epistemic Isolation (`FR-004`) is strictly enforced: the Student AI prompt receives only `source_title`, `domain`, `target_jargon` inside `<jargon_watchlist>`, and teacher explanations inside `<teacher_explanation>`. Cross-module access respects architectural boundaries using `app.modules.sources.public` without leaking full article markdown or hidden rubric concepts. The frontend implements the Cognitive Studio Teaching Studio (`features/sessions/`) featuring the 4-stage Student Brain Meter, real-time Socratic dialogue with Coral `#F43F5E` jargon detection chips, and a dual Text / Push-to-Talk voice input studio. All 76 backend tests and 15 frontend Vitest tests pass with 0 skipped tests.
+**Overall implementation state:** Slice 1, Slice 2, and Slice 3 are 100% complete and verified. Alembic migration `0005_evaluations_and_user_profiles.py` has been applied to both development (`starter`) and test (`starter_test`) PostgreSQL databases with zero drift. The backend implements the Principal Epistemic Judge Agent (`prompts.py`, `rubric_fallback.py`, `groq_client.py`), evaluating teaching dialogue against the hidden Ground-Truth Rubric via `POST /api/v1/sessions/{session_id}/evaluate` and awarding XP, tracking streaks, sessions completed, and advancing Student Level (`user_profiles`). The cross-module hidden rubric interface `get_rubric_for_judge` is strictly isolated to the Judge Agent and never exposed to the Student AI. The frontend underwent a comprehensive Cognitive Studio overhaul (`DESIGN.md`), featuring Google Fonts (Newsreader, Inter, JetBrains Mono), obsidian-slate grid canvas (`.bg-cognitive-grid`), Level/XP telemetry HUD pill in the sticky workspace header, editorial feed/reader with floating action bar, desktop two-column split layout for the Teaching Studio, real-time Socratic dialogue with Coral `#F43F5E` flagged jargon chips, and the high-impact `EvaluationScorecard` with 4 circular SVG gauges, mastery verdict banner, and qualitative breakdown. All 87 backend tests and 20 frontend Vitest tests pass with 0 skipped tests.
 
 ## 3. Completed Milestones
 
@@ -31,41 +31,54 @@
 | Foundation Quality Gates | Completed | `python scripts/check.py` passed |
 | Slice 1: Sources Ingestion, Curated Feed & Cognitive Studio Reader | Completed | `python scripts/check.py` passed (60 backend tests, 6 frontend tests, 0 skipped) |
 | Slice 2: Epistemically Isolated Student AI & Voice Studio | Completed | `python scripts/check.py` passed (76 backend tests, 15 frontend tests, 0 skipped, 90% coverage) |
-| Slice 3: Judge Agent Evaluation & Scoring | Pending | Scheduled next |
-| Slice 4: Knowledge Graph (PostgreSQL + pgvector) | Pending | Not started |
+| Slice 3: Judge Agent Evaluation & Cognitive Studio UI Overhaul | Completed | `python scripts/check.py` passed (87 backend tests, 20 frontend tests, 0 skipped) |
+| Slice 4: Knowledge Graph (PostgreSQL + pgvector) | Pending | Scheduled next |
 | Deployment validation | Pending | Not started |
 
 ## 4. Current Work
 
-- **Active task:** Completed Slice 2 Task Contract.
-- **Objective:** Delivered epistemically isolated Student AI prompt engineering, Groq Whisper voice integration, session persistence, Socratic moves (jargon callout, mechanism probing, edge-case questions), and Cognitive Studio Teaching Studio frontend.
+- **Active task:** Completed Slice 3 Task Contract.
+- **Objective:** Delivered Judge Agent evaluation, rubric scoring, XP/level progression, Alembic migration `0005_evaluations_and_user_profiles.py`, Cognitive Studio UI overhaul across Auth, Reader, Studio, and Scorecard.
 - **Relevant files:**
+  - `backend/app/modules/sessions/models.py`
+  - `backend/app/infrastructure/database/model_registry.py`
+  - `backend/migrations/versions/0005_evaluations_and_user_profiles.py`
+  - `backend/app/modules/sources/public.py`
+  - `backend/app/modules/sources/service.py`
   - `backend/app/infrastructure/integrations/ai/prompts.py`
   - `backend/app/infrastructure/integrations/ai/rubric_fallback.py`
   - `backend/app/infrastructure/integrations/ai/groq_client.py`
-  - `backend/migrations/versions/0004_teaching_sessions_and_turns.py`
-  - `backend/app/modules/sessions/**`
-  - `backend/app/modules/sources/public.py`
-  - `backend/tests/unit/test_student_ai.py`
+  - `backend/app/modules/sessions/schemas.py`
+  - `backend/app/modules/sessions/service.py`
+  - `backend/app/modules/sessions/router.py`
+  - `backend/tests/unit/test_judge_ai.py`
   - `backend/tests/integration/test_sessions_api.py`
-  - `frontend/src/features/sessions/**`
+  - `frontend/index.html`
+  - `frontend/src/styles.css`
+  - `frontend/src/features/auth/auth-panel.tsx`
   - `frontend/src/features/sources/pages/sources-page.tsx`
+  - `frontend/src/features/sources/components/curated-feed.tsx`
+  - `frontend/src/features/sources/components/editorial-reader.tsx`
+  - `frontend/src/features/sessions/api/sessions-api.ts`
+  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
+  - `frontend/src/features/sessions/components/chat-dialogue.tsx`
+  - `frontend/src/features/sessions/components/studio-input.tsx`
+  - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
+  - `frontend/src/features/sessions/components/sessions.test.tsx`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
 ## 5. Immediate Next Actions
 
-1. Begin Slice 3: Create database migration for `evaluations` and user XP / level tracking.
-2. Implement hidden Ground-Truth Rubric retrieval via `sources.public` exclusively by the Judge Agent.
-3. Design and implement `JUDGE_SYSTEM_PROMPT` and evaluation extraction in `backend/app/infrastructure/integrations/ai/`.
-4. Implement `POST /api/v1/sessions/{session_id}/evaluate` scoring explanations across accuracy, clarity, jargon simplicity, and completeness.
-5. Build the Cognitive Studio Evaluation Scorecard and XP progress UI in `frontend/src/features/evaluations/`.
+1. Begin Slice 4: Create database migration for `concept_nodes` and `concept_edges` with pgvector extension.
+2. Implement semantic edge synthesis upon session mastery (`overall_score >= 70`).
+3. Build the interactive Knowledge Graph canvas visualization and HUD inspector in `frontend/src/features/graph/`.
 
 ## 6. Known Issues and Blockers
 
 | Issue | Impact | Status | Next action |
 |---|---|---|---|
-| None recorded | — | Active | Proceed with Slice 3 |
+| None recorded | — | Active | Proceed with Slice 4 |
 
 ## 7. Outstanding Decisions
 
@@ -77,12 +90,12 @@
 
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Passed | 15/15 tests passed (`vitest run`) |
-| Backend tests | Passed | 76/76 passed with 90% coverage (`pytest`) |
+| Frontend tests | Passed | 20/20 tests passed (`vitest run`) |
+| Backend tests | Passed | 87/87 passed (`pytest`) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
-| Database migrations | Passed | `0004_teaching_sessions_and_turns` applied to dev & test DBs |
-| Production build | Passed | Vite build completed cleanly in 5.28s |
+| Database migrations | Passed | `0005_eval_user_profiles` applied to dev & test DBs with zero drift |
+| Production build | Passed | Vite build completed cleanly |
 
 ## 9. Important Handoff Context
 
