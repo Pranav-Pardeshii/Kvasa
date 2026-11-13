@@ -34,8 +34,22 @@ class JudgeEvaluationPayload(BaseModel):
     feedback_summary: str
 
 
+class ConceptEdgeDraft(BaseModel):
+    target_node_id: str
+    relation_type: str
+    explanation: str
+    weight: float = 0.75
+
+
+class GraphSynthesisPayload(BaseModel):
+    node_summary: str
+    edges: list[ConceptEdgeDraft] = Field(default_factory=list[ConceptEdgeDraft])
+
+
 __all__ = [
     "ComprehensionStage",
+    "ConceptEdgeDraft",
+    "GraphSynthesisPayload",
     "JudgeEvaluationPayload",
     "RubricPayload",
     "StudentTurnPayload",

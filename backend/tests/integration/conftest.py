@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
 from app.main import create_app
+from app.modules.knowledge_graph.models import ConceptEdge, ConceptNode
 from app.modules.sessions.models import TeachingSession
 from app.modules.sources.models import Source
 
@@ -65,6 +66,12 @@ async def source_context() -> AsyncIterator[SourceTestContext]:
         )
         if session_factory is not None:
             async with session_factory() as session:
+                await session.execute(
+                    delete(ConceptEdge).where(ConceptEdge.owner_subject.in_(subjects))
+                )
+                await session.execute(
+                    delete(ConceptNode).where(ConceptNode.owner_subject.in_(subjects))
+                )
                 await session.execute(
                     delete(TeachingSession).where(TeachingSession.owner_subject.in_(subjects))
                 )

@@ -5,15 +5,19 @@ from typing import Any, cast
 import httpx
 
 from app.infrastructure.integrations.ai.prompts import (
+    GRAPH_SYNTHESIS_SYSTEM_PROMPT,
     JUDGE_SYSTEM_PROMPT,
     RUBRIC_SYSTEM_PROMPT,
     STUDENT_SYSTEM_PROMPT,
+    build_graph_synthesis_prompt,
     build_judge_evaluation_prompt,
     build_rubric_user_prompt,
     build_student_turn_prompt,
 )
 from app.infrastructure.integrations.ai.rubric_fallback import (
     ComprehensionStage,
+    ConceptEdgeDraft,
+    GraphSynthesisPayload,
     JudgeEvaluationPayload,
     RubricPayload,
     StudentTurnPayload,
@@ -115,8 +119,15 @@ class GroqClient:
                 response = await client.post(url, headers=headers, json=body)
                 response.raise_for_status()
                 data = response.json()
-                raw_text = data["choices"][0]["message"]["content"]
-                return self._parse_json_object(raw_text)
+                choices = data.get("choices", [])
+                if not choices:
+                    logger.error("Empty choices returned by Groq AI: %s", data)
+                    raise GroqServiceError(
+                        "Groq AI returned an empty response. Please retry.",
+                        status_code=502,
+                    )
+                raw_content = str(choices[0].get("message", {}).get("content", ""))
+                return self._parse_json_object(raw_content)
         except httpx.TimeoutException as err:
             logger.error("Groq AI request timed out: %s", err)
             raise GroqServiceError(
@@ -129,6 +140,11 @@ class GroqClient:
                 err.response.status_code,
                 err.response.text,
             )
+            if err.response.status_code == 429:
+                raise GroqServiceError(
+                    "Groq AI rate limit exceeded. Please wait a moment and try again.",
+                    status_code=429,
+                ) from err
             raise GroqServiceError(
                 "Groq AI service returned an upstream error. Please try again shortly.",
                 status_code=503,
@@ -141,29 +157,47 @@ class GroqClient:
             ) from err
 
     async def extract_rubric(self, title: str, content_markdown: str) -> RubricPayload:
-        """Extract a structured Ground-Truth Rubric using Groq LLM."""
+        """Extract Feynman Rubric from source article using Groq LLM."""
         user_prompt = build_rubric_user_prompt(title, content_markdown)
         parsed = await self.complete_json(
             system_prompt=RUBRIC_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            temperature=0.2,
+            temperature=0.1,
         )
 
         try:
+            concepts = [str(c).strip() for c in parsed.get("core_concepts", []) if str(c).strip()]
+            claims = [str(c).strip() for c in parsed.get("causal_claims", []) if str(c).strip()]
+            jargon = [
+                str(j).strip().lower() for j in parsed.get("target_jargon", []) if str(j).strip()
+            ]
+            misconceptions = [
+                str(m).strip() for m in parsed.get("common_misconceptions", []) if str(m).strip()
+            ]
+
+            if not concepts or not claims:
+                logger.error(
+                    "Groq AI returned incomplete rubric items: concepts=%d, claims=%d",
+                    len(concepts),
+                    len(claims),
+                )
+                raise GroqServiceError(
+                    "Groq AI returned incomplete rubric extraction. Please retry.",
+                    status_code=502,
+                )
+
             return RubricPayload(
-                core_concepts=list(parsed.get("core_concepts", [])) or [title],
-                causal_claims=list(parsed.get("causal_claims", [])),
-                target_jargon=list(parsed.get("target_jargon", [])),
-                common_misconceptions=list(parsed.get("common_misconceptions", [])),
+                core_concepts=concepts,
+                causal_claims=claims,
+                target_jargon=jargon,
+                common_misconceptions=misconceptions,
             )
         except Exception as err:
-            logger.error(
-                "Invalid Rubric schema returned by Groq AI: %s; error: %s",
-                parsed,
-                err,
-            )
+            if isinstance(err, GroqServiceError):
+                raise
+            logger.error("Invalid rubric schema returned by Groq AI: %s; error: %s", parsed, err)
             raise GroqServiceError(
-                "Groq AI returned an invalid response format. Please retry.",
+                "Groq AI returned an invalid rubric format. Please retry.",
                 status_code=502,
             ) from err
 
@@ -174,6 +208,7 @@ class GroqClient:
         target_jargon: list[str],
         history: list[dict[str, str]],
         latest_user_explanation: str,
+        prior_mastered_concepts: list[str] | None = None,
     ) -> StudentTurnPayload:
         """Generate epistemically isolated Student AI dialogue turn."""
         user_prompt = build_student_turn_prompt(
@@ -182,6 +217,7 @@ class GroqClient:
             target_jargon=target_jargon,
             history=history,
             latest_user_explanation=latest_user_explanation,
+            prior_mastered_concepts=prior_mastered_concepts,
         )
 
         parsed = await self.complete_json(
@@ -293,6 +329,93 @@ class GroqClient:
                 status_code=502,
             ) from err
 
+    async def synthesize_graph_connections(
+        self,
+        new_concept_title: str,
+        new_concept_domain: str,
+        feedback_summary: str,
+        covered_points: list[str],
+        candidate_past_nodes: list[dict[str, Any]],
+    ) -> GraphSynthesisPayload:
+        """Synthesize node summary and semantic edges between new concept and candidate past nodes."""
+        user_prompt = build_graph_synthesis_prompt(
+            new_concept_title=new_concept_title,
+            new_concept_domain=new_concept_domain,
+            feedback_summary=feedback_summary,
+            covered_points=covered_points,
+            candidate_past_nodes=candidate_past_nodes,
+        )
+
+        parsed = await self.complete_json(
+            system_prompt=GRAPH_SYNTHESIS_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            temperature=0.2,
+        )
+
+        try:
+            node_summary = str(parsed.get("node_summary", "")).strip()
+            if not node_summary:
+                node_summary = (
+                    feedback_summary.strip() or f"{new_concept_title} core mechanisms mastered."
+                )
+
+            raw_edges: list[object] = cast(list[object], parsed.get("edges", []))
+            valid_relations = {
+                "prerequisite_for",
+                "causal_mechanism",
+                "analogous_structure",
+                "contrasts_with",
+                "extends",
+            }
+
+            candidate_id_set = {str(c.get("id")) for c in candidate_past_nodes}
+            edges: list[ConceptEdgeDraft] = []
+
+            for edge_any in raw_edges:
+                if not isinstance(edge_any, dict):
+                    continue
+                edge_dict = cast(dict[str, Any], edge_any)
+                target_id = str(edge_dict.get("target_node_id", "")).strip()
+                if candidate_id_set and target_id not in candidate_id_set:
+                    continue
+                rel_type = str(edge_dict.get("relation_type", "extends")).strip().lower()
+                if rel_type not in valid_relations:
+                    rel_type = "extends"
+                explanation = str(edge_dict.get("explanation", "")).strip()
+                if not explanation:
+                    explanation = (
+                        f"Semantic connection between {new_concept_title} and related concept."
+                    )
+                try:
+                    raw_w = edge_dict.get("weight", 0.75)
+                    weight = max(0.1, min(1.0, float(cast(float, raw_w))))
+                except (ValueError, TypeError):
+                    weight = 0.75
+
+                edges.append(
+                    ConceptEdgeDraft(
+                        target_node_id=target_id,
+                        relation_type=rel_type,
+                        explanation=explanation,
+                        weight=weight,
+                    )
+                )
+
+            return GraphSynthesisPayload(
+                node_summary=node_summary,
+                edges=edges,
+            )
+        except Exception as err:
+            logger.error(
+                "Invalid Graph synthesis schema returned by Groq AI: %s; error: %s",
+                parsed,
+                err,
+            )
+            raise GroqServiceError(
+                "Groq AI returned an invalid response format. Please retry.",
+                status_code=502,
+            ) from err
+
     async def transcribe_audio(
         self,
         audio_bytes: bytes,
@@ -354,6 +477,8 @@ class GroqClient:
 
 __all__ = [
     "ComprehensionStage",
+    "ConceptEdgeDraft",
+    "GraphSynthesisPayload",
     "GroqClient",
     "GroqServiceError",
     "JudgeEvaluationPayload",
