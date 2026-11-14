@@ -128,7 +128,7 @@ class KnowledgeGraphService:
         covered_points: list[str],
         missed_points: list[str],
         feedback_summary: str,
-    ) -> None:
+    ) -> int:
         text_for_embedding = f"{concept_name} {' '.join(covered_points)} {feedback_summary}"
         new_embedding = compute_semantic_embedding(text_for_embedding, domain=domain)
         node_status = determine_node_status(overall_score, accuracy_score)
@@ -220,3 +220,5 @@ class KnowledgeGraphService:
                 embedding=new_embedding,
             )
             await self.session.flush()
+
+        return await self.repository.count_mastered_concepts(owner_subject)

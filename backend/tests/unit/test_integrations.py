@@ -20,6 +20,19 @@ async def test_jina_reader_invalid_url_raises_422() -> None:
     assert exc_info.value.status_code == 422
 
 
+async def test_jina_reader_non_http_scheme_raises_422() -> None:
+    client = JinaReaderClient()
+    for bad_url in [
+        "ftp://example.com/file",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "data:text/html,test",
+    ]:
+        with pytest.raises(JinaReaderError) as exc_info:
+            await client.fetch(bad_url)
+        assert exc_info.value.status_code == 422
+
+
 async def test_jina_reader_content_too_short_raises_422() -> None:
     client = JinaReaderClient()
     with patch("httpx.AsyncClient.get") as mock_get:

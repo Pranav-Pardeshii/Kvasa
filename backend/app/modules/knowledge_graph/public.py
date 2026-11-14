@@ -34,11 +34,11 @@ async def record_session_evaluation_in_graph(
     covered_points: list[str],
     missed_points: list[str],
     feedback_summary: str,
-) -> None:
+) -> int:
     """Record evaluation outcome in personal knowledge graph with semantic synthesis."""
     from app.modules.knowledge_graph.service import KnowledgeGraphService
 
-    await KnowledgeGraphService(session).record_session_evaluation(
+    return await KnowledgeGraphService(session).record_session_evaluation(
         groq_client=groq_client,
         owner_subject=owner_subject,
         source_id=source_id,
