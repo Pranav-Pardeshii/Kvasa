@@ -74,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_credentials=False,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-            expose_headers=["X-Request-ID", "Location"],
+            expose_headers=["X-Request-ID", "Location", "Retry-After"],
         )
 
     application.include_router(api_router, prefix="/api/v1")
