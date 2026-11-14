@@ -627,42 +627,44 @@ Create `SourceIngestionService` supporting both URL extraction and raw markdown 
 
 ---
 
-### ADR-014: PostgreSQL + pgvector Hybrid Knowledge Graph Storage
+### ADR-014: PostgreSQL JSONB Feature Vectors, Recursive CTE Graph Traversal & LLM Semantic Edge Synthesis
 
 - **Status:** Accepted
-- **Date:** 2026-11-10
+- **Date:** 2026-11-10 (Updated 2026-11-14)
 - **Decision owners:** Project owner
 - **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
 
 #### Context
 
-Kvasa requires an interactive personal Knowledge Graph showing conceptual nodes, their mastery states (`mastered`, `partial`, `misconception`), and semantic relationship edges explaining how concepts connect. While graph databases like Neo4j specialize in graph queries, adding Neo4j introduces a second database cluster, separate driver dependencies, authentication management, and synchronization headaches.
+Kvasa requires an interactive personal Knowledge Graph showing conceptual nodes, their mastery states (`mastered`, `partial`, `misconception`), and semantic relationship edges explaining how concepts connect. While graph databases like Neo4j specialize in graph queries, adding Neo4j introduces a second database cluster, separate driver dependencies, authentication management, and synchronization headaches. Furthermore, requiring compiled C-extensions like `pgvector` complicates zero-dependency PostgreSQL hosting across heterogeneous local, container, and cloud environments.
 
 #### Decision
 
-Store the Knowledge Graph directly in PostgreSQL using a hybrid relational and vector approach:
-1. **Relational schema:** `concept_nodes` (with status, mastery score, summary, and vector embedding) and `concept_edges` (storing `source_node_id`, `target_node_id`, `relation_type`, `explanation`, and `weight`).
-2. **Semantic Edge Discovery:** Utilize `pgvector` to store node embeddings and query cosine distance across existing concept nodes owned by the same user.
-3. **Graph Traversal:** Utilize standard PostgreSQL Recursive Common Table Expressions (CTEs) for multi-hop graph queries and neighborhood traversals.
+Store the Knowledge Graph directly in standard PostgreSQL using a hybrid relational, `JSONB`, and LLM approach:
+1. **Relational schema:** `concept_nodes` (with status, mastery score, summary, domain, and `JSONB` L2-normalized semantic feature vectors) and `concept_edges` (storing `source_node_id`, `target_node_id`, `relation_type`, `explanation`, and `weight`).
+2. **Semantic Edge Discovery:** Utilize L2-normalized feature vectors stored in PostgreSQL `JSONB` columns with cosine similarity candidate pre-filtering, feeding the top candidate concepts into Groq LLM (`synthesize_graph_connections`) for semantic edge synthesis, causal explanation generation, and relationship typing (`extends`, `analogous_to`, `contrasts_with`, `prerequisite_for`).
+3. **Graph Traversal:** Utilize standard PostgreSQL Recursive Common Table Expressions (`WITH RECURSIVE` via SQLAlchemy `select(...).cte(recursive=True)`) for multi-hop graph queries and connected neighborhood subgraph traversals.
 
 #### Alternatives Considered
 
 1. *Dedicated Graph Database (Neo4j / Memgraph):* Rejected per ADR-010 (Keep Optional Infrastructure Out of the Default Stack). Introduces operational complexity disproportionate to single-user graph query needs.
-2. *Client-Side Only Graph:* Storing no graph structure on the server and computing edges on the fly in the frontend. Rejected because server-side retrieval of existing concepts is necessary to ground the Student AI and discover cross-session semantic edges.
+2. *Compiled pgvector Extension:* Rejected for default environments to eliminate C-extension compilation dependencies and ensure 100% portable PostgreSQL runtime behavior across all managed PostgreSQL providers and Docker images.
+3. *Client-Side Only Graph:* Storing no graph structure on the server and computing edges on the fly in the frontend. Rejected because server-side retrieval of existing concepts is necessary to ground the Student AI and discover cross-session semantic edges.
 
 #### Rationale
 
-PostgreSQL with `pgvector` provides transactional guarantees, unified backups, native Supabase compatibility, and simplified row-level authorization in a single operational datastore. Single-user concept graphs (typically hundreds to low thousands of nodes) perform blazingly fast in PostgreSQL.
+PostgreSQL with `JSONB` L2-normalized feature vectors, Recursive CTE graph traversal, and Groq LLM edge synthesis provides transactional guarantees, unified backups, native Supabase/standard PostgreSQL compatibility, and zero extra extensions or infrastructure dependencies. Single-user concept graphs perform blazingly fast with standard PostgreSQL indexes and Recursive CTE queries.
 
 #### Consequences
 
-- PostgreSQL must have the `vector` extension enabled.
+- Standard PostgreSQL with zero non-standard extensions required.
 - Single point of backup and migration management via Alembic.
+- Multi-hop traversal implemented cleanly via SQLAlchemy recursive CTEs.
 - Zero additional database infrastructure required.
 
 #### Implementation Requirements
 
-Create Alembic migrations defining `concept_nodes` (with `vector` column) and `concept_edges` with foreign key cascades and ownership indexes.
+Create Alembic migrations defining `concept_nodes` (with `JSONB` `embedding` column) and `concept_edges` with foreign key cascades and ownership indexes, with `KnowledgeGraphRepository` implementing recursive CTE queries.
 
 ---
 
