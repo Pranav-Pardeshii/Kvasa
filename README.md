@@ -1,8 +1,8 @@
-# Project Starter
+# Kvasa: Learn-by-Teaching Cognitive Studio
 
-A reusable full-stack starter for applications built with **FastAPI, PostgreSQL, React, Vite and TypeScript**. It starts as a feature-first modular monolith and adds optional infrastructure only when a real product requirement justifies it.
+Kvasa is an AI-native cognitive studio implementing the Feynman Technique. Users learn complex technical, scientific, and philosophical topics by explaining them in plain language to an inquisitive, epistemically isolated Student AI. Sessions are evaluated by a Principal Epistemic Judge against ground-truth causal rubrics, minting mastered concepts and synthesizing semantic edges into a personal Knowledge Graph.
 
-The repository includes a small authenticated Projects reference feature. Treat it as an executable example of the intended boundaries, not a product requirement every project must keep.
+Built with **FastAPI, PostgreSQL, React, Vite, and TypeScript** as a feature-first modular monolith.
 
 ## Current state
 
@@ -10,8 +10,9 @@ Included:
 - Python 3.13 / Node.js 22 runtime pins and committed dependency lockfiles.
 - FastAPI application factory, async SQLAlchemy sessions and Alembic migrations.
 - Supabase Auth in the browser with independent asymmetric JWT verification in FastAPI.
-- Projects create, list, read, update and delete endpoints with owner scoping.
-- A React Projects screen with sign-in/sign-up, loading/error states and CRUD interactions.
+- Sources ingestion module (`/api/v1/sources`): Curated feed with seeded ground-truth rubrics, URL extraction via Jina Reader, and raw markdown paste.
+- Socratic Teaching Sessions (`/api/v1/sessions`): Student AI dialogue loops with real-time jargon detection, voice recording support, Judge Agent rubric evaluation, XP and streak progression.
+- Personal Knowledge Graph (`/api/v1/graph`): PostgreSQL `JSONB` L2-normalized feature vectors, recursive CTE (`WITH RECURSIVE`) traversal, Groq LLM semantic edge synthesis, and interactive SVG/Canvas visualization.
 - PostgreSQL-backed integration tests and deterministic JWKS/JWT verifier tests.
 - GitHub Actions for backend, frontend, migration and security checks.
 
@@ -87,7 +88,7 @@ Configure these values in the root `.env`:
 
 Supabase must use an asymmetric JWT signing key (ES256 or RS256). The backend verifies token signature, issuer, audience, expiration and subject using the public JWKS endpoint. It refreshes keys on cache expiry and when an unfamiliar `kid` is encountered. Legacy HS256 signing is deliberately not accepted by default.
 
-The reference feature stores the validated JWT `sub` in `projects.owner_subject`. It does not assume the local application database is the Supabase Auth database or create foreign keys to `auth.users`.
+The application stores the validated JWT `sub` in `owner_subject` fields across sources, teaching sessions, user profiles, and knowledge graph tables. It does not assume the local application database is the Supabase Auth database or create foreign keys to `auth.users`.
 
 ## Start the application
 
@@ -159,19 +160,35 @@ pnpm dev
 
 Open http://localhost:5173.
 
-## Reference Projects API
+## Kvasa Core API
 
-All routes are under `/api/v1/projects` and require a valid Supabase bearer token.
+All routes are under `/api/v1` and require a valid Supabase bearer token (except health checks and public curated feed endpoints).
 
-| Method | Route | Behavior |
+### Sources API (`/api/v1/sources`)
+| Method | Route | Description |
 |---|---|---|
-| POST | `/projects` | Create a project owned by the authenticated subject |
-| GET | `/projects` | List only the caller's projects (offset pagination, max 100) |
-| GET | `/projects/{project_id}` | Read one owned project |
-| PATCH | `/projects/{project_id}` | Update name and/or description |
-| DELETE | `/projects/{project_id}` | Delete an owned project |
+| GET | `/sources/curated` | List curated articles by domain |
+| GET | `/sources` | List user-ingested sources (paginated) |
+| POST | `/sources` | Ingest new source via URL extraction or markdown paste |
+| GET | `/sources/{source_id}` | Retrieve source detail and content |
+| DELETE | `/sources/{source_id}` | Delete an owned user source |
 
-A user cannot provide or change `owner_subject`. A project belonging to another subject is returned as 404 to avoid disclosing whether the record exists. Successful delete returns 204.
+### Teaching Sessions API (`/api/v1/sessions`)
+| Method | Route | Description |
+|---|---|---|
+| POST | `/sessions` | Create a new teaching session for a source |
+| GET | `/sessions` | List user's teaching sessions (paginated) |
+| GET | `/sessions/{session_id}` | Retrieve session details, dialogue turns, and scores |
+| POST | `/sessions/{session_id}/turns` | Submit teacher explanation text |
+| POST | `/sessions/{session_id}/voice-turns` | Submit teacher explanation audio (Whisper STT) |
+| POST | `/sessions/{session_id}/evaluate` | Evaluate session against ground-truth rubric |
+| GET | `/sessions/profile` | Retrieve user XP, level, streak, and mastered count |
+
+### Knowledge Graph API (`/api/v1/graph`)
+| Method | Route | Description |
+|---|---|---|
+| GET | `/graph` | Retrieve user's personal concept graph, edges, and telemetry |
+| GET | `/graph/nodes/{node_id}` | Retrieve node detail and connected subgraph edges |
 
 ## Test the application
 
@@ -258,35 +275,30 @@ GitHub Actions runs:
 ```text
 .
 ├── .agents/                         # Scoped coding-agent rules
-├── .github/                         # CI and dependency updates
+├── .github/                         # CI and quality workflows
 ├── backend/
 │   ├── app/
-│   │   ├── api/                     # Versioned API and response contracts
-│   │   ├── core/                    # Configuration, middleware, and exception handling
+│   │   ├── api/                     # Versioned API routes and schemas
+│   │   ├── core/                    # Settings, middleware, exceptions
 │   │   ├── infrastructure/
-│   │   │   ├── auth/                # Supabase JWT/JWKS adapter
-│   │   │   └── database/             # SQLAlchemy and session lifecycle
-│   │   └── modules/projects/         # Projects feature boundary
-│   ├── migrations/
-│   ├── scripts/                     # Local developer scripts
-│   └── tests/                       # Unit, API and PostgreSQL integration tests
-├── docs/                            # Product and engineering standards
+│   │   │   ├── auth/                # Supabase JWT/JWKS verification
+│   │   │   ├── database/            # SQLAlchemy async sessions
+│   │   │   └── integrations/        # Groq LLM/STT, Jina Reader
+│   │   └── modules/
+│   │       ├── sources/             # Source ingestion & rubrics
+│   │       ├── sessions/            # Socratic dialogue & evaluation
+│   │       └── knowledge_graph/     # Personal concept graph & CTEs
+│   ├── migrations/                  # Alembic database migrations
+│   └── tests/                       # Unit and PostgreSQL integration tests
+├── docs/                            # PRD, Architecture, and Engineering standards
 ├── frontend/src/
-│   ├── app/
-│   ├── features/auth/
-│   ├── features/projects/
-│   └── lib/
-├── scripts/                         # Repository automation scripts (check.py)
-└── compose.yaml
+│   ├── app/                         # App providers and routing
+│   ├── features/
+│   │   ├── auth/                    # Supabase authentication panel
+│   │   ├── sources/                 # Curated feed & ingestion UI
+│   │   ├── sessions/                # Teaching studio & session history
+│   │   └── knowledge_graph/         # Interactive graph visualization
+│   └── lib/                         # Supabase browser client
+├── scripts/                         # Verification scripts (check.py)
+└── compose.yaml                     # PostgreSQL Docker service
 ```
-
-## Start a new product from this repository
-
-1. Clone the repository.
-2. Replace `docs/PRD.md` with the new product's requirements; keep the filename.
-3. Decide whether to retain, adapt or remove the Projects reference feature based on that PRD.
-4. Review `docs/DECISIONS.md` and record significant architectural deviations.
-5. Implement product-specific vertical slices with corresponding tests.
-6. Update `docs/PROGRESS.md` to reflect the actual state.
-
-The Projects feature is an example and should not become a mandatory domain dependency in unrelated applications.

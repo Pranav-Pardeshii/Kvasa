@@ -41,7 +41,7 @@ This document tracks the current implementation status of tools, libraries, and 
 | **RFC 9457 Problem Details schema** | Installed | `backend/app/api/schemas.py:10-19` |
 | **Centralized exception handlers** | Installed | `backend/app/core/exceptions.py:19-76`, `backend/app/main.py:54-57` |
 | **JSON malformed 400 vs schema validation 422** | Installed | `backend/app/core/exceptions.py:50-51` |
-| **Documented error responses in OpenAPI** (`responses=`) | Installed | `backend/app/modules/projects/router.py:20-26` |
+| **Documented error responses in OpenAPI** (`responses=`) | Installed | `backend/app/modules/sources/router.py:22-32` |
 | **Asymmetric Supabase JWT verification** (ES256/RS256) | Installed | `backend/app/infrastructure/auth/supabase.py:13,25-109` |
 | **`request_id` in Problem Details body** | Installed | `backend/app/api/schemas.py:19`, `backend/app/core/exceptions.py:38,73,93` |
 | **`X-Request-ID` response header generation** | Installed | `backend/app/core/middleware.py:30-34`, `backend/app/core/exceptions.py:41,75,95` |
