@@ -26,6 +26,11 @@ SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ProblemDetails, "description": "Authentication required."},
     404: {"model": ProblemDetails, "description": "Session or source not found or access denied."},
     422: {"model": ProblemDetails, "description": "Request validation failed."},
+    429: {"model": ProblemDetails, "description": "Rate limit exceeded."},
+    502: {
+        "model": ProblemDetails,
+        "description": "Upstream AI service returned an invalid response.",
+    },
     503: {"model": ProblemDetails, "description": "Database or external service unavailable."},
 }
 

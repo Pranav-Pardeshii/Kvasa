@@ -24,6 +24,7 @@ SOURCE_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ProblemDetails, "description": "Authentication required."},
     404: {"model": ProblemDetails, "description": "Source not found or access denied."},
     422: {"model": ProblemDetails, "description": "Request validation failed."},
+    429: {"model": ProblemDetails, "description": "Rate limit exceeded."},
     502: {
         "model": ProblemDetails,
         "description": "External ingestion service (Jina Reader) error.",
