@@ -160,6 +160,10 @@ class KnowledgeGraphService:
                 for c in top_candidates
             ]
 
+            # Close read transaction before external Groq call
+            if self.session.in_transaction():
+                await self.session.commit()
+
             try:
                 synthesis = await groq_client.synthesize_graph_connections(
                     new_concept_title=concept_name,

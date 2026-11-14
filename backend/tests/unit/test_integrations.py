@@ -33,6 +33,20 @@ async def test_jina_reader_non_http_scheme_raises_422() -> None:
         assert exc_info.value.status_code == 422
 
 
+async def test_jina_reader_ssrf_private_and_loopback_urls_raise_422() -> None:
+    client = JinaReaderClient()
+    for ssrf_url in [
+        "http://localhost:8000/secret",
+        "http://127.0.0.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://192.168.1.1/config",
+    ]:
+        with pytest.raises(JinaReaderError) as exc_info:
+            await client.fetch(ssrf_url)
+        assert exc_info.value.status_code == 422
+        assert "not permitted" in exc_info.value.message.lower()
+
+
 async def test_jina_reader_content_too_short_raises_422() -> None:
     client = JinaReaderClient()
     with patch("httpx.AsyncClient.get") as mock_get:

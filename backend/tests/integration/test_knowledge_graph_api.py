@@ -359,3 +359,97 @@ async def test_recursive_cte_subgraph_traversal(source_context: Any) -> None:
         # 2-hop traversal from A -> reaches {A, B, C}
         hop2 = await repo.get_connected_node_ids_cte(node_a.id, principal.subject, max_depth=2)
         assert hop2 == {node_a.id, node_b.id, node_c.id}
+
+        # 1-hop edges incident to node_a -> only A -> B
+        edges_1 = await repo.get_edges_for_node(node_a.id, principal.subject, max_depth=1)
+        assert len(edges_1) == 1
+        assert edges_1[0][0].source_node_id == node_a.id
+        assert edges_1[0][0].target_node_id == node_b.id
+
+        # 2-hop edges in the induced subgraph -> returns both A -> B and B -> C
+        edges_2 = await repo.get_edges_for_node(node_a.id, principal.subject, max_depth=2)
+        assert len(edges_2) == 2
+        edge_pairs = {(e[0].source_node_id, e[0].target_node_id) for e in edges_2}
+        assert (node_a.id, node_b.id) in edge_pairs
+        assert (node_b.id, node_c.id) in edge_pairs
+
+
+async def test_mastered_node_does_not_regress_on_low_score_retry(source_context: Any) -> None:
+    client = source_context.client
+
+    # 1. Fetch a curated source
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    source_item = curated_res.json()[0]
+    source_id = source_item["id"]
+
+    # 2. Start session 1 and submit high-effort explanation
+    sess1_res = await client.post("/api/v1/sessions", json={"source_id": source_id})
+    assert sess1_res.status_code == 201
+    sess1_id = sess1_res.json()["id"]
+
+    turn1_res = await client.post(
+        f"/api/v1/sessions/{sess1_id}/turns",
+        json={
+            "content": (
+                "Sequential log entries are flushed to disk before memory pages mutate because durability is ensured "
+                "and write-ahead logging guarantees atomic crash recovery for database transactions."
+            )
+        },
+    )
+    assert turn1_res.status_code == 200
+
+    # Evaluate session 1 -> scores >= 70, status == "mastered"
+    eval1_res = await client.post(f"/api/v1/sessions/{sess1_id}/evaluate")
+    assert eval1_res.status_code == 200
+    eval1_data = eval1_res.json()
+    assert eval1_data["overall_score"] >= 70
+    assert eval1_data["mastered"] is True
+    initial_high_water_score = eval1_data["overall_score"]
+
+    # Verify Knowledge Graph node is mastered
+    graph1_res = await client.get("/api/v1/graph")
+    assert graph1_res.status_code == 200
+    graph1_nodes = graph1_res.json()["nodes"]
+    assert len(graph1_nodes) == 1
+    assert graph1_nodes[0]["status"] == "mastered"
+    assert graph1_nodes[0]["mastery_score"] == initial_high_water_score
+    initial_summary = graph1_nodes[0]["summary"]
+
+    # Verify Profile concepts_mastered == 1
+    prof1_res = await client.get("/api/v1/sessions/profile")
+    assert prof1_res.status_code == 200
+    assert prof1_res.json()["concepts_mastered"] == 1
+
+    # 3. Start a retry session on the SAME source
+    sess2_res = await client.post("/api/v1/sessions", json={"source_id": source_id})
+    assert sess2_res.status_code == 201
+    sess2_id = sess2_res.json()["id"]
+
+    # Submit a short / low-effort turn (< 15 words) to yield score < 70 from mock judge
+    turn2_res = await client.post(
+        f"/api/v1/sessions/{sess2_id}/turns",
+        json={"content": "It writes data."},
+    )
+    assert turn2_res.status_code == 200
+
+    # Evaluate session 2 -> overall_score < 70, mastered is False
+    eval2_res = await client.post(f"/api/v1/sessions/{sess2_id}/evaluate")
+    assert eval2_res.status_code == 200
+    eval2_data = eval2_res.json()
+    assert eval2_data["overall_score"] < 70
+    assert eval2_data["mastered"] is False
+
+    # 4. Assert ConceptNode in Knowledge Graph remains "mastered" and preserves high-water score
+    graph2_res = await client.get("/api/v1/graph")
+    assert graph2_res.status_code == 200
+    graph2_nodes = graph2_res.json()["nodes"]
+    assert len(graph2_nodes) == 1
+    assert graph2_nodes[0]["status"] == "mastered"
+    assert graph2_nodes[0]["mastery_score"] == initial_high_water_score
+    assert graph2_nodes[0]["summary"] == initial_summary
+
+    # Assert Profile concepts_mastered remains 1
+    prof2_res = await client.get("/api/v1/sessions/profile")
+    assert prof2_res.status_code == 200
+    assert prof2_res.json()["concepts_mastered"] == 1
