@@ -1,14 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
   SessionEvaluationResponse,
   SessionTurn,
+  TeachingSession,
   TeachingSessionDetail,
 } from "../api/sessions-api";
+import * as sessionsApi from "../api/sessions-api";
 import { ChatDialogue } from "./chat-dialogue";
 import { EvaluationScorecard } from "./evaluation-scorecard";
+import { SessionHistory } from "./session-history";
 import { StudentBrainMeter } from "./student-brain-meter";
 import { StudioInput } from "./studio-input";
 import { TeachingStudio } from "../pages/teaching-studio";
@@ -20,6 +24,16 @@ const MOCK_SESSION: TeachingSessionDetail = {
   domain: "tech",
   status: "active",
   comprehension_stage: "confused",
+  overall_score: null,
+  accuracy_score: null,
+  clarity_score: null,
+  jargon_simplicity_score: null,
+  completeness_score: null,
+  covered_points: [],
+  missed_points: [],
+  feedback_summary: null,
+  xp_awarded: 0,
+  evaluated_at: null,
   created_at: "2026-11-10T00:00:00Z",
   updated_at: "2026-11-10T00:00:00Z",
   turns: [
@@ -356,5 +370,140 @@ describe("EvaluationScorecard", () => {
 
     await user.click(backBtn);
     expect(onBackToFeed).toHaveBeenCalledTimes(1);
+  });
+});
+
+function renderWithClient(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
+describe("SessionHistory", () => {
+  const mockSessions: TeachingSession[] = [
+    {
+      id: "sess-active-1",
+      source_id: "src-1",
+      source_title: "How Raft Consensus Works",
+      domain: "tech",
+      status: "active",
+      comprehension_stage: "probing_mechanisms",
+      overall_score: null,
+      xp_awarded: 0,
+      created_at: "2026-11-12T10:00:00Z",
+      updated_at: "2026-11-12T10:15:00Z",
+    },
+    {
+      id: "sess-mastered-2",
+      source_id: "src-2",
+      source_title: "Neural Networks and Backpropagation",
+      domain: "science",
+      status: "completed",
+      comprehension_stage: "ready_for_evaluation",
+      overall_score: 85,
+      xp_awarded: 135,
+      created_at: "2026-11-11T09:00:00Z",
+      updated_at: "2026-11-11T09:30:00Z",
+    },
+    {
+      id: "sess-evaluated-3",
+      source_id: "src-3",
+      source_title: "Market Failures & Externalities",
+      domain: "economics",
+      status: "completed",
+      comprehension_stage: "ready_for_evaluation",
+      overall_score: 62,
+      xp_awarded: 62,
+      created_at: "2026-11-10T08:00:00Z",
+      updated_at: "2026-11-10T08:25:00Z",
+    },
+  ];
+
+  it("renders active, mastered, and evaluated session cards with badges", async () => {
+    vi.spyOn(sessionsApi, "listSessions").mockResolvedValue({
+      items: mockSessions,
+      pagination: { limit: 20, offset: 0, has_more: false },
+    });
+
+    renderWithClient(<SessionHistory onSelectSession={vi.fn()} onBrowseFeed={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("How Raft Consensus Works")).toBeInTheDocument();
+      expect(screen.getByText("Neural Networks and Backpropagation")).toBeInTheDocument();
+      expect(screen.getByText("Market Failures & Externalities")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/In Progress • probing mechanisms/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mastered • 85\/100/i)).toBeInTheDocument();
+    expect(screen.getByText(/Evaluated • 62\/100/i)).toBeInTheDocument();
+    expect(screen.getByText("+135 XP")).toBeInTheDocument();
+  });
+
+  it("triggers onSelectSession with active session when Resume Session is clicked", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+
+    vi.spyOn(sessionsApi, "listSessions").mockResolvedValue({
+      items: mockSessions,
+      pagination: { limit: 20, offset: 0, has_more: false },
+    });
+
+    renderWithClient(<SessionHistory onSelectSession={onSelect} onBrowseFeed={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("How Raft Consensus Works")).toBeInTheDocument();
+    });
+
+    const resumeBtn = screen.getByRole("button", { name: /Resume Session/i });
+    await user.click(resumeBtn);
+
+    expect(onSelect).toHaveBeenCalledWith(mockSessions[0]);
+  });
+
+  it("triggers onSelectSession with completed session when View Evaluation is clicked", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+
+    vi.spyOn(sessionsApi, "listSessions").mockResolvedValue({
+      items: mockSessions,
+      pagination: { limit: 20, offset: 0, has_more: false },
+    });
+
+    renderWithClient(<SessionHistory onSelectSession={onSelect} onBrowseFeed={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Neural Networks and Backpropagation")).toBeInTheDocument();
+    });
+
+    const viewEvalBtns = screen.getAllByRole("button", { name: /View Evaluation/i });
+    await user.click(viewEvalBtns[0]);
+
+    expect(onSelect).toHaveBeenCalledWith(mockSessions[1]);
+  });
+
+  it("renders empty state and calls onBrowseFeed when no sessions exist", async () => {
+    const user = userEvent.setup();
+    const onBrowse = vi.fn();
+
+    vi.spyOn(sessionsApi, "listSessions").mockResolvedValue({
+      items: [],
+      pagination: { limit: 20, offset: 0, has_more: false },
+    });
+
+    renderWithClient(<SessionHistory onSelectSession={vi.fn()} onBrowseFeed={onBrowse} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("No Teaching Sessions Yet")).toBeInTheDocument();
+    });
+
+    const browseBtn = screen.getByRole("button", { name: /Browse Curated Feed/i });
+    await user.click(browseBtn);
+
+    expect(onBrowse).toHaveBeenCalledTimes(1);
   });
 });
