@@ -475,3 +475,79 @@ async def test_evaluate_session_when_groq_fails_returns_503(
     get_res = await client.get(f"/api/v1/sessions/{session_id}")
     assert get_res.status_code == 200
     assert get_res.json()["status"] == "active"
+
+
+async def test_reteaching_same_source_prevents_concepts_mastered_inflation(
+    source_context: Any,
+) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    tech_article = curated_res.json()[0]
+
+    # Session 1 on tech_article
+    s1_res = await client.post("/api/v1/sessions", json={"source_id": tech_article["id"]})
+    s1_id = s1_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={
+            "content": (
+                "Raft ensures distributed consensus by using majority quorums for leader election and log replication "
+                "because state machines deterministically apply identical transitions in order."
+            )
+        },
+    )
+    eval1_res = await client.post(f"/api/v1/sessions/{s1_id}/evaluate")
+    assert eval1_res.status_code == 200
+    eval1 = eval1_res.json()
+    assert eval1["mastered"] is True
+    assert eval1["user_profile"]["concepts_mastered"] == 1
+
+    # Graph check after session 1
+    g1_res = await client.get("/api/v1/graph")
+    assert g1_res.json()["stats"]["mastered_count"] == 1
+    assert g1_res.json()["user_profile"]["concepts_mastered"] == 1
+
+    # Session 2 on the SAME source
+    s2_res = await client.post("/api/v1/sessions", json={"source_id": tech_article["id"]})
+    s2_id = s2_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{s2_id}/turns",
+        json={
+            "content": (
+                "Re-explaining the core causal mechanism: leader heartbeats suppress election timeouts "
+                "because followers require continuous authority signals to prevent split votes."
+            )
+        },
+    )
+    eval2_res = await client.post(f"/api/v1/sessions/{s2_id}/evaluate")
+    assert eval2_res.status_code == 200
+    eval2 = eval2_res.json()
+    assert eval2["mastered"] is True
+    # Crucial: concepts_mastered does NOT increment to 2, stays strictly 1!
+    assert eval2["user_profile"]["concepts_mastered"] == 1
+
+    # Graph check after session 2
+    g2_res = await client.get("/api/v1/graph")
+    assert g2_res.json()["stats"]["mastered_count"] == 1
+    assert g2_res.json()["user_profile"]["concepts_mastered"] == 1
+
+
+async def test_list_sessions_includes_source_title_and_domain(source_context: Any) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert create_res.status_code == 201
+
+    list_res = await client.get("/api/v1/sessions?limit=5")
+    assert list_res.status_code == 200
+    items = list_res.json()["items"]
+    assert len(items) >= 1
+    session_item = items[0]
+    assert session_item["source_title"] == article["title"]
+    assert session_item["domain"] == article["domain"]

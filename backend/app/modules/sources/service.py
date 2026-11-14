@@ -216,6 +216,11 @@ class SourceService:
         await self.repository.delete(source)
         await self.session.commit()
 
+    async def get_source_titles_and_domains(
+        self, source_ids: list[UUID]
+    ) -> dict[UUID, tuple[str, str]]:
+        return await self.repository.get_titles_and_domains_by_ids(source_ids)
+
     @staticmethod
     def _not_found() -> NoReturn:
         raise HTTPException(

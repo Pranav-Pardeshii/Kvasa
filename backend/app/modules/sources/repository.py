@@ -26,6 +26,15 @@ class SourceRepository:
         statement = select(Source).where(Source.id == source_id)
         return await self.session.scalar(statement)
 
+    async def get_titles_and_domains_by_ids(
+        self, source_ids: list[UUID]
+    ) -> dict[UUID, tuple[str, str]]:
+        if not source_ids:
+            return {}
+        statement = select(Source.id, Source.title, Source.domain).where(Source.id.in_(source_ids))
+        result = await self.session.execute(statement)
+        return {row[0]: (row[1], row[2]) for row in result.all()}
+
     async def get_source_with_rubric(self, source_id: UUID) -> tuple[Source, Rubric | None] | None:
         statement = (
             select(Source, Rubric)

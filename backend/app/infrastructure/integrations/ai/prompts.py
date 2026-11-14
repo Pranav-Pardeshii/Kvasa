@@ -135,15 +135,6 @@ def build_student_turn_prompt(
                 f"<prior_mastered_concepts>\n{priors_list_str}\n</prior_mastered_concepts>\n\n"
             )
 
-    prior_section = ""
-    if prior_mastered_concepts:
-        clean_priors = [c.strip() for c in prior_mastered_concepts if c.strip()]
-        if clean_priors:
-            priors_list_str = "\n".join(f"- {c}" for c in clean_priors)
-            prior_section = (
-                f"<prior_mastered_concepts>\n{priors_list_str}\n</prior_mastered_concepts>\n\n"
-            )
-
     return (
         f"Topic Title: {clean_title}\n"
         f"Domain: {clean_domain}\n\n"

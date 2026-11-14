@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Uuid, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -195,11 +195,60 @@ class KnowledgeGraphRepository:
         rows = result.all()
         return [(row[0], row[1], row[2]) for row in rows]
 
+    async def get_connected_node_ids_cte(
+        self,
+        root_node_id: UUID,
+        owner_subject: str,
+        max_depth: int = 2,
+    ) -> set[UUID]:
+        base_query = select(
+            literal(root_node_id, type_=Uuid(as_uuid=True)).label("node_id"),
+            literal(0).label("depth"),
+        )
+        cte = base_query.cte(name="concept_traversal", recursive=True)
+
+        next_node = case(
+            (ConceptEdge.source_node_id == cte.c.node_id, ConceptEdge.target_node_id),
+            else_=ConceptEdge.source_node_id,
+        ).label("node_id")
+
+        recursive_query = (
+            select(
+                next_node,
+                (cte.c.depth + 1).label("depth"),
+            )
+            .select_from(
+                cte.join(
+                    ConceptEdge,
+                    and_(
+                        ConceptEdge.owner_subject == owner_subject,
+                        or_(
+                            ConceptEdge.source_node_id == cte.c.node_id,
+                            ConceptEdge.target_node_id == cte.c.node_id,
+                        ),
+                    ),
+                )
+            )
+            .where(cte.c.depth < max_depth)
+        )
+
+        traversal_cte = cte.union_all(recursive_query)
+        stmt = select(traversal_cte.c.node_id).distinct()
+        result = await self.session.execute(stmt)
+        return set(result.scalars().all())
+
     async def get_edges_for_node(
         self,
         node_id: UUID,
         owner_subject: str,
+        max_depth: int = 1,
     ) -> list[tuple[ConceptEdge, str, str]]:
+        connected_ids = await self.get_connected_node_ids_cte(
+            node_id, owner_subject, max_depth=max_depth
+        )
+        if not connected_ids:
+            return []
+
         source_alias = aliased(ConceptNode)
         target_alias = aliased(ConceptNode)
 
@@ -217,12 +266,24 @@ class KnowledgeGraphRepository:
                     ConceptEdge.source_node_id == node_id,
                     ConceptEdge.target_node_id == node_id,
                 ),
+                or_(
+                    ConceptEdge.source_node_id.in_(connected_ids),
+                    ConceptEdge.target_node_id.in_(connected_ids),
+                ),
             )
             .order_by(ConceptEdge.created_at.desc())
         )
         result = await self.session.execute(stmt)
         rows = result.all()
         return [(row[0], row[1], row[2]) for row in rows]
+
+    async def count_mastered_concepts(self, owner_subject: str) -> int:
+        stmt = select(func.count(ConceptNode.id)).where(
+            ConceptNode.owner_subject == owner_subject,
+            ConceptNode.status == "mastered",
+        )
+        result = await self.session.execute(stmt)
+        return int(result.scalar_one() or 0)
 
     async def get_graph_stats(self, owner_subject: str) -> dict[str, int]:
         nodes_stmt = (

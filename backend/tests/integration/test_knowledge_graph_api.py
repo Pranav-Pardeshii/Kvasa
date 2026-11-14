@@ -287,3 +287,75 @@ async def test_prior_concept_grounding_ac_004(source_context: Any) -> None:
     student_reply = turn_res.json()["student_turn"]["content"]
     assert len(student_reply) > 0
     assert mastered_name == tech_art["title"]
+
+
+async def test_recursive_cte_subgraph_traversal(source_context: Any) -> None:
+    app = source_context.application
+    session_factory = app.state.session_factory
+    principal = source_context.principal
+
+    from app.modules.knowledge_graph.repository import KnowledgeGraphRepository
+
+    async with session_factory() as db_session:
+        repo = KnowledgeGraphRepository(db_session)
+        # Create 3 nodes A -> B -> C
+        node_a = await repo.upsert_node(
+            owner_subject=principal.subject,
+            source_id=None,
+            last_session_id=None,
+            concept_name="Node A",
+            domain="tech",
+            status="mastered",
+            summary="Node A summary",
+            mastery_score=85,
+            embedding=[0.1] * 8,
+        )
+        node_b = await repo.upsert_node(
+            owner_subject=principal.subject,
+            source_id=None,
+            last_session_id=None,
+            concept_name="Node B",
+            domain="tech",
+            status="mastered",
+            summary="Node B summary",
+            mastery_score=85,
+            embedding=[0.2] * 8,
+        )
+        node_c = await repo.upsert_node(
+            owner_subject=principal.subject,
+            source_id=None,
+            last_session_id=None,
+            concept_name="Node C",
+            domain="tech",
+            status="mastered",
+            summary="Node C summary",
+            mastery_score=85,
+            embedding=[0.3] * 8,
+        )
+        await db_session.flush()
+
+        await repo.upsert_edge(
+            owner_subject=principal.subject,
+            source_node_id=node_a.id,
+            target_node_id=node_b.id,
+            relation_type="connects",
+            explanation="A connects to B",
+            weight=0.9,
+        )
+        await repo.upsert_edge(
+            owner_subject=principal.subject,
+            source_node_id=node_b.id,
+            target_node_id=node_c.id,
+            relation_type="connects",
+            explanation="B connects to C",
+            weight=0.9,
+        )
+        await db_session.commit()
+
+        # 1-hop traversal from A -> reaches {A, B}
+        hop1 = await repo.get_connected_node_ids_cte(node_a.id, principal.subject, max_depth=1)
+        assert hop1 == {node_a.id, node_b.id}
+
+        # 2-hop traversal from A -> reaches {A, B, C}
+        hop2 = await repo.get_connected_node_ids_cte(node_a.id, principal.subject, max_depth=2)
+        assert hop2 == {node_a.id, node_b.id, node_c.id}
