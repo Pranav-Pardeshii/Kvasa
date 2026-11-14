@@ -30,9 +30,9 @@ class JinaReaderClient:
     async def fetch(self, url: str) -> ExtractedContent:
         clean_url = url.strip()
         parsed = urlparse(clean_url)
-        if not parsed.scheme or not parsed.netloc:
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
             raise JinaReaderError(
-                f"Invalid URL provided: {url!r}. Must include scheme and host.",
+                f"Invalid URL provided: {url!r}. Must include http or https scheme and host.",
                 status_code=422,
             )
 

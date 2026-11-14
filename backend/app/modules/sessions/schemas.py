@@ -51,9 +51,12 @@ class SessionResponse(BaseModel):
 
     id: UUID
     source_id: UUID
+    source_title: str = ""
+    domain: str = "tech"
     status: str
     comprehension_stage: str
     overall_score: int | None = None
+    xp_awarded: int = 0
     created_at: datetime
     updated_at: datetime
 

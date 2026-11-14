@@ -24,7 +24,11 @@ from app.modules.sessions.schemas import (
     TurnExchangeResponse,
     UserProfileResponse,
 )
-from app.modules.sources.public import get_rubric_for_judge, get_source_for_session
+from app.modules.sources.public import (
+    get_rubric_for_judge,
+    get_source_for_session,
+    get_source_titles_and_domains,
+)
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
 
@@ -211,7 +215,7 @@ class SessionService:
             for t in turns
         ]
 
-        # Call Judge Agent AI outside of DB transaction
+        # Step 2: External LLM Calls — BEFORE staging any writes on self.session
         try:
             evaluation = await self.groq_client.evaluate_session(
                 source_title=rubric.title,
@@ -233,6 +237,23 @@ class SessionService:
         )
         evaluated_at = datetime.now(UTC)
 
+        # Call record_session_evaluation_in_graph: external graph synthesis finishes before mutating session/profile
+        mastered_count = await record_session_evaluation_in_graph(
+            self.session,
+            self.groq_client,
+            owner_subject=owner_subject,
+            source_id=teaching_session.source_id,
+            session_id=teaching_session.id,
+            concept_name=rubric.title,
+            domain=rubric.domain,
+            overall_score=evaluation.overall_score,
+            accuracy_score=evaluation.accuracy_score,
+            covered_points=evaluation.covered_points,
+            missed_points=evaluation.missed_points,
+            feedback_summary=evaluation.feedback_summary,
+        )
+
+        # Step 3: Atomic DB Writes
         teaching_session.status = "completed"
         teaching_session.accuracy_score = evaluation.accuracy_score
         teaching_session.clarity_score = evaluation.clarity_score
@@ -260,28 +281,17 @@ class SessionService:
                 concepts_mastered=0,
             )
             self.session.add(profile)
+        elif profile.sessions_completed > 0 and profile.updated_at:
+            days_diff = (evaluated_at.date() - profile.updated_at.astimezone(UTC).date()).days
+            if days_diff == 1:
+                profile.streak_days += 1
+            elif days_diff > 1:
+                profile.streak_days = 1
 
+        profile.concepts_mastered = mastered_count
         profile.xp += xp_awarded
         profile.sessions_completed += 1
-        if evaluation.overall_score >= 70:
-            profile.concepts_mastered += 1
         profile.student_level = (profile.xp // 250) + 1
-
-        # Record evaluation outcome and synthesize semantic edges in Knowledge Graph
-        await record_session_evaluation_in_graph(
-            self.session,
-            self.groq_client,
-            owner_subject=owner_subject,
-            source_id=teaching_session.source_id,
-            session_id=teaching_session.id,
-            concept_name=rubric.title,
-            domain=rubric.domain,
-            overall_score=evaluation.overall_score,
-            accuracy_score=evaluation.accuracy_score,
-            covered_points=evaluation.covered_points,
-            missed_points=evaluation.missed_points,
-            feedback_summary=evaluation.feedback_summary,
-        )
 
         await self.session.commit()
         await self.session.refresh(profile)
@@ -328,8 +338,29 @@ class SessionService:
             offset=offset,
         )
         has_more = len(rows) > limit
+        page_rows = rows[:limit]
+
+        source_ids = list({r.source_id for r in page_rows})
+        source_map = await get_source_titles_and_domains(self.session, source_ids)
+
+        items = [
+            SessionResponse(
+                id=r.id,
+                source_id=r.source_id,
+                source_title=source_map.get(r.source_id, ("", "tech"))[0],
+                domain=source_map.get(r.source_id, ("", "tech"))[1],
+                status=r.status,
+                comprehension_stage=r.comprehension_stage,
+                overall_score=r.overall_score,
+                xp_awarded=r.xp_awarded,
+                created_at=r.created_at,
+                updated_at=r.updated_at,
+            )
+            for r in page_rows
+        ]
+
         return SessionListResponse(
-            items=[SessionResponse.model_validate(r) for r in rows[:limit]],
+            items=items,
             pagination=OffsetPagination(limit=limit, offset=offset, has_more=has_more),
         )
 
