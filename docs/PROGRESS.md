@@ -8,18 +8,18 @@
 
 ## 1. Project Status
 
-- **Current status:** Slice 4 Complete — All Slices (1–4) 100% Implemented & Verified
-- **Current milestone:** Slice 4: Personal Knowledge Graph, Semantic Edge Synthesis & Interactive Graph Canvas Complete
-- **Last updated:** 2026-11-13
+- **Current status:** Production Hardening, Transaction Safety, Recursive CTE Graph Traversal & Session History UI Pass Complete
+- **Current milestone:** Production Hardening, Transaction Safety & Session History UI Pass
+- **Last updated:** 2026-11-14
 - **Current branch:** main
 
 ## 2. Project Snapshot
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Full feature implementation completed across Slice 1 (Sources & Reader), Slice 2 (Student AI & Voice Studio), Slice 3 (Judge Agent & Cognitive Studio UI), and Slice 4 (Personal Knowledge Graph, Semantic Vector Synthesis & Interactive Graph Canvas).
+**Current objective:** Production hardening, transaction boundary safety, recursive CTE traversal, and complete session history resume/review workflow.
 
-**Overall implementation state:** All 4 slices are 100% complete and verified. Alembic migration `0006_knowledge_graph.py` is applied to both development (`starter`) and test (`starter_test`) PostgreSQL databases with zero drift. The backend `knowledge_graph` module (`models.py`, `schemas.py`, `repository.py`, `service.py`, `router.py`, `public.py`, `domain.py`) automatically upserts `ConceptNode` entities upon session evaluation, computes deterministic 64-dimensional normalized vector embeddings, ranks candidates using exact cosine similarity, and synthesizes semantic `ConceptEdge` records via Groq when `overall_score >= 70`. The Student AI is grounded with prior mastered concept names (`<prior_mastered_concepts>`) via `knowledge_graph.public` while preserving strict epistemic isolation from the current article and hidden rubric. The frontend features the **Cognitive Studio Knowledge Graph Canvas** (`frontend/src/features/knowledge-graph/`), an interactive SVG/HTML5 canvas with radial layout, pan/zoom controls, node dragging, status/domain HUD filters, telemetry HUD, Node Inspector Panel, Relationship Inspector Card, and full integration with Workspace Navigation Tabs and the Evaluation Scorecard. All 114 backend tests and 25 frontend Vitest tests pass with 0 skipped tests.
+**Overall implementation state:** All 4 slices plus production hardening pass are 100% complete and verified. Fixed external LLM network calls inside uncommitted DB transaction boundaries in `SessionService.evaluate_session` per `docs/DATABASE.md` §5. Fixed `concepts_mastered` inflation bug by synchronizing `UserProfile.concepts_mastered` with the authoritative count of mastered `ConceptNode` entities (`uq_concept_nodes_owner_source`) and implemented calendar-day streak calculation. Implemented multi-hop PostgreSQL Recursive CTE graph traversal (`WITH RECURSIVE` via SQLAlchemy `select(...).cte(name="concept_traversal", recursive=True)`) in `KnowledgeGraphRepository.get_connected_node_ids_cte` and updated `ADR-014`. Cleaned up code duplication in `prompts.py`, enforced `http`/`https` scheme validation in `JinaReaderClient.fetch`, and deleted dead starter file `home-page.tsx`. Built and integrated `SessionHistory` component with Cognitive Studio styling (`#111827`, `#374151`, Newsreader typography, JetBrains Mono telemetry), allowing users to resume active sessions and review completed session scorecards and Socratic transcripts. All 118 backend tests and 29 frontend Vitest tests pass with 0 skipped tests.
 
 ## 3. Completed Milestones
 
@@ -34,6 +34,7 @@
 | Slice 3: Judge Agent Evaluation & Cognitive Studio UI Overhaul | Completed | `python scripts/check.py` passed (87 backend tests, 20 frontend tests, 0 skipped) |
 | Hardened AI Integration Layer & Fail-Fast Groq HTTP 503 Architecture | Completed | Removed fake fallbacks; enforced HTTP 503 with typed `GroqServiceError`; standardized on `APP_GROQ_API_KEY`; mock transport in tests; fixed Studio Brain Meter UI button |
 | Slice 4: Personal Knowledge Graph, Semantic Edge Synthesis & Interactive Graph Canvas | Completed | `python scripts/check.py` passed (114 backend tests, 25 frontend tests, 0 skipped, 92% coverage) |
+| Production Hardening, Transaction Safety & Session History UI Pass | Completed | `python scripts/check.py` passed (118 backend tests, 29 frontend tests, 0 skipped, 92% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
@@ -91,8 +92,8 @@
 
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Passed | 25/25 tests passed (`vitest run`) |
-| Backend tests | Passed | 114/114 passed (`pytest` with 92% coverage) |
+| Frontend tests | Passed | 29/29 tests passed (`vitest run`) |
+| Backend tests | Passed | 118/118 passed (`pytest` with 92% coverage) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
 | Database migrations | Passed | `0006_knowledge_graph` applied to dev & test DBs with zero drift |
