@@ -2,6 +2,7 @@ from typing import Any, NoReturn
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -65,7 +66,10 @@ class SourceService:
                     common_misconceptions=article["rubric"]["common_misconceptions"],
                 )
                 await self.repository.create_rubric(rubric)
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
 
     async def list_curated(self, domain: str | None = None) -> list[CuratedSourceResponse]:
         await self.ensure_curated_sources_seeded()
