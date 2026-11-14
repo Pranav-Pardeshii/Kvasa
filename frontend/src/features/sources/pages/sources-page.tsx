@@ -122,6 +122,7 @@ export function SourcesPage() {
     setTeachingError(null);
     try {
       const sessionDetail = await createSession(token, article.id);
+      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
       setActiveSession(sessionDetail);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
@@ -137,6 +138,7 @@ export function SourcesPage() {
     setTeachingError(null);
     try {
       const sessionDetail = await createSession(token, sourceId);
+      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
       setActiveSession(sessionDetail);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
@@ -275,8 +277,16 @@ export function SourcesPage() {
               setActiveSession(null);
               setActiveTab("knowledge-graph");
             }}
+            userProfile={profileQuery.data}
+            onEvaluate={() => {
+              void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+              void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
+              void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+            }}
             onProfileRefresh={() => {
-              void queryClient.invalidateQueries({ queryKey: ["user_profile", userId] });
+              void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+              void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
+              void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
             }}
           />
         ) : readingArticle ? (
