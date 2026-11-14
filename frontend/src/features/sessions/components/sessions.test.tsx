@@ -561,4 +561,69 @@ describe("SessionHistory", () => {
     // Back to Scorecard with Level 4
     expect(screen.getByText("Level 4")).toBeInTheDocument();
   });
+
+  it("calls createSession and triggers onProfileRefresh when Retry Teaching is clicked on EvaluationScorecard", async () => {
+    const user = userEvent.setup();
+    const completedSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      status: "completed",
+      overall_score: 85,
+      accuracy_score: 85,
+      clarity_score: 80,
+      jargon_simplicity_score: 85,
+      completeness_score: 85,
+      covered_points: ["Raft consensus mechanism"],
+      missed_points: [],
+      feedback_summary: "Clear plain language explanation.",
+      xp_awarded: 135,
+      evaluated_at: "2026-11-10T00:10:00Z",
+    };
+
+    const newMockSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      id: "33333333-3333-3333-3333-333333333333",
+      status: "active",
+      comprehension_stage: "confused",
+      overall_score: null,
+      turns: [
+        {
+          id: "turn-new-1",
+          role: "student",
+          content: "Let's try again! What is this concept about?",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 1,
+          created_at: "2026-11-10T00:15:00Z",
+        },
+      ],
+    };
+
+    const createSessionSpy = vi
+      .spyOn(sessionsApi, "createSession")
+      .mockResolvedValue(newMockSession);
+    const onProfileRefresh = vi.fn();
+
+    render(
+      <TeachingStudio
+        initialSession={completedSession}
+        onBack={vi.fn()}
+        onProfileRefresh={onProfileRefresh}
+      />,
+    );
+
+    const retryBtn = screen.getByRole("button", { name: /Retry Teaching/i });
+    await user.click(retryBtn);
+
+    await waitFor(() => {
+      expect(createSessionSpy).toHaveBeenCalledWith(
+        "mock-test-jwt-token",
+        completedSession.source_id,
+      );
+      expect(onProfileRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Let's try again! What is this concept about/i)).toBeInTheDocument();
+    });
+  });
 });
