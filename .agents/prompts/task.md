@@ -1,48 +1,44 @@
-# Task Contract: Deep Code Audit Fixes — Concurrency, Mastery High-Water Mark, SSRF Guards & Cache Invalidation
+# Task Contract: Phase 1 — OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate
 
 ## Goal
-Resolve 8 production-readiness defects uncovered during deep code review:
-1. **Prevent Mastery Regression (`knowledge_graph/`):** Once a `ConceptNode` achieves `status == "mastered"`, subsequent lower-scoring practice sessions on the same source must never downgrade `status` to `"partial"`/`"misconception"` or reduce `mastery_score` (preserve `max(existing.mastery_score, mastery_score)`).
-2. **True Zero-Transaction Window During Groq I/O (`sessions/service.py` & `knowledge_graph/service.py`):** Close the SQLAlchemy `autobegin` read transaction (`await self.session.commit()`) after pure `SELECT` queries so `self.session.in_transaction()` is `False` while awaiting external Groq HTTP calls.
-3. **Concurrency-Safe Seeding & Profile Initialization (`sources/service.py` & `sessions/service.py`):** Prevent race-condition `IntegrityError` (HTTP 500) when parallel requests trigger `ensure_curated_sources_seeded` or `get_user_profile` simultaneously.
-4. **Fix Subgraph Edge Query in `get_edges_for_node` (`knowledge_graph/repository.py`):** Filter `ConceptEdge` where both `source_node_id` and `target_node_id` are in the recursive CTE `connected_ids` set so `max_depth >= 2` returns multi-hop subgraph edges.
-5. **SSRF Private/Loopback Host Guard (`jina_reader.py`):** Reject `localhost`, loopback (`127.0.0.1`, `::1`), link-local (`169.254.x.x`), and private IP literals in `JinaReaderClient.fetch` with HTTP `422`.
-6. **Fix Historical Scorecard Level Bug & Stale Query Cache (`frontend/`):** Pass live `userProfile` into `TeachingStudio` (replacing hardcoded `student_level: 1, xp: 0` on completed sessions) and invalidate `["knowledge_graph"]` and `["teaching_sessions"]` queries upon session creation/evaluation.
-7. **Align `docs/PRD.md` & `docs/PROGRESS.md`:** Synchronize `PRD.md` (§1, §13) with `ADR-014` (`JSONB` L2-normalized feature vectors + Recursive CTEs).
+Harden RFC 9457 error code mappings (`400`, `422`, `429`, `502`), expose `Retry-After` in CORS headers, document `429`/`502` in router OpenAPI responses, make `backend/scripts/export_openapi.py` deterministic with `project_name="Kvasa"`, generate `frontend/openapi/openapi.json`, enforce zero OpenAPI schema drift via an automated unit test, and fix the stale `["teaching_sessions"]` cache on session retry in `TeachingStudio`.
 
 ## Acceptance Checks
-- Mastering a source (`score >= 70`) and then evaluating a second session on the same source with a low score (`score < 70`) keeps the `ConceptNode` at `status == "mastered"`, preserves the highest `mastery_score`, and keeps `user_profile.concepts_mastered == 1`.
-- `KnowledgeGraphRepository.get_edges_for_node(node_a.id, owner, max_depth=2)` returns both `A -> B` and `B -> C` edges.
-- `JinaReaderClient.fetch` rejects `http://localhost/admin`, `http://127.0.0.1:8000`, and `http://169.254.169.254/latest/meta-data/` with `status_code == 422`.
-- Viewing a completed session in `TeachingStudio` displays the user's actual `student_level` and `xp` when `userProfile` is provided.
-- Evaluating a session in `SourcesPage` invalidates `["user_profile"]`, `["knowledge_graph"]`, and `["teaching_sessions"]` in TanStack Query.
-- `python scripts/check.py` passes all 8 steps with 0 errors and 0 skipped tests.
+1. `Settings.project_name` in `backend/app/core/config.py` defaults to `"Kvasa"`, and `backend/scripts/export_openapi.py` builds the FastAPI app using deterministic default settings (ignoring local `.env` overrides) and exports `frontend/openapi/openapi.json`.
+2. `http_exception_handler` in `backend/app/core/exceptions.py` maps `400` -> `"bad_request"`, `401` -> `"authentication_required"`, `403` -> `"insufficient_permissions"`, `404` -> `"resource_not_found"`, `409` -> `"resource_conflict"`, `422` -> `"validation_error"`, `429` -> `"rate_limit_exceeded"`, `502` -> `"bad_gateway"`, and `503` -> `"service_unavailable"`.
+3. `CORSMiddleware` in `backend/app/main.py` includes `"Retry-After"` in `expose_headers` alongside `"X-Request-ID"` and `"Location"`.
+4. `SOURCE_ERRORS` (`backend/app/modules/sources/router.py`) and `SESSION_ERRORS` (`backend/app/modules/sessions/router.py`) document HTTP `429` and `502` with `ProblemDetails`.
+5. `TeachingStudio.handleRetry` (`frontend/src/features/sessions/pages/teaching-studio.tsx`) invokes `onProfileRefresh?.()` after creating a retry session so `["teaching_sessions"]` is invalidated.
+6. New unit test `backend/tests/unit/test_openapi_contract.py` verifies that `frontend/openapi/openapi.json` exists, is valid JSON, contains all `/api/v1/sources`, `/api/v1/sessions`, `/api/v1/graph`, and `/api/v1/health` routes, and matches the live `create_app(...)` OpenAPI schema with zero drift.
+7. `python scripts/check.py` passes all 8 steps with 0 errors and 0 skipped tests.
 
 ## Files Allowed to Change
-- `docs/PRD.md`
-- `docs/PROGRESS.md`
+- `.agents/prompts/task.md`
 - `backend/app/core/config.py`
-- `backend/app/infrastructure/integrations/jina_reader.py`
-- `backend/app/modules/sources/service.py`
-- `backend/app/modules/sessions/service.py`
-- `backend/app/modules/knowledge_graph/repository.py`
-- `backend/app/modules/knowledge_graph/service.py`
-- `backend/tests/unit/test_integrations.py`
-- `backend/tests/integration/test_knowledge_graph_api.py`
-- `backend/tests/integration/test_sessions_api.py`
+- `backend/app/core/exceptions.py`
+- `backend/app/main.py`
+- `backend/app/modules/sources/router.py`
+- `backend/app/modules/sessions/router.py`
+- `backend/scripts/export_openapi.py`
+- `backend/tests/test_error_handling.py`
+- `backend/tests/unit/test_openapi_contract.py`
+- `frontend/openapi/openapi.json`
 - `frontend/src/features/sessions/pages/teaching-studio.tsx`
 - `frontend/src/features/sessions/components/sessions.test.tsx`
-- `frontend/src/features/sources/pages/sources-page.tsx`
+- `docs/PROGRESS.md`
 
 ## Files Forbidden to Change
-- `backend/app/infrastructure/auth/supabase.py`
-- `backend/app/core/exceptions.py`
-- `backend/app/core/middleware.py`
 - `backend/migrations/**`
-- `scripts/check.py`
+- `backend/pyproject.toml`
+- `frontend/package.json`
+- `docs/PRD.md`
+- `docs/DECISIONS.md`
 
 ## Out of Scope
-- Adding new Python or npm dependencies.
+- Rate limiting implementation (Phase 2).
+- Dockerfiles and Nginx configuration (Phase 3).
+- Playwright E2E test suite (Phase 4).
 
 ## Verify With
-- `python scripts/check.py` (all 8 steps passing with 0 skipped tests)
+- `cd backend && uv run --locked python scripts/export_openapi.py`
+- `python scripts/check.py`
