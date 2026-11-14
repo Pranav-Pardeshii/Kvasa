@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Production Hardening, Transaction Safety, Recursive CTE Graph Traversal & Session History UI Pass Complete
-- **Current milestone:** Production Hardening, Transaction Safety & Session History UI Pass
+- **Current status:** Deep Audit & Production Hardening Pass Complete (Concurrency Safety, High-Water Mastery, SSRF Guards & Query Cache Invalidation)
+- **Current milestone:** Deep Audit & Production Hardening Pass
 - **Last updated:** 2026-11-14
 - **Current branch:** main
 
@@ -17,9 +17,9 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Production hardening, transaction boundary safety, recursive CTE traversal, and complete session history resume/review workflow.
+**Current objective:** Deep audit and production hardening across concurrency safety, transaction boundaries, mastery score retention, SSRF defenses, and cache invalidation.
 
-**Overall implementation state:** All 4 slices plus production hardening pass are 100% complete and verified. Fixed external LLM network calls inside uncommitted DB transaction boundaries in `SessionService.evaluate_session` per `docs/DATABASE.md` §5. Fixed `concepts_mastered` inflation bug by synchronizing `UserProfile.concepts_mastered` with the authoritative count of mastered `ConceptNode` entities (`uq_concept_nodes_owner_source`) and implemented calendar-day streak calculation. Implemented multi-hop PostgreSQL Recursive CTE graph traversal (`WITH RECURSIVE` via SQLAlchemy `select(...).cte(name="concept_traversal", recursive=True)`) in `KnowledgeGraphRepository.get_connected_node_ids_cte` and updated `ADR-014`. Cleaned up code duplication in `prompts.py`, enforced `http`/`https` scheme validation in `JinaReaderClient.fetch`, and deleted dead starter file `home-page.tsx`. Built and integrated `SessionHistory` component with Cognitive Studio styling (`#111827`, `#374151`, Newsreader typography, JetBrains Mono telemetry), allowing users to resume active sessions and review completed session scorecards and Socratic transcripts. All 118 backend tests and 29 frontend Vitest tests pass with 0 skipped tests.
+**Overall implementation state:** All 4 slices plus deep audit hardening pass are 100% complete and verified. Preserved high-water `mastery_score = max(existing.mastery_score, mastery_score)` and prevented status regression from `"mastered"` to `"partial"`/`"misconception"` in `KnowledgeGraphRepository.upsert_node`. Closed SQLAlchemy `autobegin` read transactions (`await self.session.commit()`) before external Groq HTTP calls in `submit_turn`, `submit_voice_turn`, `evaluate_session`, and `record_session_evaluation`. Handled race-condition `IntegrityError`s in `ensure_curated_sources_seeded` and `get_user_profile` with rollback and retry. Fixed multi-hop subgraph edge query in `KnowledgeGraphRepository.get_edges_for_node` to return all induced edges when `max_depth > 1`. Hardened `JinaReaderClient.fetch` against SSRF targeting private, link-local, and loopback IP literals and hostnames. Fixed historical scorecard `Level 1` display bug by passing live `userProfile` to `TeachingStudio`, and invalidated query keys `["user_profile"]`, `["knowledge_graph"]`, and `["teaching_sessions"]` upon session creation and evaluation. Synchronized `docs/PRD.md` (§1, §13) with `ADR-014`. All backend and frontend test suites pass with 0 skipped tests.
 
 ## 3. Completed Milestones
 
@@ -35,19 +35,23 @@
 | Hardened AI Integration Layer & Fail-Fast Groq HTTP 503 Architecture | Completed | Removed fake fallbacks; enforced HTTP 503 with typed `GroqServiceError`; standardized on `APP_GROQ_API_KEY`; mock transport in tests; fixed Studio Brain Meter UI button |
 | Slice 4: Personal Knowledge Graph, Semantic Edge Synthesis & Interactive Graph Canvas | Completed | `python scripts/check.py` passed (114 backend tests, 25 frontend tests, 0 skipped, 92% coverage) |
 | Production Hardening, Transaction Safety & Session History UI Pass | Completed | `python scripts/check.py` passed (118 backend tests, 29 frontend tests, 0 skipped, 92% coverage) |
+| Deep Audit & Production Hardening Pass (Concurrency, High-Water Mastery, SSRF, Cache) | Completed | `python scripts/check.py` passed |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Completed Slice 4 Task Contract.
-- **Objective:** Delivered Personal Knowledge Graph feature module, Alembic migration `0006_knowledge_graph.py`, semantic vector embeddings + cosine similarity, Groq semantic edge synthesis, prior concept student grounding, and the interactive SVG Knowledge Graph Canvas with HUD controls and Inspectors.
+- **Active task:** Completed Production Hardening & Deep Audit Pass.
+- **Objective:** Resolved 8 concrete production defects: preserved high-water mastery scores and prevented status regression on lower-scoring retries in `KnowledgeGraphRepository.upsert_node`; closed SQLAlchemy autobegin read transactions before external Groq calls in `submit_turn`, `submit_voice_turn`, `evaluate_session`, and `record_session_evaluation`; hardened `UserProfile` initialization and curated source seeding against race-condition `IntegrityError`s; fixed multi-hop subgraph edge retrieval in `get_edges_for_node`; added SSRF loopback, link-local, and private IP validation to `JinaReaderClient.fetch`; eliminated the historical scorecard `Level 1` bug by passing live `userProfile` into `TeachingStudio`; ensured TanStack Query cache invalidation across `["user_profile"]`, `["knowledge_graph"]`, and `["teaching_sessions"]`; and synchronized `PRD.md` with `ADR-014`.
 - **Relevant files:**
-  - `backend/app/modules/knowledge_graph/models.py`
-  - `backend/app/modules/knowledge_graph/schemas.py`
+  - `backend/app/infrastructure/integrations/jina_reader.py`
+  - `backend/app/modules/sources/service.py`
+  - `backend/app/modules/sessions/service.py`
   - `backend/app/modules/knowledge_graph/repository.py`
   - `backend/app/modules/knowledge_graph/service.py`
-  - `backend/app/modules/knowledge_graph/router.py`
-  - `backend/app/modules/knowledge_graph/public.py`
+  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
+  - `frontend/src/features/sources/pages/sources-page.tsx`
+  - `docs/PRD.md`
+  - `docs/PROGRESS.md`
   - `backend/app/modules/knowledge_graph/domain.py`
   - `backend/migrations/versions/0006_knowledge_graph.py`
   - `backend/app/infrastructure/database/model_registry.py`

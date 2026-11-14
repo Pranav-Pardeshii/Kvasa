@@ -8,6 +8,7 @@ import type {
   SessionTurn,
   TeachingSession,
   TeachingSessionDetail,
+  UserProfileResponse,
 } from "../api/sessions-api";
 import * as sessionsApi from "../api/sessions-api";
 import { ChatDialogue } from "./chat-dialogue";
@@ -505,5 +506,59 @@ describe("SessionHistory", () => {
     await user.click(browseBtn);
 
     expect(onBrowse).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders completed session with user profile level and allows toggling to Socratic dialogue and back", async () => {
+    const user = userEvent.setup();
+    const completedSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      status: "completed",
+      overall_score: 85,
+      accuracy_score: 85,
+      clarity_score: 80,
+      jargon_simplicity_score: 85,
+      completeness_score: 85,
+      covered_points: ["Raft consensus mechanism", "Leader election"],
+      missed_points: [],
+      feedback_summary: "Clear plain language explanation.",
+      xp_awarded: 135,
+      evaluated_at: "2026-11-10T00:10:00Z",
+    };
+
+    const mockProfile: UserProfileResponse = {
+      owner_subject: "user-123",
+      student_level: 4,
+      xp: 900,
+      streak_days: 3,
+      sessions_completed: 6,
+      concepts_mastered: 2,
+      xp_to_next_level: 100,
+    };
+
+    render(
+      <TeachingStudio
+        initialSession={completedSession}
+        onBack={vi.fn()}
+        userProfile={mockProfile}
+      />,
+    );
+
+    // Verify EvaluationScorecard renders with Level 4
+    expect(screen.getByText("Level 4")).toBeInTheDocument();
+    expect(screen.getByText("+135 XP")).toBeInTheDocument();
+
+    // Toggle to Socratic transcript / dialogue
+    const viewDialogueBtn = screen.getByRole("button", { name: /View Socratic Dialogue/i });
+    await user.click(viewDialogueBtn);
+
+    // Should now show dialogue with student turn
+    expect(screen.getByText(/Hi! I'm your student for today/i)).toBeInTheDocument();
+
+    // Toggle back to Scorecard via the top header button
+    const viewScorecardBtn = screen.getByRole("button", { name: /View Scorecard/i });
+    await user.click(viewScorecardBtn);
+
+    // Back to Scorecard with Level 4
+    expect(screen.getByText("Level 4")).toBeInTheDocument();
   });
 });

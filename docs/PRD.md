@@ -11,7 +11,7 @@
 
 **Working name:** Kvasa (`kvasa`)  
 **One-sentence description:** An open-source learn-by-teaching AI platform that turns passive readers into deep masters through the Feynman Technique, epistemically isolated student dialogue, and an interactive personal Knowledge Graph.  
-**Product type/platform:** Responsive Web Application (FastAPI backend + React/Vite/TypeScript frontend + PostgreSQL/pgvector).  
+**Product type/platform:** Responsive Web Application (FastAPI backend + React/Vite/TypeScript frontend + PostgreSQL JSONB L2-normalized 64-dim feature vectors + Recursive CTE graph traversal + Groq LLM semantic edge synthesis).  
 **Primary outcome for the user:** Transform superficial understanding into verified conceptual mastery by teaching an AI student, receiving objective rubric-based evaluation from a judge agent, and growing a visual Knowledge Graph of interconnected concepts.
 
 Kvasa digitizes the Feynman Technique: the most effective way to learn is to teach someone else in plain, jargon-free language. Users select or ingest reading material, then step into a teaching studio where an epistemically isolated Student AI acts as a curious learner. When the user relies on unexplained jargon or makes logically invalid claims, the Student AI asks naive Socratic questions. After the session, an independent Judge Agent evaluates the dialogue against a hidden Ground-Truth Rubric extracted during ingestion. When mastery is demonstrated (overall score >= 70), the concept and its semantic connections are synthesized into the user's personal Knowledge Graph.
@@ -293,7 +293,7 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 | **Groq Whisper (`whisper-large-v3-turbo`)** | Transcribes voice audio teaching turns | Binary audio buffer -> transcribed text | Optional (voice mode only) | Error notification allowing text retry |
 | **Jina Reader (`https://r.jina.ai/<url>`)** | Converts public article URLs to clean markdown | Public URL -> Markdown text | Optional (URL mode only) | HTTP 422/502 with fallback to raw markdown |
 | **Supabase Auth** | User authentication and JWT verification | JWT Bearer token containing `sub` | Required | HTTP 401 Unauthorized |
-| **PostgreSQL + pgvector** | Relational data, embeddings, and hybrid graph storage | Relational records, 1536-dim or 384-dim embeddings | Required | Application readiness check fails |
+| **PostgreSQL** | Relational data, JSONB L2-normalized 64-dim feature vectors, and recursive CTE graph traversal | Relational records, 64-dim normalized feature vectors | Required | Application readiness check fails |
 
 ---
 

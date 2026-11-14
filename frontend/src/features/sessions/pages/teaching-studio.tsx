@@ -20,6 +20,7 @@ import {
   type SessionEvaluationResponse,
   type SessionTurn,
   type TeachingSessionDetail,
+  type UserProfileResponse,
 } from "../api/sessions-api";
 import { ChatDialogue } from "../components/chat-dialogue";
 import { EvaluationScorecard } from "../components/evaluation-scorecard";
@@ -32,6 +33,7 @@ interface TeachingStudioProps {
   onEvaluate?: (session: TeachingSessionDetail) => void;
   onProfileRefresh?: () => void;
   onViewInGraph?: () => void;
+  userProfile?: UserProfileResponse;
 }
 
 export function TeachingStudio({
@@ -40,6 +42,7 @@ export function TeachingStudio({
   onEvaluate,
   onProfileRefresh,
   onViewInGraph,
+  userProfile,
 }: TeachingStudioProps) {
   const { session: authSession } = useAuth();
   const token = authSession?.access_token ?? "";
@@ -61,7 +64,7 @@ export function TeachingStudio({
           feedback_summary: initialSession.feedback_summary ?? "",
           xp_awarded: initialSession.xp_awarded ?? 0,
           evaluated_at: initialSession.evaluated_at ?? initialSession.updated_at,
-          user_profile: {
+          user_profile: userProfile ?? {
             owner_subject: "",
             xp: 0,
             student_level: 1,
