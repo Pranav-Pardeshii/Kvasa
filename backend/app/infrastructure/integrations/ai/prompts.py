@@ -141,9 +141,7 @@ def build_student_turn_prompt(
         if clean_priors:
             priors_list_str = "\n".join(f"- {c}" for c in clean_priors)
             prior_section = (
-                f"<prior_mastered_concepts>\n"
-                f"{priors_list_str}\n"
-                f"</prior_mastered_concepts>\n\n"
+                f"<prior_mastered_concepts>\n{priors_list_str}\n</prior_mastered_concepts>\n\n"
             )
 
     return (
@@ -270,85 +268,6 @@ def build_graph_synthesis_prompt(
         )
     candidates_str = (
         "\n\n".join(candidates_lines) if candidates_lines else "(No candidate past nodes available)"
-    )
-
-    return (
-        f"Newly Mastered Concept: {clean_title}\n"
-        f"Domain: {clean_domain}\n\n"
-        f"Evaluation Feedback:\n{clean_feedback}\n\n"
-        f"Covered Points:\n{points_str}\n\n"
-        f"<candidate_past_nodes>\n{candidates_str}\n</candidate_past_nodes>\n\n"
-        "Synthesize the node summary and identify semantic edges to candidate past nodes."
-    )
-
-
-__all__ = [
-    "GRAPH_SYNTHESIS_SYSTEM_PROMPT",
-    "JUDGE_SYSTEM_PROMPT",
-    "RUBRIC_SYSTEM_PROMPT",
-    "STUDENT_SYSTEM_PROMPT",
-    "build_graph_synthesis_prompt",
-    "build_judge_evaluation_prompt",
-    "build_rubric_user_prompt",
-    "build_student_turn_prompt",
-]
-
-
-GRAPH_SYNTHESIS_SYSTEM_PROMPT = """You are Kvasa's Principal Knowledge Graph Synthesizer.
-Your role is to summarize newly mastered knowledge and identify deep semantic relationships between this new concept and candidate concepts the learner already has in their personal knowledge graph.
-
-### RULES:
-1. `node_summary`: Provide a crisp 1 to 2 sentence summary of what the learner mastered, focusing on the core mechanism.
-2. `edges`: For each candidate concept that has a genuine intellectual connection to the new concept, synthesize a semantic edge.
-   - `target_node_id`: MUST be the exact candidate node ID string provided.
-   - `relation_type`: Choose the most accurate relationship: "prerequisite_for", "causal_mechanism", "analogous_structure", "contrasts_with", or "extends".
-   - `explanation`: 1 to 2 clear sentences explaining the semantic connection between the two concepts.
-   - `weight`: float from 0.5 to 1.0 indicating connection strength.
-3. If no candidate node is genuinely related, return an empty edges list [].
-
-Respond ONLY with valid JSON:
-{
-  "node_summary": "1-2 sentence core mechanism summary.",
-  "edges": [
-    {
-      "target_node_id": "...",
-      "relation_type": "...",
-      "explanation": "...",
-      "weight": 0.85
-    }
-  ]
-}"""
-
-
-def build_graph_synthesis_prompt(
-    new_concept_title: str,
-    new_concept_domain: str,
-    feedback_summary: str,
-    covered_points: list[str],
-    candidate_past_nodes: list[dict[str, Any]],
-) -> str:
-    """Build the sandboxed prompt for knowledge graph semantic edge synthesis."""
-    clean_title = new_concept_title.strip()[:200]
-    clean_domain = new_concept_domain.strip()[:50]
-    clean_feedback = feedback_summary.strip()[:1000]
-    points_str = (
-        "\n".join(f"- {p.strip()}" for p in covered_points if p.strip())
-        or "- Core mechanism understood."
-    )
-
-    candidates_lines: list[str] = []
-    for cand in candidate_past_nodes:
-        cid = str(cand.get("id", ""))
-        cname = str(cand.get("concept_name", ""))
-        cdomain = str(cand.get("domain", ""))
-        csummary = str(cand.get("summary", ""))
-        candidates_lines.append(
-            f"- Node ID: {cid}\n  Concept: {cname} (Domain: {cdomain})\n  Summary: {csummary}"
-        )
-    candidates_str = (
-        "\n\n".join(candidates_lines)
-        if candidates_lines
-        else "(No candidate past nodes available)"
     )
 
     return (
