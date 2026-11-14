@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -150,8 +151,15 @@ class SessionService:
         if profile is None:
             profile = UserProfile(owner_subject=owner_subject)
             self.session.add(profile)
-            await self.session.commit()
-            await self.session.refresh(profile)
+            try:
+                await self.session.commit()
+                await self.session.refresh(profile)
+            except IntegrityError:
+                await self.session.rollback()
+                result = await self.session.execute(
+                    select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+                )
+                profile = result.scalar_one()
 
         xp_to_next_level = 250 - (profile.xp % 250)
         return UserProfileResponse(
@@ -214,6 +222,10 @@ class SessionService:
             {"role": t.role, "content": t.content, "flagged_jargon": t.flagged_jargon}
             for t in turns
         ]
+
+        # Close read transaction before external Groq call
+        if self.session.in_transaction():
+            await self.session.commit()
 
         # Step 2: External LLM Calls — BEFORE staging any writes on self.session
         try:
@@ -407,6 +419,10 @@ class SessionService:
             self.session, owner_subject, limit=5
         )
 
+        # Close read transaction before external Groq call
+        if self.session.in_transaction():
+            await self.session.commit()
+
         # Epistemic Isolation: Call Groq Student AI outside DB transaction.
         # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims/common_misconceptions.
         try:
@@ -491,6 +507,10 @@ class SessionService:
 
         filename = audio_file.filename or "recording.webm"
         content_type = audio_file.content_type or "audio/webm"
+
+        # Close read transaction before external Whisper STT call
+        if self.session.in_transaction():
+            await self.session.commit()
 
         # External Whisper STT call outside DB transaction
         try:

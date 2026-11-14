@@ -103,10 +103,16 @@ class KnowledgeGraphRepository:
         if existing is not None:
             existing.concept_name = concept_name
             existing.domain = domain
-            existing.status = status
-            existing.summary = summary
-            existing.mastery_score = mastery_score
-            existing.embedding = embedding
+            existing.mastery_score = max(existing.mastery_score, mastery_score)
+            if existing.status == "mastered":
+                existing.status = "mastered"
+                if status == "mastered":
+                    existing.summary = summary
+                    existing.embedding = embedding
+            else:
+                existing.status = status
+                existing.summary = summary
+                existing.embedding = embedding
             existing.last_session_id = last_session_id
             existing.updated_at = datetime.now(UTC)
             return existing
@@ -252,6 +258,19 @@ class KnowledgeGraphRepository:
         source_alias = aliased(ConceptNode)
         target_alias = aliased(ConceptNode)
 
+        where_clauses = [
+            ConceptEdge.owner_subject == owner_subject,
+            ConceptEdge.source_node_id.in_(connected_ids),
+            ConceptEdge.target_node_id.in_(connected_ids),
+        ]
+        if max_depth <= 1:
+            where_clauses.append(
+                or_(
+                    ConceptEdge.source_node_id == node_id,
+                    ConceptEdge.target_node_id == node_id,
+                )
+            )
+
         stmt = (
             select(
                 ConceptEdge,
@@ -260,17 +279,7 @@ class KnowledgeGraphRepository:
             )
             .join(source_alias, ConceptEdge.source_node_id == source_alias.id)
             .join(target_alias, ConceptEdge.target_node_id == target_alias.id)
-            .where(
-                ConceptEdge.owner_subject == owner_subject,
-                or_(
-                    ConceptEdge.source_node_id == node_id,
-                    ConceptEdge.target_node_id == node_id,
-                ),
-                or_(
-                    ConceptEdge.source_node_id.in_(connected_ids),
-                    ConceptEdge.target_node_id.in_(connected_ids),
-                ),
-            )
+            .where(*where_clauses)
             .order_by(ConceptEdge.created_at.desc())
         )
         result = await self.session.execute(stmt)

@@ -1,3 +1,4 @@
+import ipaddress
 from urllib.parse import urlparse
 
 import httpx
@@ -35,6 +36,36 @@ class JinaReaderClient:
                 f"Invalid URL provided: {url!r}. Must include http or https scheme and host.",
                 status_code=422,
             )
+
+        hostname = (parsed.hostname or "").lower().strip()
+        if (
+            not hostname
+            or hostname in {"localhost", "0.0.0.0"}
+            or hostname.endswith(".local")
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise JinaReaderError(
+                "URLs pointing to private, loopback, or internal network addresses are not permitted.",
+                status_code=422,
+            )
+
+        try:
+            ip = ipaddress.ip_address(hostname)
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_reserved
+                or ip.is_unspecified
+            ):
+                raise JinaReaderError(
+                    "URLs pointing to private, loopback, or internal network addresses are not permitted.",
+                    status_code=422,
+                )
+        except ValueError:
+            pass
 
         target_url = f"{self.base_url}/{clean_url}"
         try:
