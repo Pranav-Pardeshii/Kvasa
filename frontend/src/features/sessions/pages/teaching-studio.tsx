@@ -188,6 +188,7 @@ export function TeachingStudio({
 
     try {
       const newSession = await createSession(token, sessionData.source_id);
+      onProfileRefresh?.();
       setSessionData(newSession);
       setTurns(newSession.turns ?? []);
       setStage(newSession.comprehension_stage ?? "confused");
