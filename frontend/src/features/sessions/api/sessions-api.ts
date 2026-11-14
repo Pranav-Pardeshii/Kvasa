@@ -14,8 +14,12 @@ export interface SessionTurn {
 export interface TeachingSession {
   id: string;
   source_id: string;
+  source_title?: string;
+  domain?: string;
   status: string;
   comprehension_stage: ComprehensionStageType;
+  overall_score: number | null;
+  xp_awarded?: number;
   created_at: string;
   updated_at: string;
 }
@@ -24,6 +28,15 @@ export interface TeachingSessionDetail extends TeachingSession {
   source_title: string;
   domain: string;
   turns: SessionTurn[];
+  accuracy_score: number | null;
+  clarity_score: number | null;
+  jargon_simplicity_score: number | null;
+  completeness_score: number | null;
+  covered_points: string[];
+  missed_points: string[];
+  feedback_summary: string | null;
+  xp_awarded: number;
+  evaluated_at: string | null;
 }
 
 export interface SessionList {

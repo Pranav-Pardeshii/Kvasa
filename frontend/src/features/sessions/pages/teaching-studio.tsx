@@ -44,6 +44,35 @@ export function TeachingStudio({
   const { session: authSession } = useAuth();
   const token = authSession?.access_token ?? "";
 
+  const completedEvaluation: SessionEvaluationResponse | null =
+    initialSession.status === "completed" && initialSession.overall_score !== null
+      ? {
+          session_id: initialSession.id,
+          source_id: initialSession.source_id,
+          status: "completed",
+          mastered: (initialSession.overall_score ?? 0) >= 70,
+          accuracy_score: initialSession.accuracy_score ?? 0,
+          clarity_score: initialSession.clarity_score ?? 0,
+          jargon_simplicity_score: initialSession.jargon_simplicity_score ?? 0,
+          completeness_score: initialSession.completeness_score ?? 0,
+          overall_score: initialSession.overall_score ?? 0,
+          covered_points: initialSession.covered_points ?? [],
+          missed_points: initialSession.missed_points ?? [],
+          feedback_summary: initialSession.feedback_summary ?? "",
+          xp_awarded: initialSession.xp_awarded ?? 0,
+          evaluated_at: initialSession.evaluated_at ?? initialSession.updated_at,
+          user_profile: {
+            owner_subject: "",
+            xp: 0,
+            student_level: 1,
+            streak_days: 1,
+            sessions_completed: 0,
+            concepts_mastered: 0,
+            xp_to_next_level: 250,
+          },
+        }
+      : null;
+
   const [sessionData, setSessionData] = useState<TeachingSessionDetail>(initialSession);
   const [turns, setTurns] = useState<SessionTurn[]>(initialSession.turns ?? []);
   const [stage, setStage] = useState<ComprehensionStageType>(
@@ -52,7 +81,10 @@ export function TeachingStudio({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [turnError, setTurnError] = useState<string | null>(null);
-  const [evaluation, setEvaluation] = useState<SessionEvaluationResponse | null>(null);
+  const [evaluation, setEvaluation] = useState<SessionEvaluationResponse | null>(
+    completedEvaluation,
+  );
+  const [showScorecard, setShowScorecard] = useState<boolean>(Boolean(completedEvaluation));
 
   const userTurns = turns.filter((t) => t.role === "user");
   const userTurnCount = userTurns.length;
@@ -120,10 +152,21 @@ export function TeachingStudio({
     try {
       const evalResult = await evaluateSession(token, sessionData.id);
       setEvaluation(evalResult);
+      setShowScorecard(true);
       onProfileRefresh?.();
       onEvaluate?.({
         ...sessionData,
         status: "completed",
+        overall_score: evalResult.overall_score,
+        accuracy_score: evalResult.accuracy_score,
+        clarity_score: evalResult.clarity_score,
+        jargon_simplicity_score: evalResult.jargon_simplicity_score,
+        completeness_score: evalResult.completeness_score,
+        covered_points: evalResult.covered_points,
+        missed_points: evalResult.missed_points,
+        feedback_summary: evalResult.feedback_summary,
+        xp_awarded: evalResult.xp_awarded,
+        evaluated_at: evalResult.evaluated_at,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Evaluation failed.";
@@ -137,6 +180,7 @@ export function TeachingStudio({
     if (!token) return;
     setTurnError(null);
     setEvaluation(null);
+    setShowScorecard(false);
     setIsGenerating(true);
 
     try {
@@ -153,13 +197,14 @@ export function TeachingStudio({
   };
 
   // If session is already evaluated, display the Scorecard
-  if (evaluation) {
+  if (evaluation && showScorecard) {
     return (
       <EvaluationScorecard
         evaluation={evaluation}
         onRetry={() => void handleRetry()}
         onBackToFeed={onBack}
         onViewInGraph={onViewInGraph}
+        onViewTranscript={() => setShowScorecard(false)}
       />
     );
   }
@@ -196,36 +241,47 @@ export function TeachingStudio({
           </div>
         </div>
 
-        {/* Persistent Evaluate Session Action Button */}
-        <button
-          type="button"
-          onClick={() => void handleEvaluate()}
-          disabled={userTurnCount === 0 || isEvaluating}
-          title={
-            userTurnCount === 0
-              ? "Submit at least 1 explanation to evaluate"
-              : "Evaluate this teaching session"
-          }
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] ${
-            userTurnCount === 0
-              ? "bg-[#1F2937] text-[#9CA3AF] border border-[#374151] cursor-not-allowed opacity-60"
-              : isReady
-                ? "bg-[#10B981] hover:bg-[#059669] text-white"
-                : "bg-[#3B82F6] hover:bg-[#2563EB] text-white"
-          }`}
-        >
-          {isEvaluating ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Evaluating...</span>
-            </>
-          ) : (
-            <>
-              <Scale className="w-3.5 h-3.5" />
-              <span>{isReady ? "Ready to Evaluate" : "Evaluate Session"}</span>
-            </>
-          )}
-        </button>
+        {/* Persistent Evaluate / Scorecard Action Button */}
+        {evaluation ? (
+          <button
+            type="button"
+            onClick={() => setShowScorecard(true)}
+            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white rounded-xl shadow-md transition-all active:scale-[0.98]"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>Scorecard ({evaluation.overall_score}/100)</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleEvaluate()}
+            disabled={userTurnCount === 0 || isEvaluating}
+            title={
+              userTurnCount === 0
+                ? "Submit at least 1 explanation to evaluate"
+                : "Evaluate this teaching session"
+            }
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] ${
+              userTurnCount === 0
+                ? "bg-[#1F2937] text-[#9CA3AF] border border-[#374151] cursor-not-allowed opacity-60"
+                : isReady
+                  ? "bg-[#10B981] hover:bg-[#059669] text-white"
+                  : "bg-[#3B82F6] hover:bg-[#2563EB] text-white"
+            }`}
+          >
+            {isEvaluating ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Evaluating...</span>
+              </>
+            ) : (
+              <>
+                <Scale className="w-3.5 h-3.5" />
+                <span>{isReady ? "Ready to Evaluate" : "Evaluate Session"}</span>
+              </>
+            )}
+          </button>
+        )}
       </header>
 
       {/* Error Banner */}
@@ -326,11 +382,30 @@ export function TeachingStudio({
         <section className="lg:col-span-8 space-y-4">
           <div className="p-5 bg-[#0B0F17] border border-[#374151] rounded-2xl shadow-inner min-h-[440px] flex flex-col justify-between space-y-4">
             <ChatDialogue turns={turns} isGenerating={isGenerating} />
-            <StudioInput
-              busy={isGenerating || isEvaluating}
-              onSendText={handleSendText}
-              onSendVoice={handleSendVoice}
-            />
+            {sessionData.status === "completed" ? (
+              <div className="p-4 bg-[#111827] border border-[#374151] rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+                <span className="text-xs text-[#9CA3AF]">
+                  This session is completed. Review the dialogue above or inspect your evaluation
+                  scorecard.
+                </span>
+                {evaluation && (
+                  <button
+                    type="button"
+                    onClick={() => setShowScorecard(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-lg text-xs font-semibold shrink-0 transition-colors"
+                  >
+                    <Scale className="w-3.5 h-3.5" />
+                    <span>View Scorecard</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <StudioInput
+                busy={isGenerating || isEvaluating}
+                onSendText={handleSendText}
+                onSendVoice={handleSendVoice}
+              />
+            )}
           </div>
         </section>
       </div>

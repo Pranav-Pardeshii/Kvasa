@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  Clock,
   GraduationCap,
   Import,
   Library,
@@ -16,9 +17,11 @@ import { useAuth } from "../../auth/auth-provider";
 import { KnowledgeGraphCanvas } from "../../knowledge-graph/components/knowledge-graph-canvas";
 import {
   createSession,
+  getSession,
   getUserProfile,
   type TeachingSessionDetail,
 } from "../../sessions/api/sessions-api";
+import { SessionHistory } from "../../sessions/components/session-history";
 import { TeachingStudio } from "../../sessions/pages/teaching-studio";
 import {
   deleteSource,
@@ -44,7 +47,7 @@ export function SourcesPage() {
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<
-    "curated" | "my-sources" | "ingest" | "knowledge-graph"
+    "curated" | "my-sources" | "ingest" | "knowledge-graph" | "session-history"
   >("curated");
   const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
   const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
@@ -337,6 +340,19 @@ export function SourcesPage() {
                   <Network className="w-4 h-4" />
                   <span>Knowledge Graph</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("session-history")}
+                  className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
+                    activeTab === "session-history"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                  }`}
+                >
+                  <Clock className="w-4 h-4" />
+                  <span>Session History</span>
+                </button>
               </nav>
 
               {(readingLoading || teachingLoading) && (
@@ -386,6 +402,26 @@ export function SourcesPage() {
               <KnowledgeGraphCanvas
                 onStartTeachingSource={handleStartTeachingSourceId}
                 onNavigateCurated={() => setActiveTab("curated")}
+              />
+            )}
+
+            {activeTab === "session-history" && (
+              <SessionHistory
+                onSelectSession={async (session) => {
+                  try {
+                    setTeachingLoading(true);
+                    setTeachingError(null);
+                    const detail = await getSession(token, session.id);
+                    setActiveSession(detail);
+                  } catch (err: unknown) {
+                    setTeachingError(
+                      err instanceof Error ? err.message : "Failed to load session details.",
+                    );
+                  } finally {
+                    setTeachingLoading(false);
+                  }
+                }}
+                onBrowseFeed={() => setActiveTab("curated")}
               />
             )}
           </>

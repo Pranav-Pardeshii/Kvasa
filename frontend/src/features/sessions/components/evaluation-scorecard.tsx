@@ -16,6 +16,7 @@ interface EvaluationScorecardProps {
   onRetry: () => void;
   onBackToFeed: () => void;
   onViewInGraph?: () => void;
+  onViewTranscript?: () => void;
 }
 
 export function EvaluationScorecard({
@@ -23,6 +24,7 @@ export function EvaluationScorecard({
   onRetry,
   onBackToFeed,
   onViewInGraph,
+  onViewTranscript,
 }: EvaluationScorecardProps) {
   const isMastered = evaluation.overall_score >= 70;
 
@@ -214,6 +216,15 @@ export function EvaluationScorecard({
           >
             <Network className="w-4 h-4" />
             <span>View in Knowledge Graph</span>
+          </button>
+        )}
+        {onViewTranscript && (
+          <button
+            type="button"
+            onClick={onViewTranscript}
+            className="flex items-center gap-2 px-5 py-2.5 bg-[#1F2937] hover:bg-[#374151] border border-[#374151] text-[#F9FAFB] rounded-xl text-sm font-medium transition-colors"
+          >
+            <span>View Socratic Dialogue</span>
           </button>
         )}
         <button
