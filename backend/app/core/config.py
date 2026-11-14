@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    project_name: str = "project-starter"
+    project_name: str = "Kvasa"
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     database_url: str | None = None
