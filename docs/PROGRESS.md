@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Phase 2 Complete — Abuse Protection & Per-Principal Rate Limiting on AI Endpoints
-- **Current milestone:** Phase 2: Abuse Protection & Per-Principal Rate Limiting
+- **Current status:** Phase 3 Complete — Evaluation Concurrency Locking, Unified Frontend API Client, UI Token Completion & Production Readiness
+- **Current milestone:** Phase 3: Evaluation Concurrency Locking, Unified Frontend API Client & Production Readiness
 - **Last updated:** 2026-11-18
 - **Current branch:** main
 
@@ -17,9 +17,9 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Abuse protection and per-principal sliding-window rate limiting on AI-backed endpoints (`/sources`, `/sessions/{id}/turns`, `/sessions/{id}/voice-turns`, `/sessions/{id}/evaluate`).
+**Current objective:** Phase 3 execution: Evaluation concurrency locking, unified frontend HTTP client, UI token completion, production containerization, and full-journey E2E integration test.
 
-**Overall implementation state:** All 4 slices plus deep audit hardening pass, Phase 1 (OpenAPI Contract Sync & Hardening), and Phase 2 (Abuse Protection & Rate Limiting) are 100% complete and verified. Implemented in-memory sliding-window rate limiter (`SlidingWindowRateLimiter`) with bounded key eviction in `backend/app/core/rate_limit.py`. Configured `ai_rate_limit_requests = 20` and `ai_rate_limit_window_seconds = 60` in `Settings` and documented in `.env.example`. Registered limiter on application state in `create_app` and created `enforce_ai_rate_limit` dependency in `backend/app/api/v1/deps.py`. Wired rate limiting into `POST /api/v1/sources`, `POST /api/v1/sessions/{session_id}/turns`, `POST /api/v1/sessions/{session_id}/voice-turns`, and `POST /api/v1/sessions/{session_id}/evaluate`. Added comprehensive unit and integration tests in `backend/tests/unit/test_rate_limit.py` verifying window enforcement, clock expiration recovery, per-principal isolation, bounded key eviction, and HTTP 429 Problem Details with `Retry-After`. All 8 verification steps in `python scripts/check.py` pass with 130 backend tests and 31 frontend tests (0 skipped, 0 errors).
+**Overall implementation state:** All 4 slices plus deep audit hardening pass, Phase 1 (OpenAPI Contract Sync & Hardening), Phase 2 (Abuse Protection & Rate Limiting), and Phase 3 (Concurrency Locking, Unified API Client, Design Token Alignment & E2E Validation) are 100% complete and verified. Implemented atomic evaluation lock (`try_begin_evaluation`) in `SessionRepository` and enforced the `[active] -> [evaluating] -> [completed]` state machine with HTTP 409 Conflict handling and automatic rollback to `active` on upstream Groq failure. Extracted unified `apiRequest<T>` client in `frontend/src/lib/api/client.ts` respecting `VITE_API_BASE_URL` with unit test suite. Fixed stale `userProfile` telemetry and session reset in `TeachingStudio`. Brought `source-ingest-form.tsx`, `my-sources.tsx`, `student-brain-meter.tsx`, and `sources-page.tsx` into 100% Cognitive Studio visual alignment. Added production `backend/Dockerfile` with non-root user and root `.dockerignore`. Authored comprehensive `test_full_journey_e2e.py` verifying all 5 user journeys end-to-end against PostgreSQL. All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 38 frontend tests (0 skipped, 0 errors).
 
 ## 3. Completed Milestones
 
@@ -38,22 +38,32 @@
 | Deep Audit & Production Hardening Pass (Concurrency, High-Water Mastery, SSRF, Cache) | Completed | `python scripts/check.py` passed |
 | Phase 1: OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate | Completed | `python scripts/check.py` passed (124 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
 | Phase 2: Abuse Protection & Per-Principal Rate Limiting on AI Endpoints | Completed | `python scripts/check.py` passed (130 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
+| Phase 3: Evaluation Concurrency Locking, Unified Client, UI Completion & E2E Validation | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Phase 2 Complete (Abuse Protection & Per-Principal Rate Limiting on AI Endpoints).
-- **Objective:** Implemented in-memory sliding-window rate limiter with bounded storage; added rate limiting settings to config and documentation in `.env.example`; registered limiter on app state; created `enforce_ai_rate_limit` dependency; wired rate limiting to AI endpoints (`/sources`, `/sessions/{id}/turns`, `/sessions/{id}/voice-turns`, `/sessions/{id}/evaluate`); and added comprehensive test suite in `backend/tests/unit/test_rate_limit.py`.
+- **Active task:** Phase 3 Complete (Evaluation Concurrency Locking, Unified Frontend API Client, UI Token Completion & Production Readiness).
+- **Objective:** Atomic evaluation state machine with HTTP 409 conflict detection; unified frontend API client with RFC 9457 error extraction; live telemetry propagation in TeachingStudio; Cognitive Studio design token completion; production Dockerfile; and full 5-stage user journey E2E test.
 - **Relevant files:**
-  - `backend/app/core/config.py`
-  - `.env.example`
-  - `backend/app/core/rate_limit.py`
-  - `backend/app/main.py`
-  - `backend/app/api/v1/deps.py`
-  - `backend/app/modules/sources/router.py`
+  - `backend/app/modules/sessions/repository.py`
+  - `backend/app/modules/sessions/service.py`
   - `backend/app/modules/sessions/router.py`
-  - `backend/tests/unit/test_rate_limit.py`
   - `frontend/openapi/openapi.json`
+  - `frontend/src/lib/api/client.ts`
+  - `frontend/src/lib/api/client.test.ts`
+  - `frontend/src/features/sources/api/sources-api.ts`
+  - `frontend/src/features/sessions/api/sessions-api.ts`
+  - `frontend/src/features/knowledge-graph/api/graph-api.ts`
+  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
+  - `frontend/src/features/sessions/components/student-brain-meter.tsx`
+  - `frontend/src/features/sources/components/my-sources.tsx`
+  - `frontend/src/features/sources/components/source-ingest-form.tsx`
+  - `frontend/src/features/sources/pages/sources-page.tsx`
+  - `.dockerignore`
+  - `backend/Dockerfile`
+  - `backend/tests/integration/test_sessions_api.py`
+  - `backend/tests/integration/test_full_journey_e2e.py`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
