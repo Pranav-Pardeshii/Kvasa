@@ -48,7 +48,7 @@ The **Cognitive Studio** aesthetic reflects deep intellectual inquiry, epistemic
 
 ### 2.4 Editorial Reader Surface
 - **Dark Editorial (Default):** Background `#09090B`, text `#E4E4E7`, headers `#FAFAFA`, borders `#27272A`, max reading width `max-w-3xl`.
-- **Light Editorial (Toggle):** Background `#FBFBFA` (warm parchment), text `#1A202C`, headers `#0F172A`, borders `#E2E8F0`.
+- **Light Editorial (Toggle):** Background `#FBFBFA` (warm parchment), text `text-zinc-800` (`#27272A`), headers `text-zinc-900`, borders `border-zinc-200`.
 
 ---
 
@@ -59,9 +59,9 @@ The **Cognitive Studio** aesthetic reflects deep intellectual inquiry, epistemic
 - **Zero Emojis:** Do **not** use emojis anywhere in UI controls, navigation items, status badges, buttons, empty states, or metric displays.
 
 ### 3.2 Typography Scale & Families
-- **UI & Headings:** `font-sans` (`Plus Jakarta Sans`, `Inter`, `sans-serif`).
-- **Editorial Reader:** `font-serif` (`Newsreader`, `serif`) for long-form intellectual reading.
-- **Numbers, Scores & Timers:** `font-mono` (`JetBrains Mono`, `monospace`).
+- **UI & Headings:** `font-sans` (`Plus Jakarta Sans`, `Inter`, `sans-serif`). Never use `Newsreader` or `font-serif` for application UI, headings, buttons, or navigation controls; `font-serif` is strictly reserved for long-form article reading in `EditorialReader`.
+- **Editorial Reader Body:** `font-serif` (`Newsreader`, `serif`) for long-form intellectual reading.
+- **Numbers, Scores, XP & Timers:** `font-mono` (`JetBrains Mono`, `monospace`). Reserve `font-mono` strictly for numeric values, telemetry, timers, URLs, and code inputs; all UI form labels, buttons, and prose section headers must use `font-sans`.
 
 ---
 

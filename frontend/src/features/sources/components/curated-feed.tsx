@@ -19,6 +19,15 @@ const DOMAINS: Array<{ id: DomainType | "all"; label: string }> = [
   { id: "philosophy", label: "Philosophy" },
 ];
 
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/^#+\s.*$/gm, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`#~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function CuratedFeed({
   articles,
   loading,
@@ -89,10 +98,7 @@ export function CuratedFeed({
                 </h3>
 
                 <p className="text-sm text-[#A1A1AA] line-clamp-2 leading-relaxed">
-                  {article.content_markdown
-                    .replace(/^#+\s.*$/gm, "")
-                    .trim()
-                    .slice(0, 180)}
+                  {stripMarkdown(article.content_markdown).slice(0, 180)}
                   ...
                 </p>
               </div>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, GraduationCap, Lock, Mail } from "lucide-react";
+import { AlertCircle, CheckCircle2, Lock, Mail } from "lucide-react";
 
 import { useAuth } from "./auth-provider";
 
@@ -40,16 +40,12 @@ export function AuthPanel() {
       aria-labelledby="auth-title"
     >
       <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <GraduationCap className="w-5 h-5 text-[#10B981]" />
-          <span className="text-xs font-semibold text-[#10B981]">Cognitive Studio Access</span>
-        </div>
-        <h1
+        <h2
           id="auth-title"
           className="font-sans text-2xl sm:text-3xl font-bold text-[#FAFAFA] tracking-tight"
         >
           {mode === "sign-in" ? "Welcome to Kvasa" : "Create Account"}
-        </h1>
+        </h2>
         <p className="text-sm text-[#A1A1AA] leading-relaxed">
           Learn by teaching. Master concepts through Feynman dialogue and knowledge synthesis.
         </p>
@@ -57,7 +53,7 @@ export function AuthPanel() {
 
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div className="space-y-1.5">
-          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#A1A1AA]">
+          <label className="flex items-center gap-2 text-xs font-sans font-medium text-[#A1A1AA]">
             <Mail className="w-3.5 h-3.5" />
             <span>Email</span>
           </label>
@@ -73,7 +69,7 @@ export function AuthPanel() {
         </div>
 
         <div className="space-y-1.5">
-          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#A1A1AA]">
+          <label className="flex items-center gap-2 text-xs font-sans font-medium text-[#A1A1AA]">
             <Lock className="w-3.5 h-3.5" />
             <span>Password</span>
           </label>

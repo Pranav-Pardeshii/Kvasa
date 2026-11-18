@@ -8,8 +8,10 @@ import {
   Library,
   Loader2,
   LogOut,
+  Menu,
   Network,
   TrendingUp,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -58,6 +60,7 @@ export function SourcesPage() {
   const [teachingError, setTeachingError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const token = session?.access_token ?? "";
   const userId = session?.user.id ?? "";
@@ -197,27 +200,25 @@ export function SourcesPage() {
   // 1. Full-Viewport Focused Teaching Mode
   if (activeSession) {
     return (
-      <main className="min-h-screen bg-[#09090B] text-[#FAFAFA]">
-        <TeachingStudio
-          initialSession={activeSession}
-          onBack={() => setActiveSession(null)}
-          onViewInGraph={() => {
-            setActiveSession(null);
-            setActiveTab("knowledge-graph");
-          }}
-          userProfile={profileQuery.data}
-          onEvaluate={() => {
-            void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
-            void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
-            void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-          }}
-          onProfileRefresh={() => {
-            void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
-            void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
-            void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-          }}
-        />
-      </main>
+      <TeachingStudio
+        initialSession={activeSession}
+        onBack={() => setActiveSession(null)}
+        onViewInGraph={() => {
+          setActiveSession(null);
+          setActiveTab("knowledge-graph");
+        }}
+        userProfile={profileQuery.data}
+        onEvaluate={() => {
+          void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+          void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
+          void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+        }}
+        onProfileRefresh={() => {
+          void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+          void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
+          void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+        }}
+      />
     );
   }
 
@@ -239,11 +240,36 @@ export function SourcesPage() {
   // 3. Browsing Workspace: Clean Left-Rail Desktop App Shell
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col lg:flex-row font-sans">
+      {/* Compact Mobile Header Bar (< lg) */}
+      <header className="lg:hidden flex items-center justify-between px-5 py-3.5 bg-[#121215] border-b border-[#27272A]">
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981]">
+            <GraduationCap className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-[#FAFAFA] font-sans">Kvasa</h1>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-expanded={mobileNavOpen}
+          aria-label="Toggle navigation"
+          onClick={() => setMobileNavOpen((open) => !open)}
+          className="p-1.5 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg border border-[#27272A] transition-colors"
+        >
+          {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        </button>
+      </header>
+
       {/* Left Sidebar */}
-      <aside className="lg:w-64 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#121215] p-5 flex flex-col justify-between">
+      <aside
+        className={`lg:w-64 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#121215] p-5 flex flex-col justify-between ${
+          mobileNavOpen ? "flex" : "hidden lg:flex"
+        }`}
+      >
         <div className="space-y-6">
-          {/* Brand Logo */}
-          <div className="flex items-center gap-3">
+          {/* Brand Logo (Desktop) */}
+          <div className="hidden lg:flex items-center gap-3">
             <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981]">
               <GraduationCap className="w-5 h-5" />
             </div>
@@ -254,10 +280,13 @@ export function SourcesPage() {
           </div>
 
           {/* Navigation Tabs */}
-          <nav aria-label="Sources Workspace Tabs" className="space-y-1.5 mt-6">
+          <nav aria-label="Sources Workspace Tabs" className="space-y-1.5 lg:mt-6">
             <button
               type="button"
-              onClick={() => setActiveTab("curated")}
+              onClick={() => {
+                setActiveTab("curated");
+                setMobileNavOpen(false);
+              }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
                 activeTab === "curated"
                   ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
@@ -270,7 +299,10 @@ export function SourcesPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("my-sources")}
+              onClick={() => {
+                setActiveTab("my-sources");
+                setMobileNavOpen(false);
+              }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
                 activeTab === "my-sources"
                   ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
@@ -283,7 +315,10 @@ export function SourcesPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("ingest")}
+              onClick={() => {
+                setActiveTab("ingest");
+                setMobileNavOpen(false);
+              }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
                 activeTab === "ingest"
                   ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
@@ -296,7 +331,10 @@ export function SourcesPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("knowledge-graph")}
+              onClick={() => {
+                setActiveTab("knowledge-graph");
+                setMobileNavOpen(false);
+              }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
                 activeTab === "knowledge-graph"
                   ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
@@ -309,7 +347,10 @@ export function SourcesPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab("session-history")}
+              onClick={() => {
+                setActiveTab("session-history");
+                setMobileNavOpen(false);
+              }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
                 activeTab === "session-history"
                   ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
