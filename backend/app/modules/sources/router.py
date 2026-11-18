@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import ProblemDetails
-from app.api.v1.deps import CurrentPrincipal
+from app.api.v1.deps import CurrentPrincipal, enforce_ai_rate_limit
 from app.infrastructure.database.session import get_db_session
 from app.modules.sources.schemas import (
     CuratedSourceResponse,
@@ -49,6 +49,7 @@ async def list_curated_sources(
     "",
     status_code=status.HTTP_201_CREATED,
     responses=SOURCE_ERRORS,
+    dependencies=[Depends(enforce_ai_rate_limit)],
 )
 async def create_source(
     data: SourceCreate,

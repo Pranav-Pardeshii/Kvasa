@@ -15,6 +15,7 @@ from app.core.exceptions import (
     unhandled_exception_handler,
 )
 from app.core.middleware import RequestIdMiddleware
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.infrastructure.auth.supabase import SupabaseJWTVerifier
 from app.infrastructure.database.session import (
     create_database_engine,
@@ -63,6 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         },
     )
     application.state.settings = resolved_settings
+    application.state.ai_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.ai_rate_limit_requests,
+        window_seconds=resolved_settings.ai_rate_limit_window_seconds,
+    )
 
     # RequestIdMiddleware is registered first so CORSMiddleware (registered below) is outermost
     application.add_middleware(RequestIdMiddleware)
