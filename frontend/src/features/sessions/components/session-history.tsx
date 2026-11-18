@@ -160,6 +160,14 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
                     </span>
                   )}
 
+                  {(session.total_pillars ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#A1A1AA] bg-[#18181B] border border-[#27272A] px-2 py-0.5 rounded">
+                      <span>
+                        {session.covered_pillars_count ?? 0}/{session.total_pillars} Pillars
+                      </span>
+                    </span>
+                  )}
+
                   {(session.xp_awarded ?? 0) > 0 && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#F59E0B]">
                       <Zap className="w-3 h-3 fill-current" />
