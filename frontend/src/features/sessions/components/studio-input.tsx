@@ -128,20 +128,20 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3 font-sans">
       {audioError && (
         <div
-          className="flex items-center justify-between p-2.5 bg-[#F43F5E]/15 border border-[#F43F5E] rounded-lg text-[#F43F5E] text-xs font-mono"
+          className="flex items-center justify-between p-3 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs font-mono"
           role="alert"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-3.5 h-3.5 text-[#F43F5E]" />
+            <AlertCircle className="w-3.5 h-3.5 text-rose-400" />
             <span>{audioError}</span>
           </div>
           <button
             type="button"
             onClick={() => setAudioError(null)}
-            className="text-[#F43F5E] hover:text-white"
+            className="text-rose-400 hover:text-white"
             aria-label="Dismiss audio error"
           >
             <X className="w-3.5 h-3.5" />
@@ -149,16 +149,17 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
         </div>
       )}
 
-      <div className="p-3 bg-[#111827] border border-[#374151] rounded-2xl shadow-lg space-y-3">
+      {/* Floating Single-Border Composer Dock: The dock IS the container */}
+      <div className="bg-[#121215] border border-[#27272A] focus-within:border-[#10B981]/60 rounded-2xl p-3 shadow-xl transition-colors space-y-2">
         {isRecording ? (
-          /* Live Voice Recording UI */
-          <div className="flex items-center justify-between p-3.5 bg-[#0B0F17] border border-[#EF4444]/60 rounded-xl">
+          /* Live Voice Recording UI inside dock */
+          <div className="flex items-center justify-between p-2.5 bg-[#18181B] border border-[#EF4444]/60 rounded-xl">
             <div className="flex items-center gap-3">
               <span className="relative flex h-3.5 w-3.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#EF4444] opacity-75" />
                 <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-[#EF4444]" />
               </span>
-              <span className="text-xs font-mono text-[#F9FAFB] flex items-center gap-2">
+              <span className="text-xs font-mono text-[#FAFAFA] flex items-center gap-2">
                 <Radio className="w-3.5 h-3.5 text-[#EF4444] animate-pulse" />
                 <span>Recording audio... ({formatTimer(recordingSeconds)})</span>
               </span>
@@ -168,7 +169,7 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
               <button
                 type="button"
                 onClick={cancelRecording}
-                className="flex items-center gap-1 px-3 py-1.5 text-xs text-[#9CA3AF] hover:text-white border border-[#374151] hover:border-[#4B5563] rounded-lg transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-xs text-[#A1A1AA] hover:text-[#FAFAFA] border border-[#27272A] hover:bg-[#27272A] rounded-xl transition-colors"
                 aria-label="Cancel voice recording"
               >
                 <X className="w-3.5 h-3.5" />
@@ -178,7 +179,7 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
               <button
                 type="button"
                 onClick={stopAndSendRecording}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-lg shadow transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow transition-colors active:scale-[0.98]"
                 aria-label="Finish and send voice recording"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -187,8 +188,8 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
             </div>
           </div>
         ) : (
-          /* Text Explanation Input */
-          <div className="space-y-2">
+          /* Text Explanation Input with borderless transparent textarea */
+          <>
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -196,18 +197,18 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
               disabled={busy}
               placeholder="Explain this concept in plain English. Avoid buzzwords and explain how it actually works..."
               rows={3}
-              className="w-full bg-[#0B0F17] text-[#F9FAFB] placeholder:text-[#9CA3AF] text-sm p-3.5 rounded-xl border border-[#374151] focus:outline-none focus:border-[#3B82F6] focus:ring-1 focus:ring-[#3B82F6] resize-none transition-colors"
+              className="w-full bg-transparent text-[#FAFAFA] placeholder:text-[#71717A] text-sm px-2 py-1.5 border-0 focus:outline-none focus:ring-0 resize-none font-sans"
               aria-label="Teacher explanation input"
             />
 
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-[#9CA3AF] font-mono">
+            <div className="flex items-center justify-between pt-1 border-t border-[#18181B]">
+              <span className="text-[11px] text-[#71717A] font-mono">
                 Press{" "}
-                <kbd className="px-1.5 py-0.5 bg-[#1F2937] border border-[#374151] rounded text-[#D1D5DB]">
+                <kbd className="px-1.5 py-0.5 bg-[#18181B] border border-[#27272A] rounded text-[#A1A1AA]">
                   Enter
                 </kbd>{" "}
                 to send,{" "}
-                <kbd className="px-1.5 py-0.5 bg-[#1F2937] border border-[#374151] rounded text-[#D1D5DB]">
+                <kbd className="px-1.5 py-0.5 bg-[#18181B] border border-[#27272A] rounded text-[#A1A1AA]">
                   Shift+Enter
                 </kbd>{" "}
                 for newline
@@ -219,10 +220,10 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
                   type="button"
                   onClick={startRecording}
                   disabled={busy}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono uppercase tracking-wider bg-[#1F2937] hover:bg-[#374151] text-[#D1D5DB] hover:text-white border border-[#374151] rounded-lg transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl transition-colors disabled:opacity-50"
                   aria-label="Record voice explanation"
                 >
-                  <Mic className="w-3.5 h-3.5 text-[#3B82F6]" />
+                  <Mic className="w-3.5 h-3.5 text-[#10B981]" />
                   <span>Voice</span>
                 </button>
 
@@ -231,7 +232,7 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
                   type="button"
                   onClick={() => void handleTextSubmit()}
                   disabled={busy || !text.trim()}
-                  className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-lg transition-colors disabled:opacity-50 disabled:hover:bg-[#3B82F6] active:scale-[0.98]"
+                  className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl transition-colors disabled:opacity-40 disabled:hover:bg-[#10B981] active:scale-[0.98]"
                   aria-label="Submit teaching explanation"
                 >
                   {busy ? (
@@ -248,7 +249,7 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
                 </button>
               </div>
             </div>
-          </div>
+          </>
         )}
       </div>
     </div>
