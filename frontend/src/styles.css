@@ -1,34 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-serif: "Newsreader", Georgia, Cambria, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas-base: #0b0f17;
-  --color-surface-panel: #111827;
-  --color-surface-elevated: #1f2937;
-  --color-surface-border: #374151;
-  --color-surface-border-subtle: #1f2937;
-  --color-reader-dark: #0e131f;
+  --color-canvas-base: #09090b;
+  --color-surface-panel: #121215;
+  --color-surface-elevated: #18181b;
+  --color-surface-border: #27272a;
+  --color-surface-border-subtle: #18181b;
+  --color-reader-dark: #09090b;
   --color-reader-light: #fbfbfa;
-  --color-text-primary: #f9fafb;
-  --color-text-secondary: #d1d5db;
-  --color-text-muted: #9ca3af;
+  --color-text-primary: #fafafa;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #71717a;
   --color-mastered: #10b981;
   --color-mastered-border: #059669;
   --color-partial: #f59e0b;
   --color-partial-border: #d97706;
   --color-jargon: #f43f5e;
   --color-jargon-border: #e11d48;
-  --color-accent-primary: #3b82f6;
-  --color-accent-primary-hover: #2563eb;
+  --color-accent-primary: #10b981;
+  --color-accent-primary-hover: #059669;
   --color-accent-voice: #ef4444;
 }
 
 .bg-cognitive-grid {
-  background-color: #0b0f17;
-  background-image: radial-gradient(#1f2937 1px, transparent 1px);
+  background-color: #09090b;
+  background-image: radial-gradient(#1f1f23 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -38,8 +38,8 @@
 
 body {
   font-family: var(--font-sans);
-  background-color: #0b0f17;
-  color: #f9fafb;
+  background-color: #09090b;
+  color: #fafafa;
   min-height: 100vh;
   margin: 0;
   -webkit-font-smoothing: antialiased;
