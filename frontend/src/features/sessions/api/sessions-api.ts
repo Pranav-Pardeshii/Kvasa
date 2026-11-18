@@ -1,3 +1,5 @@
+import { apiRequest } from "../../../lib/api/client";
+
 export type ComprehensionStageType =
   "confused" | "grasping_basics" | "probing_mechanisms" | "ready_for_evaluation";
 
@@ -82,52 +84,15 @@ export interface SessionEvaluationResponse {
   user_profile: UserProfileResponse;
 }
 
-interface ApiProblemDetails {
-  title?: string;
-  detail?: string;
-  code?: string;
-}
-
-async function request<T>(token: string, path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("Authorization", `Bearer ${token}`);
-  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  const response = await fetch(`/api/v1${path}`, {
-    ...init,
-    headers,
-  });
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  const isJson =
-    contentType.includes("application/json") || contentType.includes("application/problem+json");
-  const payload = isJson ? await response.json() : await response.text();
-
-  if (!response.ok) {
-    const errorPayload = payload as ApiProblemDetails;
-    const message =
-      errorPayload.detail ?? errorPayload.title ?? `Request failed with status ${response.status}`;
-    throw new Error(message);
-  }
-
-  return payload as T;
-}
-
 export function createSession(token: string, sourceId: string): Promise<TeachingSessionDetail> {
-  return request<TeachingSessionDetail>(token, "/sessions", {
+  return apiRequest<TeachingSessionDetail>(token, "/sessions", {
     method: "POST",
     body: JSON.stringify({ source_id: sourceId }),
   });
 }
 
 export function getSession(token: string, sessionId: string): Promise<TeachingSessionDetail> {
-  return request<TeachingSessionDetail>(token, `/sessions/${sessionId}`);
+  return apiRequest<TeachingSessionDetail>(token, `/sessions/${sessionId}`);
 }
 
 export function listSessions(token: string, offset = 0, limit = 20): Promise<SessionList> {
@@ -135,7 +100,7 @@ export function listSessions(token: string, offset = 0, limit = 20): Promise<Ses
     offset: String(offset),
     limit: String(limit),
   });
-  return request<SessionList>(token, `/sessions?${query.toString()}`);
+  return apiRequest<SessionList>(token, `/sessions?${query.toString()}`);
 }
 
 export function submitTurn(
@@ -143,7 +108,7 @@ export function submitTurn(
   sessionId: string,
   content: string,
 ): Promise<TurnExchange> {
-  return request<TurnExchange>(token, `/sessions/${sessionId}/turns`, {
+  return apiRequest<TurnExchange>(token, `/sessions/${sessionId}/turns`, {
     method: "POST",
     body: JSON.stringify({ content }),
   });
@@ -158,21 +123,21 @@ export function submitVoiceTurn(
   const formData = new FormData();
   formData.append("audio", audioBlob, filename);
 
-  return request<TurnExchange>(token, `/sessions/${sessionId}/voice-turns`, {
+  return apiRequest<TurnExchange>(token, `/sessions/${sessionId}/voice-turns`, {
     method: "POST",
     body: formData,
   });
 }
 
 export function getUserProfile(token: string): Promise<UserProfileResponse> {
-  return request<UserProfileResponse>(token, "/sessions/profile");
+  return apiRequest<UserProfileResponse>(token, "/sessions/profile");
 }
 
 export function evaluateSession(
   token: string,
   sessionId: string,
 ): Promise<SessionEvaluationResponse> {
-  return request<SessionEvaluationResponse>(token, `/sessions/${sessionId}/evaluate`, {
+  return apiRequest<SessionEvaluationResponse>(token, `/sessions/${sessionId}/evaluate`, {
     method: "POST",
   });
 }
