@@ -218,12 +218,12 @@ export function KnowledgeGraphCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative w-full min-h-[660px] h-[720px] rounded-2xl border border-[#374151] overflow-hidden bg-[#0B0F17] select-none"
+      className="relative w-full min-h-[660px] h-[720px] rounded-2xl border border-[#27272A] overflow-hidden bg-[#09090B] select-none font-sans"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
       {/* 1. HUD TOP-LEFT: Filters */}
-      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-[#111827]/90 backdrop-blur-md p-2 rounded-xl border border-[#374151] shadow-xl">
+      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-[#121215]/90 backdrop-blur-md p-2 rounded-xl border border-[#27272A] shadow-xl">
         {/* Status Pills */}
         <div className="flex items-center space-x-1" role="radiogroup" aria-label="Status filter">
           <button
@@ -231,8 +231,8 @@ export function KnowledgeGraphCanvas({
             onClick={() => setStatusFilter("all")}
             className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
               statusFilter === "all"
-                ? "bg-[#374151] text-[#F9FAFB]"
-                : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
+                ? "bg-[#27272A] text-[#FAFAFA]"
+                : "text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
             }`}
           >
             All
@@ -242,8 +242,8 @@ export function KnowledgeGraphCanvas({
             onClick={() => setStatusFilter("mastered")}
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
               statusFilter === "mastered"
-                ? "bg-[#10B981]/25 text-[#10B981] border border-[#059669]"
-                : "text-[#9CA3AF] hover:text-[#10B981] hover:bg-[#1F2937]"
+                ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
+                : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-[#10B981]" />
@@ -254,8 +254,8 @@ export function KnowledgeGraphCanvas({
             onClick={() => setStatusFilter("partial")}
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
               statusFilter === "partial"
-                ? "bg-[#F59E0B]/25 text-[#F59E0B] border border-[#D97706]"
-                : "text-[#9CA3AF] hover:text-[#F59E0B] hover:bg-[#1F2937]"
+                ? "bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/40"
+                : "text-[#A1A1AA] hover:text-[#F59E0B] hover:bg-[#18181B]"
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
@@ -266,8 +266,8 @@ export function KnowledgeGraphCanvas({
             onClick={() => setStatusFilter("misconception")}
             className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
               statusFilter === "misconception"
-                ? "bg-[#F43F5E]/25 text-[#F43F5E] border border-[#E11D48]"
-                : "text-[#9CA3AF] hover:text-[#F43F5E] hover:bg-[#1F2937]"
+                ? "bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40"
+                : "text-[#A1A1AA] hover:text-[#F43F5E] hover:bg-[#18181B]"
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
@@ -275,14 +275,14 @@ export function KnowledgeGraphCanvas({
           </button>
         </div>
 
-        <div className="h-4 w-px bg-[#374151] mx-1" />
+        <div className="h-4 w-px bg-[#27272A] mx-1" />
 
         {/* Domain Selector */}
         <select
           value={domainFilter}
           onChange={(e) => setDomainFilter(e.target.value as DomainType | "all")}
           aria-label="Filter by Domain"
-          className="bg-[#1F2937] text-xs text-[#D1D5DB] border border-[#374151] rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#3B82F6]"
+          className="bg-[#18181B] text-xs text-[#FAFAFA] border border-[#27272A] rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
         >
           <option value="all">All Domains</option>
           <option value="tech">tech</option>
@@ -294,21 +294,21 @@ export function KnowledgeGraphCanvas({
       </div>
 
       {/* 2. HUD TOP-RIGHT: Telemetry */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-3 bg-[#111827]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#374151] text-xs shadow-xl">
+      <div className="absolute top-4 right-4 z-20 flex items-center gap-3 bg-[#121215]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#27272A] text-xs shadow-xl">
         <span className="text-[#10B981] font-medium flex items-center gap-1">
           <CheckCircle2 className="w-3.5 h-3.5" />
           {stats.mastered_count} Mastered
         </span>
-        <span className="text-[#374151]">•</span>
-        <span className="text-[#D1D5DB] font-medium flex items-center gap-1">
-          <Network className="w-3.5 h-3.5 text-[#3B82F6]" />
+        <span className="text-[#27272A]">•</span>
+        <span className="text-[#FAFAFA] font-medium flex items-center gap-1">
+          <Network className="w-3.5 h-3.5 text-[#10B981]" />
           {stats.total_edges} Synapses
         </span>
         {userProfile && (
           <>
-            <span className="text-[#374151]">•</span>
-            <span className="text-[#D1D5DB] font-mono">LVL {userProfile.student_level}</span>
-            <span className="text-[#374151]">•</span>
+            <span className="text-[#27272A]">•</span>
+            <span className="text-[#A1A1AA] font-mono">LVL {userProfile.student_level}</span>
+            <span className="text-[#27272A]">•</span>
             <span className="text-[#F59E0B] font-mono font-semibold flex items-center gap-0.5">
               <Zap className="w-3.5 h-3.5 fill-[#F59E0B]" />
               {userProfile.xp} XP
@@ -318,13 +318,13 @@ export function KnowledgeGraphCanvas({
       </div>
 
       {/* 3. HUD BOTTOM-RIGHT: Camera Controls */}
-      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-[#111827]/90 backdrop-blur-md p-1.5 rounded-xl border border-[#374151] shadow-xl">
+      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-[#121215]/90 backdrop-blur-md p-1.5 rounded-xl border border-[#27272A] shadow-xl">
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(2.5, z + 0.15))}
           title="Zoom In"
           aria-label="Zoom In"
-          className="p-1.5 text-[#D1D5DB] hover:text-white hover:bg-[#1F2937] rounded-lg transition-colors"
+          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -333,7 +333,7 @@ export function KnowledgeGraphCanvas({
           onClick={() => setZoom((z) => Math.max(0.4, z - 0.15))}
           title="Zoom Out"
           aria-label="Zoom Out"
-          className="p-1.5 text-[#D1D5DB] hover:text-white hover:bg-[#1F2937] rounded-lg transition-colors"
+          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -342,7 +342,7 @@ export function KnowledgeGraphCanvas({
           onClick={resetCamera}
           title="Reset Camera"
           aria-label="Reset Camera"
-          className="p-1.5 text-[#D1D5DB] hover:text-white hover:bg-[#1F2937] rounded-lg transition-colors"
+          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
@@ -554,14 +554,14 @@ export function KnowledgeGraphCanvas({
 
       {/* 5. EMPTY STATE: When no nodes exist in graph */}
       {nodes.length === 0 && !graphQuery.isPending && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#0B0F17]/80 backdrop-blur-sm">
-          <div className="p-4 rounded-2xl bg-[#111827] border border-[#374151] mb-4 text-[#3B82F6] shadow-xl">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/85 backdrop-blur-sm">
+          <div className="p-4 rounded-2xl bg-[#121215] border border-[#27272A] mb-4 text-[#10B981] shadow-xl">
             <Network className="w-10 h-10" />
           </div>
-          <h3 className="text-lg font-serif font-semibold text-[#F9FAFB] tracking-tight">
+          <h3 className="text-lg font-bold text-[#FAFAFA] tracking-tight">
             Personal Knowledge Graph Empty
           </h3>
-          <p className="mt-2 text-xs sm:text-sm text-[#9CA3AF] max-w-md leading-relaxed">
+          <p className="mt-2 text-xs sm:text-sm text-[#A1A1AA] max-w-md leading-relaxed">
             Mint your first conceptual nodes into this obsidian canvas by explaining any concept
             from the Curated Feed to the Student AI and achieving mastery.
           </p>
@@ -569,7 +569,7 @@ export function KnowledgeGraphCanvas({
             <button
               type="button"
               onClick={onNavigateCurated}
-              className="mt-6 flex items-center gap-2 px-5 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
+              className="mt-6 flex items-center gap-2 px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
             >
               <Sparkles className="w-4 h-4" />
               <span>Explore Curated Feed</span>
@@ -582,15 +582,15 @@ export function KnowledgeGraphCanvas({
       {selectedNode && (
         <aside
           aria-label="Node Inspector"
-          className="absolute top-16 right-4 bottom-16 z-30 w-80 sm:w-96 bg-[#111827]/95 backdrop-blur-lg border border-[#374151] rounded-2xl p-5 shadow-2xl flex flex-col justify-between overflow-y-auto"
+          className="absolute top-16 right-4 bottom-16 z-30 w-80 sm:w-96 bg-[#121215]/95 backdrop-blur-lg border border-[#27272A] rounded-2xl p-5 shadow-2xl flex flex-col justify-between overflow-y-auto"
         >
           <div className="space-y-4">
-            <div className="flex items-start justify-between gap-2 border-b border-[#1F2937] pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[#18181B] pb-3">
               <div>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
                   {selectedNode.domain}
                 </span>
-                <h3 className="text-base font-serif font-bold text-[#F9FAFB] leading-snug">
+                <h3 className="text-base font-bold text-[#FAFAFA] leading-snug">
                   {selectedNode.concept_name}
                 </h3>
               </div>
@@ -598,7 +598,7 @@ export function KnowledgeGraphCanvas({
                 type="button"
                 onClick={() => setSelectedNodeId(null)}
                 aria-label="Close Inspector"
-                className="p-1 text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937] rounded-lg transition-colors"
+                className="p-1 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -609,10 +609,10 @@ export function KnowledgeGraphCanvas({
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
                   selectedNode.status === "mastered"
-                    ? "bg-[#10B981]/20 text-[#10B981] border-[#059669]"
+                    ? "bg-[#10B981]/20 text-[#10B981] border-[#10B981]/40"
                     : selectedNode.status === "partial"
-                      ? "bg-[#F59E0B]/20 text-[#F59E0B] border-[#D97706]"
-                      : "bg-[#F43F5E]/20 text-[#F43F5E] border-[#E11D48]"
+                      ? "bg-[#F59E0B]/20 text-[#F59E0B] border-[#F59E0B]/40"
+                      : "bg-[#F43F5E]/20 text-[#F43F5E] border-[#F43F5E]/40"
                 }`}
               >
                 {selectedNode.status === "mastered" ? (
@@ -625,28 +625,28 @@ export function KnowledgeGraphCanvas({
                 <span className="capitalize">{selectedNode.status}</span>
               </span>
 
-              <span className="font-mono text-xs px-2.5 py-1 bg-[#1F2937] border border-[#374151] rounded-full text-[#F9FAFB]">
+              <span className="font-mono text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
                 {selectedNode.mastery_score}% Mastery
               </span>
             </div>
 
             {/* Summary */}
             <div className="space-y-1">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#9CA3AF]">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#71717A]">
                 Core Synthesis
               </span>
-              <p className="text-xs text-[#D1D5DB] leading-relaxed bg-[#0B0F17] p-3 rounded-xl border border-[#1F2937]">
+              <p className="text-xs text-[#FAFAFA] leading-relaxed bg-[#18181B] p-3 rounded-xl border border-[#27272A]">
                 {selectedNode.summary}
               </p>
             </div>
 
             {/* Connected Edges */}
             <div className="space-y-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#9CA3AF]">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#71717A]">
                 Semantic Connections ({connectedEdgesForSelectedNode.length})
               </span>
               {connectedEdgesForSelectedNode.length === 0 ? (
-                <p className="text-xs text-[#9CA3AF] italic">
+                <p className="text-xs text-[#71717A] italic">
                   No semantic synapses linked yet. Master related concepts to synthesize edges.
                 </p>
               ) : (
@@ -658,15 +658,15 @@ export function KnowledgeGraphCanvas({
                       <li
                         key={edge.id}
                         onClick={() => setSelectedEdgeId(edge.id)}
-                        className="p-2.5 bg-[#0B0F17] hover:bg-[#1F2937] rounded-xl border border-[#1F2937] cursor-pointer transition-colors space-y-1"
+                        className="p-2.5 bg-[#18181B] hover:bg-[#27272A] rounded-xl border border-[#27272A] cursor-pointer transition-colors space-y-1"
                       >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-[#F9FAFB] truncate">{peerName}</span>
-                          <span className="font-mono text-[10px] text-[#3B82F6]">
+                          <span className="font-medium text-[#FAFAFA] truncate">{peerName}</span>
+                          <span className="font-mono text-[10px] text-[#10B981]">
                             {edge.relation_type}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#9CA3AF] line-clamp-2">
+                        <p className="text-[11px] text-[#A1A1AA] line-clamp-2">
                           {edge.explanation}
                         </p>
                       </li>
@@ -679,11 +679,11 @@ export function KnowledgeGraphCanvas({
 
           {/* Action CTA: Teach / Reinforce Concept */}
           {selectedNode.source_id && onStartTeachingSource && (
-            <div className="pt-4 border-t border-[#1F2937]">
+            <div className="pt-4 border-t border-[#18181B]">
               <button
                 type="button"
                 onClick={() => onStartTeachingSource(selectedNode.source_id!)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#3B82F6] hover:bg-[#2563EB] text-white rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Teach / Reinforce Concept</span>
@@ -697,34 +697,34 @@ export function KnowledgeGraphCanvas({
       {selectedEdge && (
         <aside
           aria-label="Relationship Inspector"
-          className="absolute bottom-4 left-4 z-30 max-w-sm sm:max-w-md bg-[#111827]/95 backdrop-blur-lg border border-[#374151] rounded-2xl p-4 shadow-2xl space-y-2.5"
+          className="absolute bottom-4 left-4 z-30 max-w-sm sm:max-w-md bg-[#121215]/95 backdrop-blur-lg border border-[#27272A] rounded-2xl p-4 shadow-2xl space-y-2.5"
         >
-          <div className="flex items-start justify-between gap-2 border-b border-[#1F2937] pb-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#F9FAFB]">
+          <div className="flex items-start justify-between gap-2 border-b border-[#18181B] pb-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#FAFAFA]">
               <span className="text-[#10B981]">{selectedEdge.source_concept_name}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#9CA3AF] shrink-0" />
-              <span className="text-[#3B82F6]">{selectedEdge.target_concept_name}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
+              <span className="text-[#10B981]">{selectedEdge.target_concept_name}</span>
             </div>
             <button
               type="button"
               onClick={() => setSelectedEdgeId(null)}
               aria-label="Close Relationship Inspector"
-              className="p-1 text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937] rounded-lg transition-colors"
+              className="p-1 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] px-2 py-0.5 bg-[#3B82F6]/20 border border-[#3B82F6]/40 text-[#3B82F6] rounded-md font-medium uppercase tracking-wider">
+            <span className="font-mono text-[10px] px-2 py-0.5 bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-md font-medium uppercase tracking-wider">
               {selectedEdge.relation_type}
             </span>
-            <span className="font-mono text-[10px] text-[#9CA3AF]">
+            <span className="font-mono text-[10px] text-[#A1A1AA]">
               Weight: {selectedEdge.weight.toFixed(2)}
             </span>
           </div>
 
-          <p className="text-xs text-[#D1D5DB] leading-relaxed bg-[#0B0F17] p-2.5 rounded-xl border border-[#1F2937]">
+          <p className="text-xs text-[#FAFAFA] leading-relaxed bg-[#18181B] p-2.5 rounded-xl border border-[#27272A]">
             {selectedEdge.explanation}
           </p>
         </aside>

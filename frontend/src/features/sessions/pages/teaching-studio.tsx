@@ -1,14 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  AlertCircle,
-  ArrowLeft,
-  GraduationCap,
-  Loader2,
-  Mic,
-  Scale,
-  ShieldCheck,
-  Type,
-} from "lucide-react";
+import { AlertCircle, ArrowLeft, Loader2, Scale, ShieldCheck } from "lucide-react";
 
 import { useAuth } from "../../auth/auth-provider";
 import {
@@ -138,11 +129,6 @@ export function TeachingStudio({
 
   const userTurns = turns.filter((t) => t.role === "user");
   const userTurnCount = userTurns.length;
-  const voiceTurnCount = userTurns.filter((t) => t.input_mode === "voice").length;
-  const textTurnCount = userTurnCount - voiceTurnCount;
-
-  // Collect all flagged jargon across all turns
-  const allFlaggedJargon = Array.from(new Set(turns.flatMap((t) => t.flagged_jargon || [])));
 
   const handleSendText = async (content: string) => {
     if (!token) {
@@ -247,219 +233,144 @@ export function TeachingStudio({
     }
   };
 
-  // If session is already evaluated, display the Scorecard
+  // If session is already evaluated and scorecard is requested, display Scorecard
   if (effectiveEvaluation && showScorecard) {
     return (
-      <EvaluationScorecard
-        evaluation={effectiveEvaluation}
-        onRetry={() => void handleRetry()}
-        onBackToFeed={onBack}
-        onViewInGraph={onViewInGraph}
-        onViewTranscript={() => setShowScorecard(false)}
-      />
+      <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] px-6 py-8">
+        <EvaluationScorecard
+          evaluation={effectiveEvaluation}
+          onRetry={() => void handleRetry()}
+          onBackToFeed={onBack}
+          onViewInGraph={onViewInGraph}
+          onViewTranscript={() => setShowScorecard(false)}
+        />
+      </div>
     );
   }
 
   const isReady = stage === "ready_for_evaluation";
 
   return (
-    <div className="space-y-6">
-      {/* Top Studio Header Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-4 p-4 bg-[#111827] border border-[#374151] rounded-2xl shadow-xl">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono uppercase tracking-wider bg-[#1F2937] border border-[#374151] text-[#D1D5DB] hover:bg-[#374151] hover:text-[#F9FAFB] rounded-lg transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Reader</span>
-          </button>
+    <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col font-sans">
+      {/* 1. Top Lesson Bar: Sticky full-width bar with max-w-3xl inner container */}
+      <header className="sticky top-0 z-20 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-6 py-3.5">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#121215] border border-[#27272A] hover:bg-[#18181B] text-[#FAFAFA] rounded-xl transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Reader</span>
+            </button>
 
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-[#1F2937] text-[#3B82F6] border border-[#374151] rounded">
-                {sessionData.domain}
-              </span>
-              <h2 className="font-serif text-base font-bold text-[#F9FAFB] tracking-tight truncate max-w-sm md:max-w-md">
-                {sessionData.source_title}
-              </h2>
-            </div>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#9CA3AF]">
-              <ShieldCheck className="w-3 h-3 text-[#10B981]" />
-              <span>Epistemically Isolated Student AI (Zero Prior Knowledge)</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-[#18181B] text-[#10B981] border border-[#27272A] rounded shrink-0">
+                  {sessionData.domain}
+                </span>
+                <h2 className="text-sm font-semibold text-[#FAFAFA] truncate max-w-xs md:max-w-md">
+                  {sessionData.source_title}
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#71717A] hidden sm:flex">
+                <ShieldCheck className="w-3 h-3 text-[#10B981]" />
+                <span>Epistemically Isolated Student AI (Zero Prior Knowledge)</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Persistent Evaluate / Scorecard Action Button */}
-        {effectiveEvaluation ? (
-          <button
-            type="button"
-            onClick={() => setShowScorecard(true)}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white rounded-xl shadow-md transition-all active:scale-[0.98]"
-          >
-            <Scale className="w-3.5 h-3.5" />
-            <span>Scorecard ({effectiveEvaluation.overall_score}/100)</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void handleEvaluate()}
-            disabled={userTurnCount === 0 || isEvaluating}
-            title={
-              userTurnCount === 0
-                ? "Submit at least 1 explanation to evaluate"
-                : "Evaluate this teaching session"
-            }
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] ${
-              userTurnCount === 0
-                ? "bg-[#1F2937] text-[#9CA3AF] border border-[#374151] cursor-not-allowed opacity-60"
-                : isReady
-                  ? "bg-[#10B981] hover:bg-[#059669] text-white"
-                  : "bg-[#3B82F6] hover:bg-[#2563EB] text-white"
-            }`}
-          >
-            {isEvaluating ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Evaluating...</span>
-              </>
-            ) : (
-              <>
-                <Scale className="w-3.5 h-3.5" />
-                <span>{isReady ? "Ready to Evaluate" : "Evaluate Session"}</span>
-              </>
-            )}
-          </button>
-        )}
+          {/* Persistent Evaluate / Scorecard Action Button */}
+          {effectiveEvaluation ? (
+            <button
+              type="button"
+              onClick={() => setShowScorecard(true)}
+              className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0"
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span>Scorecard ({effectiveEvaluation.overall_score}/100)</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleEvaluate()}
+              disabled={userTurnCount === 0 || isEvaluating}
+              title={
+                userTurnCount === 0
+                  ? "Submit at least 1 explanation to evaluate"
+                  : "Evaluate this teaching session"
+              }
+              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0 ${
+                userTurnCount === 0
+                  ? "bg-[#18181B] text-[#71717A] border border-[#27272A] cursor-not-allowed opacity-60"
+                  : "bg-[#10B981] hover:bg-[#059669] text-[#09090B]"
+              }`}
+            >
+              {isEvaluating ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Evaluating...</span>
+                </>
+              ) : (
+                <>
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>{isReady ? "Ready to Evaluate" : "Evaluate Session"}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </header>
+
+      {/* 2. Compact Progress Strip */}
+      <div className="max-w-3xl w-full mx-auto px-6 pt-4">
+        <StudentBrainMeter stage={stage} />
+      </div>
 
       {/* Error Banner */}
       {turnError && (
-        <div
-          className="flex items-center gap-2 p-3.5 bg-[#F43F5E]/15 border border-[#F43F5E] rounded-xl text-[#F43F5E] text-xs font-mono"
-          role="alert"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{turnError}</span>
+        <div className="max-w-3xl w-full mx-auto px-6 pt-3">
+          <div
+            className="flex items-center gap-2 p-3 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs font-mono"
+            role="alert"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span>{turnError}</span>
+          </div>
         </div>
       )}
 
-      {/* Two-Column Split Layout on Desktop */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column (Desktop Sidebar lg:col-span-4 — Concept Brief & Telemetry) */}
-        <aside className="lg:col-span-4 space-y-5">
-          {/* Student Brain Meter */}
-          <StudentBrainMeter stage={stage} />
+      {/* 3. Main Lesson Stream: Unboxed central conversation sitting directly on canvas */}
+      <main className="flex-1 max-w-3xl w-full mx-auto px-6 py-6 flex flex-col justify-between gap-6">
+        <ChatDialogue turns={turns} isGenerating={isGenerating} />
 
-          {/* Session Telemetry & Pedagogical Rules Card */}
-          <div className="bg-[#111827] border border-[#374151] rounded-2xl p-5 space-y-4 shadow-lg">
-            <div className="flex items-center justify-between border-b border-[#1F2937] pb-3">
-              <span className="font-mono text-xs uppercase tracking-widest text-[#9CA3AF]">
-                Session Telemetry
-              </span>
-              <span className="font-mono text-xs text-[#3B82F6]">
-                {userTurnCount} {userTurnCount === 1 ? "Turn" : "Turns"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-3 bg-[#0B0F17] rounded-xl border border-[#1F2937] space-y-1">
-                <span className="text-[#9CA3AF] text-[10px] uppercase flex items-center gap-1">
-                  <Type className="w-3 h-3 text-[#3B82F6]" />
-                  Text Turns
-                </span>
-                <span className="text-base font-bold text-[#F9FAFB]">{textTurnCount}</span>
-              </div>
-              <div className="p-3 bg-[#0B0F17] rounded-xl border border-[#1F2937] space-y-1">
-                <span className="text-[#9CA3AF] text-[10px] uppercase flex items-center gap-1">
-                  <Mic className="w-3 h-3 text-[#3B82F6]" />
-                  Voice Turns
-                </span>
-                <span className="text-base font-bold text-[#F9FAFB]">{voiceTurnCount}</span>
-              </div>
-            </div>
-
-            {/* Flagged Jargon Counter */}
-            <div className="p-3 bg-[#0B0F17] rounded-xl border border-[#1F2937] space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-[#9CA3AF] text-[10px] uppercase flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3 text-[#F43F5E]" />
-                  Flagged Jargon
-                </span>
-                <span
-                  className={`text-xs font-bold ${
-                    allFlaggedJargon.length > 0 ? "text-[#F43F5E]" : "text-[#10B981]"
-                  }`}
-                >
-                  {allFlaggedJargon.length}
-                </span>
-              </div>
-
-              {allFlaggedJargon.length > 0 ? (
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {allFlaggedJargon.map((jargon) => (
-                    <span
-                      key={jargon}
-                      className="px-2 py-0.5 text-[10px] font-mono bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#F43F5E] rounded"
-                    >
-                      {jargon}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-[#9CA3AF] leading-tight">
-                  No unexplained technical terms flagged yet.
-                </p>
-              )}
-            </div>
-
-            {/* Feynman Pedagogical Rules Reminder */}
-            <div className="p-3.5 bg-[#0B0F17] border border-[#1F2937] rounded-xl space-y-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#3B82F6] flex items-center gap-1">
-                <GraduationCap className="w-3.5 h-3.5" />
-                Feynman Principle
-              </span>
-              <p className="text-xs text-[#9CA3AF] leading-relaxed">
-                Explain causal mechanisms in plain language. The Student AI has never read the
-                source text. Avoid dropping technical buzzwords without defining what they mean.
-              </p>
-            </div>
-          </div>
-        </aside>
-
-        {/* Right Column (Main Dialogue Studio lg:col-span-8) */}
-        <section className="lg:col-span-8 space-y-4">
-          <div className="p-5 bg-[#0B0F17] border border-[#374151] rounded-2xl shadow-inner min-h-[440px] flex flex-col justify-between space-y-4">
-            <ChatDialogue turns={turns} isGenerating={isGenerating} />
-            {sessionData.status === "completed" ? (
-              <div className="p-4 bg-[#111827] border border-[#374151] rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-                <span className="text-xs text-[#9CA3AF]">
-                  This session is completed. Review the dialogue above or inspect your evaluation
-                  scorecard.
-                </span>
-                {effectiveEvaluation && (
-                  <button
-                    type="button"
-                    onClick={() => setShowScorecard(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-lg text-xs font-semibold shrink-0 transition-colors"
-                  >
-                    <Scale className="w-3.5 h-3.5" />
-                    <span>View Scorecard</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <StudioInput
-                busy={isGenerating || isEvaluating}
-                onSendText={handleSendText}
-                onSendVoice={handleSendVoice}
-              />
+        {/* Bottom Composer Dock or Completed Session Banner */}
+        {sessionData.status === "completed" ? (
+          <div className="p-4 bg-[#121215] border border-[#27272A] rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+            <span className="text-xs text-[#A1A1AA]">
+              This session is completed. Review the dialogue above or inspect your evaluation
+              scorecard.
+            </span>
+            {effectiveEvaluation && (
+              <button
+                type="button"
+                onClick={() => setShowScorecard(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shrink-0 transition-colors active:scale-[0.98]"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span>View Scorecard</span>
+              </button>
             )}
           </div>
-        </section>
-      </div>
+        ) : (
+          <StudioInput
+            busy={isGenerating || isEvaluating}
+            onSendText={handleSendText}
+            onSendVoice={handleSendVoice}
+          />
+        )}
+      </main>
     </div>
   );
 }
