@@ -1,30 +1,28 @@
-# Task Contract: Phase 1 — OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate
+# Task Contract: Phase 2 — Abuse Protection & Per-Principal Rate Limiting on AI Endpoints
 
 ## Goal
-Harden RFC 9457 error code mappings (`400`, `422`, `429`, `502`), expose `Retry-After` in CORS headers, document `429`/`502` in router OpenAPI responses, make `backend/scripts/export_openapi.py` deterministic with `project_name="Kvasa"`, generate `frontend/openapi/openapi.json`, enforce zero OpenAPI schema drift via an automated unit test, and fix the stale `["teaching_sessions"]` cache on session retry in `TeachingStudio`.
+Implement a zero-dependency, per-principal sliding-window rate limiter (`SlidingWindowRateLimiter`) for all expensive AI-backed endpoints (`POST /api/v1/sources`, `POST /api/v1/sessions/{session_id}/turns`, `POST /api/v1/sessions/{session_id}/voice-turns`, `POST /api/v1/sessions/{session_id}/evaluate`), returning RFC 9457 HTTP 429 Problem Details with `code: "rate_limit_exceeded"` and a `Retry-After` header when exceeded.
 
 ## Acceptance Checks
-1. `Settings.project_name` in `backend/app/core/config.py` defaults to `"Kvasa"`, and `backend/scripts/export_openapi.py` builds the FastAPI app using deterministic default settings (ignoring local `.env` overrides) and exports `frontend/openapi/openapi.json`.
-2. `http_exception_handler` in `backend/app/core/exceptions.py` maps `400` -> `"bad_request"`, `401` -> `"authentication_required"`, `403` -> `"insufficient_permissions"`, `404` -> `"resource_not_found"`, `409` -> `"resource_conflict"`, `422` -> `"validation_error"`, `429` -> `"rate_limit_exceeded"`, `502` -> `"bad_gateway"`, and `503` -> `"service_unavailable"`.
-3. `CORSMiddleware` in `backend/app/main.py` includes `"Retry-After"` in `expose_headers` alongside `"X-Request-ID"` and `"Location"`.
-4. `SOURCE_ERRORS` (`backend/app/modules/sources/router.py`) and `SESSION_ERRORS` (`backend/app/modules/sessions/router.py`) document HTTP `429` and `502` with `ProblemDetails`.
-5. `TeachingStudio.handleRetry` (`frontend/src/features/sessions/pages/teaching-studio.tsx`) invokes `onProfileRefresh?.()` after creating a retry session so `["teaching_sessions"]` is invalidated.
-6. New unit test `backend/tests/unit/test_openapi_contract.py` verifies that `frontend/openapi/openapi.json` exists, is valid JSON, contains all `/api/v1/sources`, `/api/v1/sessions`, `/api/v1/graph`, and `/api/v1/health` routes, and matches the live `create_app(...)` OpenAPI schema with zero drift.
-7. `python scripts/check.py` passes all 8 steps with 0 errors and 0 skipped tests.
+1. `Settings` (`backend/app/core/config.py`) defines `ai_rate_limit_requests: int = 20` and `ai_rate_limit_window_seconds: int = 60` (and `.env.example` documents `APP_AI_RATE_LIMIT_REQUESTS` and `APP_AI_RATE_LIMIT_WINDOW_SECONDS`).
+2. `backend/app/core/rate_limit.py` implements `SlidingWindowRateLimiter` using `time.monotonic()` and `collections.deque`, with bounded key eviction to prevent unbounded memory growth, returning `(allowed: bool, retry_after_seconds: int)`.
+3. `create_app` (`backend/app/main.py`) initializes `application.state.ai_rate_limiter = SlidingWindowRateLimiter(max_requests=resolved_settings.ai_rate_limit_requests, window_seconds=resolved_settings.ai_rate_limit_window_seconds)`.
+4. `backend/app/api/v1/deps.py` provides `enforce_ai_rate_limit` (`AIRateLimitDep`) which checks `request.app.state.ai_rate_limiter` for `principal.subject` and raises `HTTPException(status_code=429, detail="Rate limit exceeded for AI operations. Please wait before retrying.", headers={"Retry-After": str(retry_after)})` when the limit is exceeded.
+5. `enforce_ai_rate_limit` is wired into `POST /api/v1/sources`, `POST /api/v1/sessions/{session_id}/turns`, `POST /api/v1/sessions/{session_id}/voice-turns`, and `POST /api/v1/sessions/{session_id}/evaluate`.
+6. Unit tests in `backend/tests/unit/test_rate_limit.py` verify sliding-window enforcement, window expiration recovery, per-principal isolation, bounded key eviction, and `429` Problem Details + `Retry-After` header on AI endpoints.
+7. `frontend/openapi/openapi.json` remains 100% synchronized with `export_openapi.py`, and `python scripts/check.py` passes all 8 gates with 0 errors and 0 skipped tests.
 
 ## Files Allowed to Change
 - `.agents/prompts/task.md`
+- `.env.example`
 - `backend/app/core/config.py`
-- `backend/app/core/exceptions.py`
+- `backend/app/core/rate_limit.py`
 - `backend/app/main.py`
+- `backend/app/api/v1/deps.py`
 - `backend/app/modules/sources/router.py`
 - `backend/app/modules/sessions/router.py`
-- `backend/scripts/export_openapi.py`
-- `backend/tests/test_error_handling.py`
-- `backend/tests/unit/test_openapi_contract.py`
+- `backend/tests/unit/test_rate_limit.py`
 - `frontend/openapi/openapi.json`
-- `frontend/src/features/sessions/pages/teaching-studio.tsx`
-- `frontend/src/features/sessions/components/sessions.test.tsx`
 - `docs/PROGRESS.md`
 
 ## Files Forbidden to Change
@@ -35,7 +33,7 @@ Harden RFC 9457 error code mappings (`400`, `422`, `429`, `502`), expose `Retry-
 - `docs/DECISIONS.md`
 
 ## Out of Scope
-- Rate limiting implementation (Phase 2).
+- External Redis/distributed rate-limiting infrastructure (explicitly excluded per `ADR-010` and `docs/API.md` §12).
 - Dockerfiles and Nginx configuration (Phase 3).
 - Playwright E2E test suite (Phase 4).
 

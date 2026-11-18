@@ -8,18 +8,18 @@
 
 ## 1. Project Status
 
-- **Current status:** Phase 1 Complete — OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate
-- **Current milestone:** Phase 1: OpenAPI Contract Sync & Hardening
-- **Last updated:** 2026-11-14
+- **Current status:** Phase 2 Complete — Abuse Protection & Per-Principal Rate Limiting on AI Endpoints
+- **Current milestone:** Phase 2: Abuse Protection & Per-Principal Rate Limiting
+- **Last updated:** 2026-11-18
 - **Current branch:** main
 
 ## 2. Project Snapshot
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** OpenAPI contract synchronization, RFC 9457 error code hardening, CORS header exposure, deterministic OpenAPI schema generation, automated drift gating, and session retry cache invalidation.
+**Current objective:** Abuse protection and per-principal sliding-window rate limiting on AI-backed endpoints (`/sources`, `/sessions/{id}/turns`, `/sessions/{id}/voice-turns`, `/sessions/{id}/evaluate`).
 
-**Overall implementation state:** All 4 slices plus deep audit hardening pass and Phase 1 (OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate) are 100% complete and verified. Configured default `project_name` to `"Kvasa"` in `backend/app/core/config.py`. Expanded RFC 9457 error mapping in `http_exception_handler` to explicitly map status codes 400 (`bad_request`), 401 (`authentication_required`), 403 (`insufficient_permissions`), 404 (`resource_not_found`), 409 (`resource_conflict`), 422 (`validation_error`), 429 (`rate_limit_exceeded`), 502 (`bad_gateway`), and 503 (`service_unavailable`), falling back to `request_failed`. Added CORS `expose_headers` support for `Retry-After`. Synchronized router OpenAPI error responses for `sources` (429) and `sessions` (429, 502). Made OpenAPI export deterministic in `backend/scripts/export_openapi.py` with automated Prettier alignment, exported `frontend/openapi/openapi.json`, and added automated drift detection in `backend/tests/unit/test_openapi_contract.py` asserting zero drift against live app routes and `ProblemDetails` presence. Fixed stale `["teaching_sessions"]` TanStack Query cache on session retry in `TeachingStudio.handleRetry` by calling `onProfileRefresh?.()` after creating a retry session. All 8 verification steps in `python scripts/check.py` pass with 124 backend tests and 31 frontend tests (0 skipped, 0 errors).
+**Overall implementation state:** All 4 slices plus deep audit hardening pass, Phase 1 (OpenAPI Contract Sync & Hardening), and Phase 2 (Abuse Protection & Rate Limiting) are 100% complete and verified. Implemented in-memory sliding-window rate limiter (`SlidingWindowRateLimiter`) with bounded key eviction in `backend/app/core/rate_limit.py`. Configured `ai_rate_limit_requests = 20` and `ai_rate_limit_window_seconds = 60` in `Settings` and documented in `.env.example`. Registered limiter on application state in `create_app` and created `enforce_ai_rate_limit` dependency in `backend/app/api/v1/deps.py`. Wired rate limiting into `POST /api/v1/sources`, `POST /api/v1/sessions/{session_id}/turns`, `POST /api/v1/sessions/{session_id}/voice-turns`, and `POST /api/v1/sessions/{session_id}/evaluate`. Added comprehensive unit and integration tests in `backend/tests/unit/test_rate_limit.py` verifying window enforcement, clock expiration recovery, per-principal isolation, bounded key eviction, and HTTP 429 Problem Details with `Retry-After`. All 8 verification steps in `python scripts/check.py` pass with 130 backend tests and 31 frontend tests (0 skipped, 0 errors).
 
 ## 3. Completed Milestones
 
@@ -37,24 +37,23 @@
 | Production Hardening, Transaction Safety & Session History UI Pass | Completed | `python scripts/check.py` passed (118 backend tests, 29 frontend tests, 0 skipped, 92% coverage) |
 | Deep Audit & Production Hardening Pass (Concurrency, High-Water Mastery, SSRF, Cache) | Completed | `python scripts/check.py` passed |
 | Phase 1: OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate | Completed | `python scripts/check.py` passed (124 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
+| Phase 2: Abuse Protection & Per-Principal Rate Limiting on AI Endpoints | Completed | `python scripts/check.py` passed (130 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Phase 1 Complete (OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate).
-- **Objective:** Synchronized OpenAPI schema and exposed headers; hardened RFC 9457 error mappings (`400`, `422`, `429`, `502`); exposed `Retry-After` in CORS middleware; documented `429`/`502` `ProblemDetails` across sources and sessions routers; ensured deterministic OpenAPI exports and created automated schema drift unit test; resolved stale `["teaching_sessions"]` TanStack Query cache on session retry in `TeachingStudio`.
+- **Active task:** Phase 2 Complete (Abuse Protection & Per-Principal Rate Limiting on AI Endpoints).
+- **Objective:** Implemented in-memory sliding-window rate limiter with bounded storage; added rate limiting settings to config and documentation in `.env.example`; registered limiter on app state; created `enforce_ai_rate_limit` dependency; wired rate limiting to AI endpoints (`/sources`, `/sessions/{id}/turns`, `/sessions/{id}/voice-turns`, `/sessions/{id}/evaluate`); and added comprehensive test suite in `backend/tests/unit/test_rate_limit.py`.
 - **Relevant files:**
   - `backend/app/core/config.py`
-  - `backend/app/core/exceptions.py`
+  - `.env.example`
+  - `backend/app/core/rate_limit.py`
   - `backend/app/main.py`
+  - `backend/app/api/v1/deps.py`
   - `backend/app/modules/sources/router.py`
   - `backend/app/modules/sessions/router.py`
-  - `backend/scripts/export_openapi.py`
-  - `backend/tests/test_error_handling.py`
-  - `backend/tests/unit/test_openapi_contract.py`
+  - `backend/tests/unit/test_rate_limit.py`
   - `frontend/openapi/openapi.json`
-  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
-  - `frontend/src/features/sessions/components/sessions.test.tsx`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
@@ -80,7 +79,7 @@
 | Verification | Last result | Notes |
 |---|---|---|
 | Frontend tests | Passed | 31/31 tests passed (`vitest run`) |
-| Backend tests | Passed | 124/124 passed (`pytest` with 92% coverage, 0 skipped) |
+| Backend tests | Passed | 130/130 passed (`pytest` with 92% coverage, 0 skipped) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
 | Database migrations | Passed | `0006_knowledge_graph` applied to dev & test DBs with zero drift |
