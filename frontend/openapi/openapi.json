@@ -1409,6 +1409,16 @@
             },
             "description": "Session or source not found or access denied."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1511,6 +1521,16 @@
             },
             "description": "Session or source not found or access denied."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1604,6 +1624,16 @@
               }
             },
             "description": "Session or source not found or access denied."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
           },
           "422": {
             "content": {
@@ -1711,6 +1741,16 @@
             },
             "description": "Session or source not found or access denied."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1816,6 +1856,16 @@
               }
             },
             "description": "Session or source not found or access denied."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
           },
           "422": {
             "content": {
@@ -1933,6 +1983,16 @@
             },
             "description": "Session or source not found or access denied."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2048,6 +2108,16 @@
               }
             },
             "description": "Session or source not found or access denied."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
           },
           "422": {
             "content": {

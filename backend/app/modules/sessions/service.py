@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -211,6 +211,12 @@ class SessionService:
                 user_profile=profile_resp,
             )
 
+        if teaching_session.status == "evaluating":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Session evaluation is already in progress.",
+            )
+
         rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
         if rubric is None:
             raise HTTPException(
@@ -218,14 +224,22 @@ class SessionService:
                 detail="Source rubric was not found.",
             )
 
+        session_source_id = teaching_session.source_id
+
+        acquired = await self.repository.try_begin_evaluation(session_id, owner_subject)
+        if not acquired:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Session evaluation is already in progress.",
+            )
+
+        # Commit evaluating status so concurrent requests see status == "evaluating"
+        await self.session.commit()
+
         turns_data: list[dict[str, Any]] = [
             {"role": t.role, "content": t.content, "flagged_jargon": t.flagged_jargon}
             for t in turns
         ]
-
-        # Close read transaction before external Groq call
-        if self.session.in_transaction():
-            await self.session.commit()
 
         # Step 2: External LLM Calls — BEFORE staging any writes on self.session
         try:
@@ -238,34 +252,52 @@ class SessionService:
                 common_misconceptions=rubric.common_misconceptions,
                 turns=turns_data,
             )
-        except GroqServiceError as err:
-            raise HTTPException(
-                status_code=err.status_code,
-                detail=err.message,
-            ) from err
 
-        xp_awarded = max(20, evaluation.overall_score) + (
-            50 if evaluation.overall_score >= 70 else 0
-        )
-        evaluated_at = datetime.now(UTC)
+            xp_awarded = max(20, evaluation.overall_score) + (
+                50 if evaluation.overall_score >= 70 else 0
+            )
+            evaluated_at = datetime.now(UTC)
 
-        # Call record_session_evaluation_in_graph: external graph synthesis finishes before mutating session/profile
-        mastered_count = await record_session_evaluation_in_graph(
-            self.session,
-            self.groq_client,
-            owner_subject=owner_subject,
-            source_id=teaching_session.source_id,
-            session_id=teaching_session.id,
-            concept_name=rubric.title,
-            domain=rubric.domain,
-            overall_score=evaluation.overall_score,
-            accuracy_score=evaluation.accuracy_score,
-            covered_points=evaluation.covered_points,
-            missed_points=evaluation.missed_points,
-            feedback_summary=evaluation.feedback_summary,
-        )
+            # Call record_session_evaluation_in_graph: external graph synthesis finishes before mutating session/profile
+            mastered_count = await record_session_evaluation_in_graph(
+                self.session,
+                self.groq_client,
+                owner_subject=owner_subject,
+                source_id=session_source_id,
+                session_id=session_id,
+                concept_name=rubric.title,
+                domain=rubric.domain,
+                overall_score=evaluation.overall_score,
+                accuracy_score=evaluation.accuracy_score,
+                covered_points=evaluation.covered_points,
+                missed_points=evaluation.missed_points,
+                feedback_summary=evaluation.feedback_summary,
+            )
+        except Exception as exc:
+            await self.session.execute(
+                update(TeachingSession)
+                .where(
+                    TeachingSession.id == session_id,
+                    TeachingSession.owner_subject == owner_subject,
+                )
+                .values(status="active", updated_at=datetime.now(UTC))
+            )
+            await self.session.commit()
+            if isinstance(exc, GroqServiceError):
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail=exc.message,
+                ) from exc
+            raise
 
         # Step 3: Atomic DB Writes
+        teaching_session = await self.repository.get_session_for_owner(session_id, owner_subject)
+        if teaching_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Teaching session was not found.",
+            )
+
         teaching_session.status = "completed"
         teaching_session.accuracy_score = evaluation.accuracy_score
         teaching_session.clarity_score = evaluation.clarity_score

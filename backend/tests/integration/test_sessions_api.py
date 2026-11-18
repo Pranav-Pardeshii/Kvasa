@@ -3,10 +3,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient
+from app.modules.sessions.models import TeachingSession
 
 pytestmark = pytest.mark.skipif(
     not Settings().test_database_url,
@@ -337,6 +339,45 @@ async def test_evaluate_session_idempotent(source_context: Any) -> None:
     assert (
         data1["user_profile"]["sessions_completed"] == data2["user_profile"]["sessions_completed"]
     )
+
+
+async def test_evaluate_session_in_progress_returns_409_conflict(
+    source_context: Any,
+) -> None:
+    client = source_context.client
+    session_factory = getattr(source_context.application.state, "session_factory", None)
+    assert session_factory is not None
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert create_res.status_code == 201
+    session_id = create_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the concept thoroughly with causal claims."},
+    )
+
+    # Transition session directly to evaluating state to simulate concurrent processing
+    async with session_factory() as db_session:
+        await db_session.execute(
+            update(TeachingSession)
+            .where(TeachingSession.id == session_id)
+            .values(status="evaluating")
+        )
+        await db_session.commit()
+
+    # Attempt evaluate while evaluating -> HTTP 409 Conflict
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 409
+    assert eval_res.headers.get("content-type") == "application/problem+json"
+    problem = eval_res.json()
+    assert problem["status"] == 409
+    assert problem["code"] == "resource_conflict"
+    assert "in progress" in problem["detail"].lower()
 
 
 async def test_evaluate_session_cross_user_isolation(source_context: Any) -> None:
