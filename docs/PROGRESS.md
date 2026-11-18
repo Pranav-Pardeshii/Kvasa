@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Phase 3 Complete — Evaluation Concurrency Locking, Unified Frontend API Client, UI Token Completion & Production Readiness
-- **Current milestone:** Phase 3: Evaluation Concurrency Locking, Unified Frontend API Client & Production Readiness
+- **Current status:** Phase 4 Complete — Impeccable Distill & Duolingo-Grade Focused UI Overhaul
+- **Current milestone:** Phase 4: Impeccable Distill & Duolingo-Grade Focused UI Overhaul
 - **Last updated:** 2026-11-18
 - **Current branch:** main
 
@@ -17,9 +17,9 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Phase 3 execution: Evaluation concurrency locking, unified frontend HTTP client, UI token completion, production containerization, and full-journey E2E integration test.
+**Current objective:** Phase 4 execution: Purge developer slop & box-inside-a-box syndrome; implement clean desktop left-rail workspace navigation; deliver full-viewport distraction-free lesson layout in Teaching Studio; transition typography to Plus Jakarta Sans and palette to crisp neutral zinc-obsidian (`#09090B`).
 
-**Overall implementation state:** All 4 slices plus deep audit hardening pass, Phase 1 (OpenAPI Contract Sync & Hardening), Phase 2 (Abuse Protection & Rate Limiting), and Phase 3 (Concurrency Locking, Unified API Client, Design Token Alignment & E2E Validation) are 100% complete and verified. Implemented atomic evaluation lock (`try_begin_evaluation`) in `SessionRepository` and enforced the `[active] -> [evaluating] -> [completed]` state machine with HTTP 409 Conflict handling and automatic rollback to `active` on upstream Groq failure. Extracted unified `apiRequest<T>` client in `frontend/src/lib/api/client.ts` respecting `VITE_API_BASE_URL` with unit test suite. Fixed stale `userProfile` telemetry and session reset in `TeachingStudio`. Brought `source-ingest-form.tsx`, `my-sources.tsx`, `student-brain-meter.tsx`, and `sources-page.tsx` into 100% Cognitive Studio visual alignment. Added production `backend/Dockerfile` with non-root user and root `.dockerignore`. Authored comprehensive `test_full_journey_e2e.py` verifying all 5 user journeys end-to-end against PostgreSQL. All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 38 frontend tests (0 skipped, 0 errors).
+**Overall implementation state:** All 4 core slices plus audit hardening, Phase 1 (OpenAPI Contract Sync), Phase 2 (Rate Limiting), Phase 3 (Concurrency & E2E Validation), and Phase 4 (Impeccable Distill & UI Overhaul) are 100% complete and verified. Replaced redundant workspace double headers with a clean 2-column desktop app shell in `sources-page.tsx` featuring a left navigation rail with brand logo, 5 navigation items, Student XP/Level telemetry, and sign out. Delivered full-viewport distraction-free lesson mode in `teaching-studio.tsx` with zero telemetry sidebar boxes, an unboxed conversation stream directly on the canvas, and a single-border composer dock with transparent borderless textarea. Purged all `01 //` and `"Hidden Rubric Ready"` developer text from `curated-feed.tsx`. Loaded `Plus Jakarta Sans`, `Newsreader`, and `JetBrains Mono` in `index.html`. Transformed color tokens in `styles.css` to crisp neutral zinc-obsidian (`#09090B` canvas, `#121215` panel, `#18181B` surface, `#27272A` borders, `#10B981` Emerald primary actions). All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 38 frontend tests (0 skipped, 0 errors).
 
 ## 3. Completed Milestones
 
@@ -39,44 +39,43 @@
 | Phase 1: OpenAPI Contract Sync, Error & CORS Hardening, and Automated Drift Gate | Completed | `python scripts/check.py` passed (124 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
 | Phase 2: Abuse Protection & Per-Principal Rate Limiting on AI Endpoints | Completed | `python scripts/check.py` passed (130 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
 | Phase 3: Evaluation Concurrency Locking, Unified Client, UI Completion & E2E Validation | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
+| Phase 4: Impeccable Distill & Duolingo-Grade Focused UI Overhaul | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Phase 3 Complete (Evaluation Concurrency Locking, Unified Frontend API Client, UI Token Completion & Production Readiness).
-- **Objective:** Atomic evaluation state machine with HTTP 409 conflict detection; unified frontend API client with RFC 9457 error extraction; live telemetry propagation in TeachingStudio; Cognitive Studio design token completion; production Dockerfile; and full 5-stage user journey E2E test.
+- **Active task:** Phase 4 Complete (Impeccable Distill & Duolingo-Grade Focused UI Overhaul).
+- **Objective:** Zero box-inside-a-box clutter; left-rail app shell; full-viewport distraction-free lesson layout; crisp zinc-obsidian typography & palette; full 38/38 Vitest and 132/132 pytest compatibility.
 - **Relevant files:**
-  - `backend/app/modules/sessions/repository.py`
-  - `backend/app/modules/sessions/service.py`
-  - `backend/app/modules/sessions/router.py`
-  - `frontend/openapi/openapi.json`
-  - `frontend/src/lib/api/client.ts`
-  - `frontend/src/lib/api/client.test.ts`
-  - `frontend/src/features/sources/api/sources-api.ts`
-  - `frontend/src/features/sessions/api/sessions-api.ts`
-  - `frontend/src/features/knowledge-graph/api/graph-api.ts`
-  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
-  - `frontend/src/features/sessions/components/student-brain-meter.tsx`
+  - `frontend/index.html`
+  - `frontend/src/styles.css`
+  - `frontend/src/features/sources/pages/sources-page.tsx`
+  - `frontend/src/features/sources/components/curated-feed.tsx`
+  - `frontend/src/features/sources/components/editorial-reader.tsx`
   - `frontend/src/features/sources/components/my-sources.tsx`
   - `frontend/src/features/sources/components/source-ingest-form.tsx`
-  - `frontend/src/features/sources/pages/sources-page.tsx`
-  - `.dockerignore`
-  - `backend/Dockerfile`
-  - `backend/tests/integration/test_sessions_api.py`
-  - `backend/tests/integration/test_full_journey_e2e.py`
+  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
+  - `frontend/src/features/sessions/components/student-brain-meter.tsx`
+  - `frontend/src/features/sessions/components/chat-dialogue.tsx`
+  - `frontend/src/features/sessions/components/studio-input.tsx`
+  - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
+  - `frontend/src/features/sessions/components/session-history.tsx`
+  - `frontend/src/features/auth/auth-panel.tsx`
+  - `frontend/src/features/knowledge-graph/components/knowledge-graph-canvas.tsx`
+  - `.agents/context/DESIGN.md`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
 ## 5. Immediate Next Actions
 
-1. Perform end-to-end user acceptance testing across the full product journey.
-2. Prepare deployment configurations and production validation.
+1. Perform end-to-end user acceptance testing across the full product journey in staging/production.
+2. Prepare final deployment pipeline and production hosting validation.
 
 ## 6. Known Issues and Blockers
 
 | Issue | Impact | Status | Next action |
 |---|---|---|---|
-| None recorded | — | Active | All slices verified |
+| None recorded | — | Active | All phases verified |
 
 ## 7. Outstanding Decisions
 
@@ -88,8 +87,8 @@
 
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Passed | 31/31 tests passed (`vitest run`) |
-| Backend tests | Passed | 130/130 passed (`pytest` with 92% coverage, 0 skipped) |
+| Frontend tests | Passed | 38/38 tests passed (`vitest run`) |
+| Backend tests | Passed | 132/132 passed (`pytest` with 92% coverage, 0 skipped) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
 | Database migrations | Passed | `0006_knowledge_graph` applied to dev & test DBs with zero drift |
