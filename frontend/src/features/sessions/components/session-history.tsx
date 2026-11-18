@@ -55,7 +55,7 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
     return (
       <div className="flex flex-col items-center justify-center p-16 space-y-4">
         <Loader2 className="w-8 h-8 text-[#10B981] animate-spin" />
-        <span className="font-mono text-xs uppercase tracking-widest text-[#A1A1AA]">
+        <span className="font-sans text-xs uppercase tracking-widest text-[#A1A1AA]">
           Loading Teaching History...
         </span>
       </div>
@@ -75,7 +75,7 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
         <button
           type="button"
           onClick={() => void refetch()}
-          className="px-4 py-2 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-xs font-mono uppercase tracking-wider transition-colors"
+          className="px-4 py-2 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-xs font-sans transition-colors"
         >
           Retry
         </button>
@@ -119,7 +119,7 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
             Review past Socratic dialogues, inspection scorecards, and resume in-progress sessions.
           </p>
         </div>
-        <div className="font-mono text-xs text-[#A1A1AA] bg-[#121215] border border-[#27272A] px-3 py-1.5 rounded-lg">
+        <div className="font-sans text-xs text-[#A1A1AA] bg-[#121215] border border-[#27272A] px-3 py-1.5 rounded-lg">
           {sessions.length} session{sessions.length === 1 ? "" : "s"} listed
         </div>
       </header>
@@ -137,24 +137,24 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
             >
               <div className="space-y-2 flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-[#18181B] text-[#A1A1AA] border border-[#27272A] rounded">
+                  <span className="px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider bg-[#18181B] text-[#A1A1AA] border border-[#27272A] rounded">
                     {session.domain ?? "tech"}
                   </span>
 
                   {isCompleted ? (
                     isMastered ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
                         <CheckCircle2 className="w-3 h-3" />
                         <span>Mastered • {score}/100</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
                         <Scale className="w-3 h-3" />
                         <span>Evaluated • {score}/100</span>
                       </span>
                     )
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
                       <HelpCircle className="w-3 h-3" />
                       <span>In Progress • {session.comprehension_stage.replace(/_/g, " ")}</span>
                     </span>
@@ -213,18 +213,18 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
             type="button"
             disabled={offset === 0}
             onClick={() => setOffset((prev) => Math.max(0, prev - pageSize))}
-            className="px-4 py-2 text-xs font-mono uppercase tracking-wider bg-[#121215] border border-[#27272A] text-[#FAFAFA] hover:bg-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
+            className="px-4 py-2 text-xs font-sans font-medium bg-[#121215] border border-[#27272A] text-[#FAFAFA] hover:bg-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
           >
             Previous
           </button>
-          <span className="text-xs font-mono text-[#71717A]">
+          <span className="text-xs font-sans text-[#71717A]">
             Page {Math.floor(offset / pageSize) + 1}
           </span>
           <button
             type="button"
             disabled={!hasMore}
             onClick={() => setOffset((prev) => prev + pageSize)}
-            className="px-4 py-2 text-xs font-mono uppercase tracking-wider bg-[#121215] border border-[#27272A] text-[#FAFAFA] hover:bg-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
+            className="px-4 py-2 text-xs font-sans font-medium bg-[#121215] border border-[#27272A] text-[#FAFAFA] hover:bg-[#18181B] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
           >
             Next
           </button>
