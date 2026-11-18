@@ -150,13 +150,15 @@ export function SourcesPage() {
 
   if (!configured) {
     return (
-      <main className="page-shell bg-[#0B0F17] text-white">
-        <section className="setup-panel p-8 bg-[#111827] border border-slate-800 rounded-2xl max-w-lg mx-auto">
-          <h1 className="text-2xl font-bold text-white mb-2">Supabase Configuration Required</h1>
-          <p className="text-sm text-slate-400">
-            Configure <code className="text-blue-400">VITE_SUPABASE_URL</code> and{" "}
-            <code className="text-blue-400">VITE_SUPABASE_PUBLISHABLE_KEY</code> in your environment
-            to run Kvasa.
+      <main className="page-shell bg-[#0B0F17] text-[#F9FAFB]">
+        <section className="setup-panel p-8 bg-[#111827] border border-[#374151] rounded-2xl max-w-lg mx-auto">
+          <h1 className="text-2xl font-bold text-[#F9FAFB] mb-2 font-serif">
+            Supabase Configuration Required
+          </h1>
+          <p className="text-sm text-[#9CA3AF]">
+            Configure <code className="text-[#3B82F6]">VITE_SUPABASE_URL</code> and{" "}
+            <code className="text-[#3B82F6]">VITE_SUPABASE_PUBLISHABLE_KEY</code> in your
+            environment to run Kvasa.
           </p>
         </section>
       </main>
@@ -165,22 +167,22 @@ export function SourcesPage() {
 
   if (loading) {
     return (
-      <main className="page-shell bg-[#0B0F17] text-white flex items-center justify-center min-h-screen">
-        <p className="text-sm text-slate-400">Initializing Cognitive Studio...</p>
+      <main className="page-shell bg-[#0B0F17] text-[#F9FAFB] flex items-center justify-center min-h-screen">
+        <p className="text-sm text-[#9CA3AF] font-mono">Initializing Cognitive Studio...</p>
       </main>
     );
   }
 
   if (!session) {
     return (
-      <main className="page-shell bg-[#0B0F17] text-white flex items-center justify-center min-h-screen p-6">
+      <main className="page-shell bg-[#0B0F17] text-[#F9FAFB] flex items-center justify-center min-h-screen p-6">
         <div className="w-full max-w-md space-y-6">
           <div className="text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-12 h-12 bg-blue-600/10 border border-blue-500/20 rounded-xl text-blue-400 mb-2">
+            <div className="inline-flex items-center justify-center w-12 h-12 bg-[#3B82F6]/10 border border-[#3B82F6]/20 rounded-xl text-[#3B82F6] mb-2">
               <GraduationCap className="w-6 h-6" />
             </div>
-            <h1 className="text-3xl font-bold tracking-tight text-white font-serif">Kvasa</h1>
-            <p className="text-xs text-slate-400">Open-Source Learn-by-Teaching AI Platform</p>
+            <h1 className="text-3xl font-bold tracking-tight text-[#F9FAFB] font-serif">Kvasa</h1>
+            <p className="text-xs text-[#9CA3AF]">Open-Source Learn-by-Teaching AI Platform</p>
           </div>
           <AuthPanel />
         </div>
@@ -298,15 +300,15 @@ export function SourcesPage() {
         ) : (
           <>
             {/* Top Navigation Tabs */}
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+            <div className="flex items-center justify-between border-b border-[#374151] pb-4">
               <nav className="flex space-x-2" aria-label="Sources Workspace Tabs">
                 <button
                   type="button"
                   onClick={() => setActiveTab("curated")}
                   className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
                     activeTab === "curated"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                      ? "bg-[#3B82F6] text-white shadow-sm"
+                      : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
                   }`}
                 >
                   <BookOpen className="w-4 h-4" />
@@ -318,8 +320,8 @@ export function SourcesPage() {
                   onClick={() => setActiveTab("my-sources")}
                   className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
                     activeTab === "my-sources"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                      ? "bg-[#3B82F6] text-white shadow-sm"
+                      : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
                   }`}
                 >
                   <Library className="w-4 h-4" />
@@ -331,20 +333,21 @@ export function SourcesPage() {
                   onClick={() => setActiveTab("ingest")}
                   className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
                     activeTab === "ingest"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                      ? "bg-[#3B82F6] text-white shadow-sm"
+                      : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
                   }`}
                 >
                   <Import className="w-4 h-4" />
                   <span>Ingest Source</span>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setActiveTab("knowledge-graph")}
                   className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
                     activeTab === "knowledge-graph"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                      ? "bg-[#3B82F6] text-white shadow-sm"
+                      : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
                   }`}
                 >
                   <Network className="w-4 h-4" />
@@ -356,8 +359,8 @@ export function SourcesPage() {
                   onClick={() => setActiveTab("session-history")}
                   className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-all ${
                     activeTab === "session-history"
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                      ? "bg-[#3B82F6] text-white shadow-sm"
+                      : "text-[#9CA3AF] hover:text-[#F9FAFB] hover:bg-[#1F2937]"
                   }`}
                 >
                   <Clock className="w-4 h-4" />
@@ -366,7 +369,7 @@ export function SourcesPage() {
               </nav>
 
               {(readingLoading || teachingLoading) && (
-                <span className="text-xs text-blue-400 animate-pulse">
+                <span className="text-xs text-[#3B82F6] animate-pulse">
                   {teachingLoading ? "Launching Teaching Studio..." : "Opening article..."}
                 </span>
               )}

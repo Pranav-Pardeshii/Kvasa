@@ -21,7 +21,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 1",
     description: "Unfamiliar with the core concepts. Needs plain, jargon-free analogies.",
     percentage: 25,
-    badgeClass: "bg-rose-950/60 text-rose-300 border-rose-800/80",
+    badgeClass: "bg-[#F43F5E]/15 text-[#F43F5E] border-[#E11D48]/50",
     icon: HelpCircle,
   },
   grasping_basics: {
@@ -29,7 +29,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 2",
     description: "Understands the broad metaphor. Looking for how the pieces connect.",
     percentage: 50,
-    badgeClass: "bg-amber-950/60 text-amber-300 border-amber-800/80",
+    badgeClass: "bg-[#F59E0B]/15 text-[#F59E0B] border-[#D97706]/50",
     icon: Lightbulb,
   },
   probing_mechanisms: {
@@ -37,7 +37,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 3",
     description: "Probing causal chains, edge cases, and failure modes under the hood.",
     percentage: 75,
-    badgeClass: "bg-blue-950/60 text-blue-300 border-blue-800/80",
+    badgeClass: "bg-[#3B82F6]/15 text-[#3B82F6] border-[#2563EB]/50",
     icon: Cpu,
   },
   ready_for_evaluation: {
@@ -45,7 +45,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 4",
     description: "Concepts are clear and coherent without jargon crutches. Ready for scoring.",
     percentage: 100,
-    badgeClass: "bg-emerald-950/60 text-emerald-300 border-emerald-800/80",
+    badgeClass: "bg-[#10B981]/15 text-[#10B981] border-[#059669]/50",
     icon: CheckCircle2,
   },
 };
@@ -64,7 +64,7 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
 
   return (
     <div
-      className="p-4 bg-[#111827] border border-slate-800 rounded-xl shadow-md space-y-3"
+      className="p-4 bg-[#111827] border border-[#374151] rounded-xl shadow-md space-y-3"
       role="region"
       aria-label="Student Brain Meter"
     >
@@ -77,7 +77,7 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
         </div>
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#9CA3AF]">
               Student Brain
             </span>
             <span
@@ -86,7 +86,7 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
               {current.label}
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">{current.description}</p>
+          <p className="text-xs text-[#9CA3AF] mt-0.5">{current.description}</p>
         </div>
       </div>
 
@@ -98,11 +98,11 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
             const isCompleted = idx < currentIdx;
             const isCurrent = idx === currentIdx;
 
-            let barColor = "bg-slate-800";
+            let barColor = "bg-[#1F2937]";
             if (isCompleted) {
-              barColor = "bg-blue-600";
+              barColor = "bg-[#3B82F6]";
             } else if (isCurrent) {
-              barColor = isReady ? "bg-emerald-500 animate-pulse" : "bg-blue-500";
+              barColor = isReady ? "bg-[#10B981] animate-pulse" : "bg-[#3B82F6]";
             }
 
             return (
@@ -110,7 +110,7 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
                 <div className={`h-1.5 rounded-full transition-all duration-300 ${barColor}`} />
                 <span
                   className={`block text-[10px] font-mono text-center truncate ${
-                    isCurrent ? "text-slate-200 font-medium" : "text-slate-500"
+                    isCurrent ? "text-[#F9FAFB] font-medium" : "text-[#6B7280]"
                   }`}
                 >
                   {STAGE_CONFIG[s].shortLabel}
@@ -125,7 +125,7 @@ export function StudentBrainMeter({ stage, onEvaluateClick }: StudentBrainMeterP
         <button
           type="button"
           onClick={onEvaluateClick}
-          className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-md transition-colors"
+          className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white rounded-lg shadow-md transition-colors"
         >
           <CheckCircle2 className="w-3.5 h-3.5" />
           <span>Evaluate Session</span>
