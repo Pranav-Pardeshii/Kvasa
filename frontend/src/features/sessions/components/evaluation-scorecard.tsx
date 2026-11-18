@@ -27,6 +27,14 @@ export function EvaluationScorecard({
   onViewTranscript,
 }: EvaluationScorecardProps) {
   const isMastered = evaluation.overall_score >= 70;
+  const totalPillars = evaluation.total_pillars ?? 0;
+  const pillarVerdicts = evaluation.pillar_verdicts ?? [];
+  const masteredCount =
+    pillarVerdicts.length > 0
+      ? pillarVerdicts.filter((v) => v.status === "mastered").length
+      : isMastered
+        ? totalPillars
+        : 0;
 
   const getScoreColor = (score: number): string => {
     if (score >= 70) return "#10B981";
@@ -79,7 +87,22 @@ export function EvaluationScorecard({
         </div>
 
         {/* Score & Progression Badges */}
-        <div className="flex items-center gap-5 shrink-0">
+        <div className="flex flex-wrap items-center gap-5 shrink-0">
+          {totalPillars > 0 && (
+            <>
+              <div className="text-right">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717A] block">
+                  Pillars Mastered
+                </span>
+                <span className="font-mono text-2xl sm:text-3xl font-bold text-[#FAFAFA]">
+                  {masteredCount}
+                  <span className="text-sm text-[#71717A]">/{totalPillars}</span>
+                </span>
+              </div>
+              <div className="h-10 w-px bg-[#27272A] hidden sm:block" />
+            </>
+          )}
+
           <div className="text-right">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717A] block">
               Overall Score
@@ -162,7 +185,68 @@ export function EvaluationScorecard({
         </p>
       </section>
 
-      {/* 4. Qualitative Breakdown (Covered vs Missed Points) */}
+      {/* 4. Concept Pillar Breakdown */}
+      {pillarVerdicts.length > 0 && (
+        <section
+          className="bg-[#121215] border border-[#27272A] rounded-2xl p-6 shadow-lg space-y-4"
+          aria-label="Concept Pillar Breakdown"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-[#27272A] pb-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
+              <h3 className="font-sans text-xs uppercase tracking-wider text-[#A1A1AA] font-semibold">
+                Concept Pillar Breakdown
+              </h3>
+            </div>
+            <span className="text-xs text-[#71717A] font-mono">
+              {masteredCount} / {totalPillars} Mastered
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#27272A]">
+            {pillarVerdicts.map((v) => {
+              const statusBadge =
+                v.status === "mastered"
+                  ? "bg-[#10B981]/15 text-[#10B981] border-[#10B981]/30"
+                  : v.status === "partial"
+                    ? "bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/30"
+                    : "bg-[#F43F5E]/15 text-[#F43F5E] border-[#F43F5E]/30";
+              const statusLabel =
+                v.status === "mastered"
+                  ? "Mastered"
+                  : v.status === "partial"
+                    ? "Partial"
+                    : "Missed";
+
+              return (
+                <div
+                  key={v.pillar_index}
+                  className="py-3.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-start justify-between gap-2"
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-mono text-[#71717A]">
+                        Pillar {v.pillar_index + 1}
+                      </span>
+                      <h4 className="text-sm font-medium text-[#FAFAFA]">{v.pillar_name}</h4>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border ${statusBadge}`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    {v.reason && (
+                      <p className="text-xs text-[#A1A1AA] font-sans leading-relaxed">{v.reason}</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 5. Qualitative Breakdown (Covered vs Missed Points) */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Covered Points */}
         <div className="bg-[#121215] border border-[#27272A] rounded-2xl p-6 space-y-4 shadow-lg">
@@ -172,14 +256,21 @@ export function EvaluationScorecard({
               Covered Mechanisms ({evaluation.covered_points.length})
             </h3>
           </div>
-          <ul className="space-y-2.5">
-            {evaluation.covered_points.map((point, idx) => (
-              <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-[#FAFAFA]">
-                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
+          {evaluation.covered_points.length === 0 ? (
+            <p className="text-xs text-[#71717A] italic">None recorded in this session.</p>
+          ) : (
+            <ul className="space-y-2.5">
+              {evaluation.covered_points.map((point, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2.5 text-xs sm:text-sm text-[#FAFAFA]"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Missed Points */}
@@ -190,18 +281,27 @@ export function EvaluationScorecard({
               Missed Opportunities & Gaps ({evaluation.missed_points.length})
             </h3>
           </div>
-          <ul className="space-y-2.5">
-            {evaluation.missed_points.map((point, idx) => (
-              <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-[#FAFAFA]">
-                <XCircle className="w-4 h-4 text-[#F43F5E] shrink-0 mt-0.5" />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
+          {evaluation.missed_points.length === 0 ? (
+            <p className="text-xs text-[#10B981] font-medium">
+              No gaps identified. Complete coverage!
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {evaluation.missed_points.map((point, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2.5 text-xs sm:text-sm text-[#FAFAFA]"
+                >
+                  <XCircle className="w-4 h-4 text-[#F43F5E] shrink-0 mt-0.5" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </section>
 
-      {/* 5. Footer Actions */}
+      {/* 6. Footer Actions */}
       <footer className="pt-4 flex flex-wrap items-center justify-center gap-3">
         {onViewInGraph && (
           <button
@@ -228,7 +328,9 @@ export function EvaluationScorecard({
           className="flex items-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-sm font-medium transition-colors active:scale-[0.98]"
         >
           <RotateCcw className="w-4 h-4" />
-          <span>Retry Teaching</span>
+          <span>
+            {!isMastered && totalPillars > 0 ? "Continue & Master Remaining" : "Retry Teaching"}
+          </span>
         </button>
         <button
           type="button"

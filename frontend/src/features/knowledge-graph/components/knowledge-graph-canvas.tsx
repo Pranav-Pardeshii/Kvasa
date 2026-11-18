@@ -610,7 +610,7 @@ export function KnowledgeGraphCanvas({
             </div>
 
             {/* Status & Score Pills */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
                   selectedNode.status === "mastered"
@@ -633,6 +633,13 @@ export function KnowledgeGraphCanvas({
               <span className="font-mono text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
                 {selectedNode.mastery_score}% Mastery
               </span>
+
+              {(selectedNode.total_pillars ?? 0) > 0 && (
+                <span className="font-mono text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
+                  {selectedNode.mastered_pillar_indices?.length ?? 0} / {selectedNode.total_pillars}{" "}
+                  Pillars
+                </span>
+              )}
             </div>
 
             {/* Summary */}
@@ -693,7 +700,11 @@ export function KnowledgeGraphCanvas({
                 className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Teach / Reinforce Concept</span>
+                <span>
+                  {selectedNode.status === "mastered"
+                    ? "Reinforce Concept"
+                    : "Continue & Reinforce"}
+                </span>
               </button>
             </div>
           )}

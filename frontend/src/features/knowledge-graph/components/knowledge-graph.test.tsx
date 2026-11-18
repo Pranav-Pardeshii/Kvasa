@@ -30,6 +30,8 @@ const MOCK_GRAPH_DATA: KnowledgeGraphResponse = {
       status: "mastered",
       summary: "Decomposes distributed consensus into leader election and log replication.",
       mastery_score: 85,
+      mastered_pillar_indices: [0, 1, 2, 3],
+      total_pillars: 4,
       created_at: "2026-11-13T10:00:00Z",
       updated_at: "2026-11-13T10:00:00Z",
     },
@@ -42,6 +44,8 @@ const MOCK_GRAPH_DATA: KnowledgeGraphResponse = {
       status: "partial",
       summary: "Achieves distributed agreement across network partitions via dual rounds.",
       mastery_score: 60,
+      mastered_pillar_indices: [0, 1],
+      total_pillars: 3,
       created_at: "2026-11-13T10:05:00Z",
       updated_at: "2026-11-13T10:05:00Z",
     },
@@ -136,14 +140,35 @@ describe("KnowledgeGraphCanvas Component", () => {
         ),
       ).toBeInTheDocument();
       expect(screen.getByText("85% Mastery")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: /teach \/ reinforce concept/i }),
-      ).toBeInTheDocument();
+      expect(screen.getByText("4 / 4 Pillars")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /reinforce concept/i })).toBeInTheDocument();
     });
 
-    // Click Teach / Reinforce Concept CTA
-    await userEvent.click(screen.getByRole("button", { name: /teach \/ reinforce concept/i }));
+    // Click Reinforce Concept CTA
+    await userEvent.click(screen.getByRole("button", { name: /reinforce concept/i }));
     expect(onStartTeaching).toHaveBeenCalledWith("src-1");
+  });
+
+  it("renders X / N Pillars badge and Continue & Reinforce CTA for partial node", async () => {
+    vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
+    const onStartTeaching = vi.fn();
+
+    renderWithClient(<KnowledgeGraphCanvas onStartTeachingSource={onStartTeaching} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Paxos Consensus Protocol")).toBeInTheDocument();
+    });
+
+    fireEvent.pointerDown(screen.getByText("Paxos Consensus Protocol"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("complementary", { name: /node inspector/i })).toBeInTheDocument();
+      expect(screen.getByText("2 / 3 Pillars")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /continue & reinforce/i })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /continue & reinforce/i }));
+    expect(onStartTeaching).toHaveBeenCalledWith("src-2");
   });
 
   it("opens Relationship Inspector Card when clicking an edge (AC-009)", async () => {
