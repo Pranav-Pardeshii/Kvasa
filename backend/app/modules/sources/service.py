@@ -153,6 +153,20 @@ class SourceService:
             common_misconceptions=[str(x) for x in rubric.common_misconceptions or []],
         )
 
+    async def get_rubric_pillars_for_session(
+        self, source_id: UUID, caller_subject: str
+    ) -> list[str]:
+        await self.ensure_curated_sources_seeded()
+        row = await self.repository.get_source_with_rubric(source_id)
+        if row is None:
+            return []
+        source, rubric = row
+        if not source.is_curated and source.owner_subject != caller_subject:
+            return []
+        if rubric is None:
+            return []
+        return [str(x) for x in rubric.core_concepts or []]
+
     async def create(self, owner_subject: str, data: SourceCreate) -> SourceResponse:
         # Note: External HTTP calls occur outside of any active DB transaction
         title: str

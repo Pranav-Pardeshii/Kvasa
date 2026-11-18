@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Phase 4.1 Complete — UI Surgical Fix, Mobile Responsiveness & Reader Polish
-- **Current milestone:** Phase 4.1: UI Surgical Fix, Mobile Responsiveness & Reader Polish
+- **Current status:** Phase 5A Complete — Path B Backend Pillar-Based Incremental Mastery, Anti-Loop Student AI & Concurrency Hardening
+- **Current milestone:** Phase 5A: Path B Backend Pillar-Based Incremental Mastery, Anti-Loop Student AI & Concurrency Hardening
 - **Last updated:** 2026-11-18
 - **Current branch:** main
 
@@ -17,16 +17,16 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Phase 4.1 execution: Eliminate leftover color/typography drift, resolve nested landmarks and accessibility issues, fix 390x844 mobile layout collisions, protect against input loss in StudioInput, and implement clean inline markdown formatting in EditorialReader without npm dependencies.
+**Current objective:** Phase 5A execution: Implement Path B pillar-based incremental mastery without UI code drift, keeping 1 Concept Node per topic while tracking discrete rubric `core_concepts` pillars across multi-session journeys; integrate anti-loop, finite-closure, and voice-tolerant STT Student AI; harden evaluation transaction concurrency against `PendingRollbackError` and permanent `"evaluating"` session locks; and implement anti-farming XP logic.
 
-**Overall implementation state:** All 4 core slices plus audit hardening, Phase 1 (OpenAPI Contract Sync), Phase 2 (Rate Limiting), Phase 3 (Concurrency & E2E Validation), Phase 4 (Impeccable Distill & UI Overhaul), and Phase 4.1 (UI Surgical Fix, Mobile Responsiveness & Reader Polish) are 100% complete and verified. Eradicated all lingering drift colors (`#0B0F17`, `#111827`, `#374151`, `#3B82F6`, `#F9FAFB`, `#D1D5DB`, `#9CA3AF`, `slate-*`). Demoted AuthPanel to `<h2>` and removed eyebrow labels for strictly one `<h1>` in unauthenticated view. Fixed nested `<main>` landmark defects and ensured `TeachingStudio` properly wraps its views. Added collapsible mobile navigation drawer in `SourcesPage` (`390px` compatible), compact top lesson bar in `TeachingStudio`, and unified responsive top HUD in `KnowledgeGraphCanvas`. Protected `StudioInput` against failed HTTP requests (preserves explanation on 503/429) and stopped audio tracks on unmount. Implemented safe React inline markdown formatting (`**bold**`, `*italic*`, `` `code` ``, numbered lists) without `dangerouslySetInnerHTML`. All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 42 frontend tests (0 skipped, 0 errors).
+**Overall implementation state:** All 4 core slices plus audit hardening, Phase 1 (OpenAPI Contract Sync), Phase 2 (Rate Limiting), Phase 3 (Concurrency & E2E Validation), Phase 4 (Impeccable Distill & UI Overhaul), Phase 4.1 (UI Surgical Fix, Mobile Responsiveness & Reader Polish), and Phase 5A (Path B Backend Incremental Mastery & Anti-Loop Student AI) are 100% complete and verified. Completed migration `0007_pillar_mastery` adding `covered_pillar_indices`, `total_pillars`, and `pillar_verdicts` to `teaching_sessions`, and `mastered_pillar_indices` and `total_pillars` to `concept_nodes` with zero schema drift across dev and test PostgreSQL databases. Updated Student AI with strict anti-repetition rules, phonetic STT distortion tolerance for voice mode, and finite closure prompts. Implemented silent server-side `check_pillar_progress` evaluated concurrently with student turns via `asyncio.gather()`, shielding unmastered rubric concepts from client responses. Added multi-session incremental mastery tracking (`get_node_mastery_progress`), high-water union of mastered pillar indices, and anti-farming XP formulas (`35 * newly_mastered + 50` completion bonus, or `15` participation). Fixed evaluation transaction rollback order (`await self.session.rollback()` before issuing status recovery update) and wrapped Step 3 inside recovery blocks to prevent permanent evaluation lockouts. All 8 quality gates in `python scripts/check.py` pass cleanly with 139 backend tests and 42 frontend tests (0 skipped, 0 errors).
 
 ## 3. Completed Milestones
 
 | Milestone | Status | Verification |
 |---|---|---|
 | Project-specific PRD (`FR-001` to `FR-010`, `AC-001` to `AC-010`) | Completed | Document review (`docs/PRD.md`) |
-| Architecture review & ADRs (`ADR-011` to `ADR-014`) | Completed | Document review (`docs/DECISIONS.md`) |
+| Architecture review & ADRs (`ADR-011` to `ADR-015`) | Completed | Document review (`docs/DECISIONS.md`) |
 | Product & Design context established | Completed | `.agents/context/PRODUCT.md`, `.agents/context/DESIGN.md` |
 | Foundation Quality Gates | Completed | `python scripts/check.py` passed |
 | Slice 1: Sources Ingestion, Curated Feed & Cognitive Studio Reader | Completed | `python scripts/check.py` passed (60 backend tests, 6 frontend tests, 0 skipped) |
@@ -41,61 +41,64 @@
 | Phase 3: Evaluation Concurrency Locking, Unified Client, UI Completion & E2E Validation | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
 | Phase 4: Impeccable Distill & Duolingo-Grade Focused UI Overhaul | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
 | Phase 4.1: UI Surgical Fix, Mobile Responsiveness & Reader Polish | Completed | `python scripts/check.py` passed (132 backend tests, 42 frontend tests, 0 skipped, 92% coverage) |
+| Phase 5A: Path B Backend Pillar-Based Incremental Mastery, Anti-Loop Student AI & Concurrency Hardening | Completed | `python scripts/check.py` passed (139 backend tests, 42 frontend tests, 0 skipped, 91% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Phase 4.1 Complete (UI Surgical Fix, Mobile Responsiveness & Reader Polish).
-- **Objective:** Zero color drift; single `<h1>`; accessible button nodes in inspector; mic cleanup & input preservation; 390x844 responsive drawer & layout; safe inline markdown; full 42/42 Vitest and 132/132 pytest compatibility.
+- **Active task:** Phase 5A Complete (Path B Backend Incremental Mastery, Anti-Loop Student AI, and Evaluation Concurrency Hardening).
+- **Objective:** Zero UI code changes under `frontend/src/`; complete ADR-015 documentation; Alembic migration `0007_pillar_mastery` verified on dev and test DBs; silent pillar progress tracking and anti-loop Student AI; multi-session incremental mastery and anti-farming XP; robust evaluation transaction rollback recovery; OpenAPI contract regenerated; full 139/139 pytest and 42/42 vitest test pass.
 - **Relevant files:**
-  - `frontend/src/features/sources/pages/sources-page.tsx`
-  - `frontend/src/features/sources/components/curated-feed.tsx`
-  - `frontend/src/features/sources/components/editorial-reader.tsx`
-  - `frontend/src/features/sources/components/source-ingest-form.tsx`
-  - `frontend/src/features/sources/components/sources.test.tsx`
-  - `frontend/src/features/sessions/pages/teaching-studio.tsx`
-  - `frontend/src/features/sessions/components/student-brain-meter.tsx`
-  - `frontend/src/features/sessions/components/chat-dialogue.tsx`
-  - `frontend/src/features/sessions/components/studio-input.tsx`
-  - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
-  - `frontend/src/features/sessions/components/session-history.tsx`
-  - `frontend/src/features/sessions/components/sessions.test.tsx`
-  - `frontend/src/features/auth/auth-panel.tsx`
-  - `frontend/src/features/knowledge-graph/components/knowledge-graph-canvas.tsx`
-  - `.agents/context/DESIGN.md`
-  - `docs/PROGRESS.md`
-  - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
-  - `frontend/src/features/sessions/components/session-history.tsx`
-  - `frontend/src/features/auth/auth-panel.tsx`
-  - `frontend/src/features/knowledge-graph/components/knowledge-graph-canvas.tsx`
-  - `.agents/context/DESIGN.md`
+  - `docs/DECISIONS.md`
+  - `docs/PRD.md`
+  - `README.md`
+  - `backend/migrations/versions/0007_pillar_mastery.py`
+  - `backend/app/infrastructure/integrations/ai/rubric_fallback.py`
+  - `backend/app/infrastructure/integrations/ai/prompts.py`
+  - `backend/app/infrastructure/integrations/ai/groq_client.py`
+  - `backend/app/modules/sources/public.py`
+  - `backend/app/modules/sources/service.py`
+  - `backend/app/modules/knowledge_graph/models.py`
+  - `backend/app/modules/knowledge_graph/domain.py`
+  - `backend/app/modules/knowledge_graph/schemas.py`
+  - `backend/app/modules/knowledge_graph/repository.py`
+  - `backend/app/modules/knowledge_graph/service.py`
+  - `backend/app/modules/knowledge_graph/public.py`
+  - `backend/app/modules/sessions/models.py`
+  - `backend/app/modules/sessions/schemas.py`
+  - `backend/app/modules/sessions/service.py`
+  - `backend/tests/conftest.py`
+  - `backend/tests/unit/test_student_ai.py`
+  - `backend/tests/unit/test_judge_ai.py`
+  - `backend/tests/integration/test_sessions_api.py`
+  - `frontend/openapi/openapi.json`
   - `docs/PROGRESS.md`
 - **Current branch:** main
 
 ## 5. Immediate Next Actions
 
-1. Perform end-to-end user acceptance testing across the full product journey in staging/production.
-2. Prepare final deployment pipeline and production hosting validation.
+1. Proceed to Phase 5B (Frontend UI integration of Pillar Coverage Indicators, Voice Tolerance Indicator, and Resumed Session Greetings when authorized).
+2. Perform end-to-end user acceptance testing across multi-session teaching journeys.
 
 ## 6. Known Issues and Blockers
 
 | Issue | Impact | Status | Next action |
 |---|---|---|---|
-| None recorded | — | Active | All phases verified |
+| None recorded | — | Active | All Phase 5A requirements verified |
 
 ## 7. Outstanding Decisions
 
 | Decision | Context | Required action |
 |---|---|---|
-| None recorded | All architecture decisions ADR-011 through ADR-014 accepted in `docs/DECISIONS.md` | Confirmed |
+| ADR-015 | Accepted Path B: Pillar-Based Incremental Mastery & Silent Coverage Tracking | Confirmed in `docs/DECISIONS.md` |
 
 ## 8. Verification Snapshot
 
 | Verification | Last result | Notes |
 |---|---|---|
 | Frontend tests | Passed | 42/42 tests passed (`vitest run`) |
-| Backend tests | Passed | 132/132 passed (`pytest` with 92% coverage, 0 skipped) |
+| Backend tests | Passed | 139/139 passed (`pytest` with 91% coverage, 0 skipped) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |
-| Database migrations | Passed | `0006_knowledge_graph` applied to dev & test DBs with zero drift |
+| Database migrations | Passed | `0007_pillar_mastery` applied to dev & test DBs with zero drift |
 | Production build | Passed | Vite build completed cleanly |

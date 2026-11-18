@@ -96,6 +96,55 @@ async def test_judge_evaluation_high_mastery_with_mock_transport() -> None:
     assert result.accuracy_score >= 70
     assert len(result.covered_points) >= 1
     assert "causal reasoning" in result.feedback_summary.lower()
+    assert len(result.pillar_verdicts) == 2
+    assert all(v.status == "mastered" for v in result.pillar_verdicts)
+
+
+async def test_judge_evaluation_handles_omitted_pillar_indices_fallback() -> None:
+    # Model returns only 1 verdict for 3 core concepts
+    mock_response: dict[str, Any] = {
+        "accuracy_score": 80,
+        "clarity_score": 80,
+        "jargon_simplicity_score": 80,
+        "completeness_score": 80,
+        "overall_score": 80,
+        "covered_points": ["Point A"],
+        "missed_points": ["Point B"],
+        "feedback_summary": "Solid explanation.",
+        "pillar_verdicts": [
+            {
+                "pillar_index": 0,
+                "pillar_name": "Pillar 0",
+                "status": "mastered",
+                "reason": "Clear explanation",
+            }
+        ],
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(mock_response)}}]},
+            request=req,
+        )
+
+    client = GroqClient(api_key="test-key", transport=httpx.MockTransport(handler))
+    result = await client.evaluate_session(
+        source_title="Test Topic",
+        domain="tech",
+        core_concepts=["Pillar 0", "Pillar 1", "Pillar 2"],
+        causal_claims=["Claim 1"],
+        target_jargon=["jargon1"],
+        common_misconceptions=["Misconception 1"],
+        turns=[{"role": "user", "content": "Explanation"}],
+    )
+
+    # Every core concept pillar MUST have a verdict (indices 0, 1, 2)
+    assert len(result.pillar_verdicts) == 3
+    assert result.pillar_verdicts[0].pillar_index == 0
+    assert result.pillar_verdicts[0].status == "mastered"
+    assert result.pillar_verdicts[1].pillar_index == 1
+    assert result.pillar_verdicts[2].pillar_index == 2
 
 
 async def test_judge_evaluation_low_mastery_with_mock_transport() -> None:
