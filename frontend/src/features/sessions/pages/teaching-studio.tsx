@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -88,6 +88,53 @@ export function TeachingStudio({
     completedEvaluation,
   );
   const [showScorecard, setShowScorecard] = useState<boolean>(Boolean(completedEvaluation));
+
+  useEffect(() => {
+    setSessionData(initialSession);
+    setTurns(initialSession.turns ?? []);
+    setStage(initialSession.comprehension_stage ?? "confused");
+    setIsGenerating(false);
+    setIsEvaluating(false);
+    setTurnError(null);
+
+    const completed =
+      initialSession.status === "completed" && initialSession.overall_score !== null
+        ? {
+            session_id: initialSession.id,
+            source_id: initialSession.source_id,
+            status: "completed",
+            mastered: (initialSession.overall_score ?? 0) >= 70,
+            accuracy_score: initialSession.accuracy_score ?? 0,
+            clarity_score: initialSession.clarity_score ?? 0,
+            jargon_simplicity_score: initialSession.jargon_simplicity_score ?? 0,
+            completeness_score: initialSession.completeness_score ?? 0,
+            overall_score: initialSession.overall_score ?? 0,
+            covered_points: initialSession.covered_points ?? [],
+            missed_points: initialSession.missed_points ?? [],
+            feedback_summary: initialSession.feedback_summary ?? "",
+            xp_awarded: initialSession.xp_awarded ?? 0,
+            evaluated_at: initialSession.evaluated_at ?? initialSession.updated_at,
+            user_profile: userProfile ?? {
+              owner_subject: "",
+              xp: 0,
+              student_level: 1,
+              streak_days: 1,
+              sessions_completed: 0,
+              concepts_mastered: 0,
+              xp_to_next_level: 250,
+            },
+          }
+        : null;
+
+    setEvaluation(completed);
+    setShowScorecard(Boolean(completed));
+  }, [initialSession.id]);
+
+  const effectiveEvaluation: SessionEvaluationResponse | null = evaluation
+    ? userProfile && evaluation.user_profile.owner_subject === ""
+      ? { ...evaluation, user_profile: userProfile }
+      : evaluation
+    : null;
 
   const userTurns = turns.filter((t) => t.role === "user");
   const userTurnCount = userTurns.length;
@@ -201,10 +248,10 @@ export function TeachingStudio({
   };
 
   // If session is already evaluated, display the Scorecard
-  if (evaluation && showScorecard) {
+  if (effectiveEvaluation && showScorecard) {
     return (
       <EvaluationScorecard
-        evaluation={evaluation}
+        evaluation={effectiveEvaluation}
         onRetry={() => void handleRetry()}
         onBackToFeed={onBack}
         onViewInGraph={onViewInGraph}
@@ -246,14 +293,14 @@ export function TeachingStudio({
         </div>
 
         {/* Persistent Evaluate / Scorecard Action Button */}
-        {evaluation ? (
+        {effectiveEvaluation ? (
           <button
             type="button"
             onClick={() => setShowScorecard(true)}
             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white rounded-xl shadow-md transition-all active:scale-[0.98]"
           >
             <Scale className="w-3.5 h-3.5" />
-            <span>Scorecard ({evaluation.overall_score}/100)</span>
+            <span>Scorecard ({effectiveEvaluation.overall_score}/100)</span>
           </button>
         ) : (
           <button
@@ -392,7 +439,7 @@ export function TeachingStudio({
                   This session is completed. Review the dialogue above or inspect your evaluation
                   scorecard.
                 </span>
-                {evaluation && (
+                {effectiveEvaluation && (
                   <button
                     type="button"
                     onClick={() => setShowScorecard(true)}
