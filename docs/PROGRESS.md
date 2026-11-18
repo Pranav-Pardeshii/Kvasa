@@ -8,8 +8,8 @@
 
 ## 1. Project Status
 
-- **Current status:** Phase 4 Complete — Impeccable Distill & Duolingo-Grade Focused UI Overhaul
-- **Current milestone:** Phase 4: Impeccable Distill & Duolingo-Grade Focused UI Overhaul
+- **Current status:** Phase 4.1 Complete — UI Surgical Fix, Mobile Responsiveness & Reader Polish
+- **Current milestone:** Phase 4.1: UI Surgical Fix, Mobile Responsiveness & Reader Polish
 - **Last updated:** 2026-11-18
 - **Current branch:** main
 
@@ -17,9 +17,9 @@
 
 **Product:** Kvasa (`kvasa`) — Open-Source Learn-by-Teaching AI Platform.
 
-**Current objective:** Phase 4 execution: Purge developer slop & box-inside-a-box syndrome; implement clean desktop left-rail workspace navigation; deliver full-viewport distraction-free lesson layout in Teaching Studio; transition typography to Plus Jakarta Sans and palette to crisp neutral zinc-obsidian (`#09090B`).
+**Current objective:** Phase 4.1 execution: Eliminate leftover color/typography drift, resolve nested landmarks and accessibility issues, fix 390x844 mobile layout collisions, protect against input loss in StudioInput, and implement clean inline markdown formatting in EditorialReader without npm dependencies.
 
-**Overall implementation state:** All 4 core slices plus audit hardening, Phase 1 (OpenAPI Contract Sync), Phase 2 (Rate Limiting), Phase 3 (Concurrency & E2E Validation), and Phase 4 (Impeccable Distill & UI Overhaul) are 100% complete and verified. Replaced redundant workspace double headers with a clean 2-column desktop app shell in `sources-page.tsx` featuring a left navigation rail with brand logo, 5 navigation items, Student XP/Level telemetry, and sign out. Delivered full-viewport distraction-free lesson mode in `teaching-studio.tsx` with zero telemetry sidebar boxes, an unboxed conversation stream directly on the canvas, and a single-border composer dock with transparent borderless textarea. Purged all `01 //` and `"Hidden Rubric Ready"` developer text from `curated-feed.tsx`. Loaded `Plus Jakarta Sans`, `Newsreader`, and `JetBrains Mono` in `index.html`. Transformed color tokens in `styles.css` to crisp neutral zinc-obsidian (`#09090B` canvas, `#121215` panel, `#18181B` surface, `#27272A` borders, `#10B981` Emerald primary actions). All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 38 frontend tests (0 skipped, 0 errors).
+**Overall implementation state:** All 4 core slices plus audit hardening, Phase 1 (OpenAPI Contract Sync), Phase 2 (Rate Limiting), Phase 3 (Concurrency & E2E Validation), Phase 4 (Impeccable Distill & UI Overhaul), and Phase 4.1 (UI Surgical Fix, Mobile Responsiveness & Reader Polish) are 100% complete and verified. Eradicated all lingering drift colors (`#0B0F17`, `#111827`, `#374151`, `#3B82F6`, `#F9FAFB`, `#D1D5DB`, `#9CA3AF`, `slate-*`). Demoted AuthPanel to `<h2>` and removed eyebrow labels for strictly one `<h1>` in unauthenticated view. Fixed nested `<main>` landmark defects and ensured `TeachingStudio` properly wraps its views. Added collapsible mobile navigation drawer in `SourcesPage` (`390px` compatible), compact top lesson bar in `TeachingStudio`, and unified responsive top HUD in `KnowledgeGraphCanvas`. Protected `StudioInput` against failed HTTP requests (preserves explanation on 503/429) and stopped audio tracks on unmount. Implemented safe React inline markdown formatting (`**bold**`, `*italic*`, `` `code` ``, numbered lists) without `dangerouslySetInnerHTML`. All 8 verification steps in `python scripts/check.py` pass with 132 backend tests and 42 frontend tests (0 skipped, 0 errors).
 
 ## 3. Completed Milestones
 
@@ -40,24 +40,30 @@
 | Phase 2: Abuse Protection & Per-Principal Rate Limiting on AI Endpoints | Completed | `python scripts/check.py` passed (130 backend tests, 31 frontend tests, 0 skipped, 92% coverage) |
 | Phase 3: Evaluation Concurrency Locking, Unified Client, UI Completion & E2E Validation | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
 | Phase 4: Impeccable Distill & Duolingo-Grade Focused UI Overhaul | Completed | `python scripts/check.py` passed (132 backend tests, 38 frontend tests, 0 skipped, 92% coverage) |
+| Phase 4.1: UI Surgical Fix, Mobile Responsiveness & Reader Polish | Completed | `python scripts/check.py` passed (132 backend tests, 42 frontend tests, 0 skipped, 92% coverage) |
 | Deployment validation | Pending | Scheduled next |
 
 ## 4. Current Work
 
-- **Active task:** Phase 4 Complete (Impeccable Distill & Duolingo-Grade Focused UI Overhaul).
-- **Objective:** Zero box-inside-a-box clutter; left-rail app shell; full-viewport distraction-free lesson layout; crisp zinc-obsidian typography & palette; full 38/38 Vitest and 132/132 pytest compatibility.
+- **Active task:** Phase 4.1 Complete (UI Surgical Fix, Mobile Responsiveness & Reader Polish).
+- **Objective:** Zero color drift; single `<h1>`; accessible button nodes in inspector; mic cleanup & input preservation; 390x844 responsive drawer & layout; safe inline markdown; full 42/42 Vitest and 132/132 pytest compatibility.
 - **Relevant files:**
-  - `frontend/index.html`
-  - `frontend/src/styles.css`
   - `frontend/src/features/sources/pages/sources-page.tsx`
   - `frontend/src/features/sources/components/curated-feed.tsx`
   - `frontend/src/features/sources/components/editorial-reader.tsx`
-  - `frontend/src/features/sources/components/my-sources.tsx`
   - `frontend/src/features/sources/components/source-ingest-form.tsx`
+  - `frontend/src/features/sources/components/sources.test.tsx`
   - `frontend/src/features/sessions/pages/teaching-studio.tsx`
   - `frontend/src/features/sessions/components/student-brain-meter.tsx`
   - `frontend/src/features/sessions/components/chat-dialogue.tsx`
   - `frontend/src/features/sessions/components/studio-input.tsx`
+  - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
+  - `frontend/src/features/sessions/components/session-history.tsx`
+  - `frontend/src/features/sessions/components/sessions.test.tsx`
+  - `frontend/src/features/auth/auth-panel.tsx`
+  - `frontend/src/features/knowledge-graph/components/knowledge-graph-canvas.tsx`
+  - `.agents/context/DESIGN.md`
+  - `docs/PROGRESS.md`
   - `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
   - `frontend/src/features/sessions/components/session-history.tsx`
   - `frontend/src/features/auth/auth-panel.tsx`
@@ -87,7 +93,7 @@
 
 | Verification | Last result | Notes |
 |---|---|---|
-| Frontend tests | Passed | 38/38 tests passed (`vitest run`) |
+| Frontend tests | Passed | 42/42 tests passed (`vitest run`) |
 | Backend tests | Passed | 132/132 passed (`pytest` with 92% coverage, 0 skipped) |
 | Type checks | Passed | Backend Pyright (0 errors), Frontend `tsc -b` (0 errors) |
 | Lint checks | Passed | Backend Ruff check & format (clean), Frontend Prettier (clean) |

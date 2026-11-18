@@ -123,7 +123,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-url"
-                className="block font-mono text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
               >
                 Article URL
               </label>
@@ -144,7 +144,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-url-title"
-                className="block font-mono text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
               >
                 Optional Title Override
               </label>
@@ -164,7 +164,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-title"
-                className="block font-mono text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
               >
                 Article Title
               </label>
@@ -182,7 +182,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-content"
-                className="block font-mono text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
               >
                 Content Markdown ({contentMarkdown.length} characters)
               </label>
@@ -202,7 +202,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
         <div>
           <label
             htmlFor="source-domain"
-            className="block font-mono text-xs font-medium text-[#A1A1AA] mb-1.5"
+            className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
           >
             Domain Category
           </label>

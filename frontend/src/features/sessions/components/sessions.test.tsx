@@ -177,6 +177,25 @@ describe("StudioInput", () => {
     const voiceButton = screen.getByRole("button", { name: /Record voice explanation/i });
     expect(voiceButton).toBeInTheDocument();
   });
+
+  it("preserves the user's text when onSendText rejects", async () => {
+    const user = userEvent.setup();
+    const onSendText = vi.fn().mockRejectedValue(new Error("503 Service Unavailable"));
+    const onSendVoice = vi.fn().mockResolvedValue(undefined);
+
+    render(<StudioInput onSendText={onSendText} onSendVoice={onSendVoice} />);
+
+    const textarea = screen.getByLabelText(/Teacher explanation input/i);
+    await user.type(textarea, "Critical explanation that must not be lost on failure.");
+
+    const sendButton = screen.getByRole("button", { name: /Submit teaching explanation/i });
+    await user.click(sendButton);
+
+    expect(onSendText).toHaveBeenCalledWith(
+      "Critical explanation that must not be lost on failure.",
+    );
+    expect(textarea).toHaveValue("Critical explanation that must not be lost on failure.");
+  });
 });
 
 describe("TeachingStudio", () => {

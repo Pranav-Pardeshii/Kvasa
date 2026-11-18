@@ -236,7 +236,7 @@ export function TeachingStudio({
   // If session is already evaluated and scorecard is requested, display Scorecard
   if (effectiveEvaluation && showScorecard) {
     return (
-      <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] px-6 py-8">
+      <main className="min-h-screen bg-[#09090B] text-[#FAFAFA] px-6 py-8">
         <EvaluationScorecard
           evaluation={effectiveEvaluation}
           onRetry={() => void handleRetry()}
@@ -244,7 +244,7 @@ export function TeachingStudio({
           onViewInGraph={onViewInGraph}
           onViewTranscript={() => setShowScorecard(false)}
         />
-      </div>
+      </main>
     );
   }
 
@@ -255,22 +255,23 @@ export function TeachingStudio({
       {/* 1. Top Lesson Bar: Sticky full-width bar with max-w-3xl inner container */}
       <header className="sticky top-0 z-20 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-6 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBack}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#121215] border border-[#27272A] hover:bg-[#18181B] text-[#FAFAFA] rounded-xl transition-colors shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Reader</span>
+              <span className="sm:hidden">Back</span>
+              <span className="hidden sm:inline">Back to Reader</span>
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-[#18181B] text-[#10B981] border border-[#27272A] rounded shrink-0">
                   {sessionData.domain}
                 </span>
-                <h2 className="text-sm font-semibold text-[#FAFAFA] truncate max-w-xs md:max-w-md">
+                <h2 className="text-sm font-semibold text-[#FAFAFA] truncate">
                   {sessionData.source_title}
                 </h2>
               </div>

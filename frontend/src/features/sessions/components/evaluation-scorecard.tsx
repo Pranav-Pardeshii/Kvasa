@@ -119,7 +119,7 @@ export function EvaluationScorecard({
               key={metric.label}
               className="bg-[#121215] border border-[#27272A] rounded-2xl p-5 text-center space-y-3 shadow-lg"
             >
-              <span className="font-mono text-xs uppercase tracking-wider text-[#A1A1AA] block font-medium">
+              <span className="font-sans text-xs uppercase tracking-wider text-[#A1A1AA] block font-medium">
                 {metric.label}
               </span>
               <div className="relative w-20 h-20 mx-auto">
@@ -153,7 +153,7 @@ export function EvaluationScorecard({
       <section className="bg-[#121215] border border-[#27272A] rounded-2xl p-6 shadow-lg space-y-2.5">
         <div className="flex items-center gap-2">
           <Scale className="w-4 h-4 text-[#10B981]" />
-          <h3 className="font-mono text-xs uppercase tracking-wider text-[#A1A1AA] font-semibold">
+          <h3 className="font-sans text-xs uppercase tracking-wider text-[#A1A1AA] font-semibold">
             Judge Synthesis & Cognitive Feedback
           </h3>
         </div>
@@ -168,7 +168,7 @@ export function EvaluationScorecard({
         <div className="bg-[#121215] border border-[#27272A] rounded-2xl p-6 space-y-4 shadow-lg">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
-            <h3 className="font-mono text-xs uppercase tracking-wider text-[#10B981] font-semibold">
+            <h3 className="font-sans text-xs uppercase tracking-wider text-[#10B981] font-semibold">
               Covered Mechanisms ({evaluation.covered_points.length})
             </h3>
           </div>
@@ -186,7 +186,7 @@ export function EvaluationScorecard({
         <div className="bg-[#121215] border border-[#27272A] rounded-2xl p-6 space-y-4 shadow-lg">
           <div className="flex items-center gap-2">
             <XCircle className="w-4 h-4 text-[#F43F5E]" />
-            <h3 className="font-mono text-xs uppercase tracking-wider text-[#F43F5E] font-semibold">
+            <h3 className="font-sans text-xs uppercase tracking-wider text-[#F43F5E] font-semibold">
               Missed Opportunities & Gaps ({evaluation.missed_points.length})
             </h3>
           </div>

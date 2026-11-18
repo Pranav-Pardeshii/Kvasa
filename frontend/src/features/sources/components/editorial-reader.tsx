@@ -8,6 +8,43 @@ interface EditorialReaderProps {
   onStartTeaching?: (article: CuratedSource | SourceDetail) => void;
 }
 
+function renderInlineContent(text: string, isDark: boolean): React.ReactNode[] {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+  const parts = text.split(tokenRegex);
+
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
+      return (
+        <strong key={index} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+      return (
+        <code
+          key={index}
+          className={`px-1.5 py-0.5 rounded font-mono text-xs ${
+            isDark
+              ? "bg-[#18181B] text-[#10B981] border border-[#27272A]"
+              : "bg-zinc-100 text-zinc-800 border border-zinc-200"
+          }`}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length >= 2) {
+      return (
+        <em key={index} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return part;
+  });
+}
+
 export function EditorialReader({ article, onBack, onStartTeaching }: EditorialReaderProps) {
   const [surfaceTheme, setSurfaceTheme] = useState<"dark" | "light">("dark");
   const wordsCount = article.content_markdown.split(/\s+/).filter(Boolean).length;
@@ -20,13 +57,13 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
       className={`min-h-[85vh] rounded-2xl transition-colors duration-200 border ${
         isDark
           ? "bg-[#09090B] text-[#FAFAFA] border-[#27272A]"
-          : "bg-[#FBFBFA] text-slate-800 border-slate-300"
+          : "bg-[#FBFBFA] text-zinc-800 border-zinc-200"
       }`}
     >
       {/* Editorial Reader Toolbar */}
       <header
         className={`sticky top-0 z-10 px-6 py-4 flex items-center justify-between border-b backdrop-blur-md transition-colors ${
-          isDark ? "bg-[#09090B]/90 border-[#27272A]" : "bg-[#FBFBFA]/90 border-slate-200/80"
+          isDark ? "bg-[#09090B]/90 border-[#27272A]" : "bg-[#FBFBFA]/90 border-zinc-200/80"
         }`}
       >
         <button
@@ -35,7 +72,7 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
             isDark
               ? "bg-[#121215] border-[#27272A] text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA]"
-              : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+              : "bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-100"
           }`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -50,7 +87,7 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
             className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
               isDark
                 ? "bg-[#121215] border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
-                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+                : "bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-100"
             }`}
             aria-label={
               isDark ? "Switch to light parchment surface" : "Switch to dark obsidian surface"
@@ -104,7 +141,7 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
 
           <h1
             className={`text-3xl sm:text-4xl font-serif font-bold tracking-tight leading-tight ${
-              isDark ? "text-white" : "text-slate-900"
+              isDark ? "text-white" : "text-zinc-900"
             }`}
           >
             {article.title}
@@ -127,11 +164,11 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
 
         {/* Formatted Markdown Body */}
         <div
-          className={`prose max-w-none space-y-4 leading-relaxed text-base sm:text-lg ${isDark ? "text-[#E4E4E7]" : "text-slate-700"}`}
+          className={`prose max-w-none space-y-4 leading-relaxed text-base sm:text-lg ${isDark ? "text-[#E4E4E7]" : "text-zinc-700"}`}
         >
           {article.content_markdown.split("\n\n").map((block, idx) => {
             const trimmed = block.trim();
-            if (trimmed.startsWith("# ")) {
+            if (!trimmed || trimmed.startsWith("# ")) {
               return null; // Skip main title as it is already in the header
             }
             if (trimmed.startsWith("## ")) {
@@ -139,10 +176,10 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
                 <h2
                   key={idx}
                   className={`text-xl sm:text-2xl font-serif font-semibold mt-8 mb-3 ${
-                    isDark ? "text-white" : "text-slate-900"
+                    isDark ? "text-white" : "text-zinc-900"
                   }`}
                 >
-                  {trimmed.replace(/^##\s+/, "")}
+                  {renderInlineContent(trimmed.replace(/^##\s+/, ""), isDark)}
                 </h2>
               );
             }
@@ -151,10 +188,10 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
                 <h3
                   key={idx}
                   className={`text-lg sm:text-xl font-serif font-semibold mt-6 mb-2 ${
-                    isDark ? "text-white" : "text-slate-900"
+                    isDark ? "text-white" : "text-zinc-900"
                   }`}
                 >
-                  {trimmed.replace(/^###\s+/, "")}
+                  {renderInlineContent(trimmed.replace(/^###\s+/, ""), isDark)}
                 </h3>
               );
             }
@@ -163,12 +200,22 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
               return (
                 <ul key={idx} className="list-disc list-inside space-y-1.5 pl-2">
                   {items.map((item, itemIdx) => (
-                    <li key={itemIdx}>{item}</li>
+                    <li key={itemIdx}>{renderInlineContent(item, isDark)}</li>
                   ))}
                 </ul>
               );
             }
-            return <p key={idx}>{trimmed}</p>;
+            if (/^\d+\.\s/.test(trimmed)) {
+              const items = trimmed.split("\n").map((line) => line.replace(/^\d+\.\s+/, ""));
+              return (
+                <ol key={idx} className="list-decimal list-inside space-y-1.5 pl-2">
+                  {items.map((item, itemIdx) => (
+                    <li key={itemIdx}>{renderInlineContent(item, isDark)}</li>
+                  ))}
+                </ol>
+              );
+            }
+            return <p key={idx}>{renderInlineContent(trimmed, isDark)}</p>;
           })}
         </div>
 

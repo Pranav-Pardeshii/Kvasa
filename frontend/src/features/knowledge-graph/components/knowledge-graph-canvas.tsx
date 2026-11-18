@@ -30,7 +30,7 @@ interface NodePosition {
 }
 
 const DOMAIN_COLORS: Record<string, string> = {
-  tech: "#3B82F6",
+  tech: "#38BDF8",
   science: "#06B6D4",
   psychology: "#A855F7",
   economics: "#10B981",
@@ -106,9 +106,11 @@ export function KnowledgeGraphCanvas({
 
     setNodePositions((prev) => {
       const next = { ...prev };
-      const centerX = 450;
-      const centerY = 320;
-      const radius = Math.min(260, 120 + nodes.length * 20);
+      const containerWidth = containerRef.current?.clientWidth || 0;
+      const containerHeight = containerRef.current?.clientHeight || 0;
+      const centerX = containerWidth > 0 ? Math.round(containerWidth / 2) : 450;
+      const centerY = containerHeight > 0 ? Math.round(containerHeight / 2) : 320;
+      const radius = Math.min(260, Math.min(centerX, centerY) * 0.7, 120 + nodes.length * 20);
 
       nodes.forEach((node, i) => {
         if (!next[node.id]) {
@@ -222,99 +224,102 @@ export function KnowledgeGraphCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* 1. HUD TOP-LEFT: Filters */}
-      <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-[#121215]/90 backdrop-blur-md p-2 rounded-xl border border-[#27272A] shadow-xl">
-        {/* Status Pills */}
-        <div className="flex items-center space-x-1" role="radiogroup" aria-label="Status filter">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("all")}
-            className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-              statusFilter === "all"
-                ? "bg-[#27272A] text-[#FAFAFA]"
-                : "text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
-            }`}
+      {/* 1 & 2. Responsive Top HUD: Filters & Telemetry */}
+      <div className="absolute top-4 left-4 right-4 z-20 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 pointer-events-none">
+        {/* Status & Domain Filters */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-[#121215]/90 backdrop-blur-md p-2 rounded-xl border border-[#27272A] shadow-xl">
+          {/* Status Pills */}
+          <div className="flex items-center space-x-1" role="radiogroup" aria-label="Status filter">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                statusFilter === "all"
+                  ? "bg-[#27272A] text-[#FAFAFA]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("mastered")}
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                statusFilter === "mastered"
+                  ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
+                  : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+              Mastered
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("partial")}
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                statusFilter === "partial"
+                  ? "bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/40"
+                  : "text-[#A1A1AA] hover:text-[#F59E0B] hover:bg-[#18181B]"
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+              Partial
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("misconception")}
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                statusFilter === "misconception"
+                  ? "bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40"
+                  : "text-[#A1A1AA] hover:text-[#F43F5E] hover:bg-[#18181B]"
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
+              Misconception
+            </button>
+          </div>
+
+          <div className="h-4 w-px bg-[#27272A] mx-1" />
+
+          {/* Domain Selector */}
+          <select
+            value={domainFilter}
+            onChange={(e) => setDomainFilter(e.target.value as DomainType | "all")}
+            aria-label="Filter by Domain"
+            className="bg-[#18181B] text-xs text-[#FAFAFA] border border-[#27272A] rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
           >
-            All
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("mastered")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-              statusFilter === "mastered"
-                ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
-                : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-            Mastered
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("partial")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-              statusFilter === "partial"
-                ? "bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/40"
-                : "text-[#A1A1AA] hover:text-[#F59E0B] hover:bg-[#18181B]"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
-            Partial
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("misconception")}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-              statusFilter === "misconception"
-                ? "bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40"
-                : "text-[#A1A1AA] hover:text-[#F43F5E] hover:bg-[#18181B]"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
-            Misconception
-          </button>
+            <option value="all">All Domains</option>
+            <option value="tech">tech</option>
+            <option value="science">science</option>
+            <option value="psychology">psychology</option>
+            <option value="economics">economics</option>
+            <option value="philosophy">philosophy</option>
+          </select>
         </div>
 
-        <div className="h-4 w-px bg-[#27272A] mx-1" />
-
-        {/* Domain Selector */}
-        <select
-          value={domainFilter}
-          onChange={(e) => setDomainFilter(e.target.value as DomainType | "all")}
-          aria-label="Filter by Domain"
-          className="bg-[#18181B] text-xs text-[#FAFAFA] border border-[#27272A] rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
-        >
-          <option value="all">All Domains</option>
-          <option value="tech">tech</option>
-          <option value="science">science</option>
-          <option value="psychology">psychology</option>
-          <option value="economics">economics</option>
-          <option value="philosophy">philosophy</option>
-        </select>
-      </div>
-
-      {/* 2. HUD TOP-RIGHT: Telemetry */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-3 bg-[#121215]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#27272A] text-xs shadow-xl">
-        <span className="text-[#10B981] font-medium flex items-center gap-1">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          {stats.mastered_count} Mastered
-        </span>
-        <span className="text-[#27272A]">•</span>
-        <span className="text-[#FAFAFA] font-medium flex items-center gap-1">
-          <Network className="w-3.5 h-3.5 text-[#10B981]" />
-          {stats.total_edges} Synapses
-        </span>
-        {userProfile && (
-          <>
-            <span className="text-[#27272A]">•</span>
-            <span className="text-[#A1A1AA] font-mono">LVL {userProfile.student_level}</span>
-            <span className="text-[#27272A]">•</span>
-            <span className="text-[#F59E0B] font-mono font-semibold flex items-center gap-0.5">
-              <Zap className="w-3.5 h-3.5 fill-[#F59E0B]" />
-              {userProfile.xp} XP
-            </span>
-          </>
-        )}
+        {/* Telemetry */}
+        <div className="pointer-events-auto flex items-center gap-3 bg-[#121215]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#27272A] text-xs shadow-xl self-start sm:self-auto">
+          <span className="text-[#10B981] font-medium flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {stats.mastered_count} Mastered
+          </span>
+          <span className="text-[#27272A]">•</span>
+          <span className="text-[#FAFAFA] font-medium flex items-center gap-1">
+            <Network className="w-3.5 h-3.5 text-[#10B981]" />
+            {stats.total_edges} Synapses
+          </span>
+          {userProfile && (
+            <>
+              <span className="text-[#27272A]">•</span>
+              <span className="text-[#A1A1AA] font-mono">LVL {userProfile.student_level}</span>
+              <span className="text-[#27272A]">•</span>
+              <span className="text-[#F59E0B] font-mono font-semibold flex items-center gap-0.5">
+                <Zap className="w-3.5 h-3.5 fill-[#F59E0B]" />
+                {userProfile.xp} XP
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {/* 3. HUD BOTTOM-RIGHT: Camera Controls */}
@@ -373,7 +378,7 @@ export function KnowledgeGraphCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#374151" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#3F3F46" />
             </marker>
             <marker
               id="edge-arrow-active"
@@ -395,7 +400,7 @@ export function KnowledgeGraphCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#3B82F6" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10B981" />
             </marker>
           </defs>
 
@@ -419,10 +424,10 @@ export function KnowledgeGraphCanvas({
               const curveY = midY + dx * 0.15;
 
               const strokeColor = isEdgeSelected
-                ? "#3B82F6"
+                ? "#10B981"
                 : isConnectedToSelectedNode
                   ? "#10B981"
-                  : "#374151";
+                  : "#3F3F46";
               const strokeWidth = isEdgeSelected ? 2.5 : isConnectedToSelectedNode ? 2.0 : 1.5;
               const markerId = isEdgeSelected
                 ? "url(#edge-arrow-selected)"
@@ -457,11 +462,11 @@ export function KnowledgeGraphCanvas({
                     <text
                       x={curveX}
                       y={curveY}
-                      fill="#9CA3AF"
+                      fill="#A1A1AA"
                       fontSize={9}
                       fontFamily="JetBrains Mono, monospace"
                       textAnchor="middle"
-                      className="pointer-events-none select-none bg-[#0B0F17]"
+                      className="pointer-events-none select-none"
                     >
                       {edge.relation_type}
                     </text>
@@ -476,7 +481,7 @@ export function KnowledgeGraphCanvas({
               const isSelected = node.id === selectedNodeId;
               const borderColor = STATUS_BORDER_COLORS[node.status] ?? "#F59E0B";
               const glowColor = STATUS_GLOW_COLORS[node.status] ?? "rgba(245, 158, 11, 0.35)";
-              const domainColor = DOMAIN_COLORS[node.domain] ?? "#3B82F6";
+              const domainColor = DOMAIN_COLORS[node.domain] ?? "#38BDF8";
 
               // Diameter scales with mastery score (38px to 52px diameter)
               const radius = 19 + Math.round((node.mastery_score / 100) * 7);
@@ -502,7 +507,7 @@ export function KnowledgeGraphCanvas({
                   {/* Node solid circle */}
                   <circle
                     r={radius}
-                    fill="#111827"
+                    fill="#121215"
                     stroke={borderColor}
                     strokeWidth={2}
                     className="transition-transform duration-150 hover:scale-105"
@@ -521,7 +526,7 @@ export function KnowledgeGraphCanvas({
                   <text
                     x={0}
                     y={radius > 22 ? 3 : 2}
-                    fill="#F9FAFB"
+                    fill="#FAFAFA"
                     fontSize={11}
                     fontFamily="JetBrains Mono, monospace"
                     fontWeight="600"
@@ -535,7 +540,7 @@ export function KnowledgeGraphCanvas({
                   <text
                     x={0}
                     y={radius + 16}
-                    fill={isSelected ? "#F9FAFB" : "#D1D5DB"}
+                    fill={isSelected ? "#FAFAFA" : "#A1A1AA"}
                     fontSize={11}
                     fontWeight={isSelected ? "600" : "500"}
                     textAnchor="middle"
@@ -655,20 +660,22 @@ export function KnowledgeGraphCanvas({
                     const isSource = edge.source_node_id === selectedNode.id;
                     const peerName = isSource ? edge.target_concept_name : edge.source_concept_name;
                     return (
-                      <li
-                        key={edge.id}
-                        onClick={() => setSelectedEdgeId(edge.id)}
-                        className="p-2.5 bg-[#18181B] hover:bg-[#27272A] rounded-xl border border-[#27272A] cursor-pointer transition-colors space-y-1"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-[#FAFAFA] truncate">{peerName}</span>
-                          <span className="font-mono text-[10px] text-[#10B981]">
-                            {edge.relation_type}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#A1A1AA] line-clamp-2">
-                          {edge.explanation}
-                        </p>
+                      <li key={edge.id}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEdgeId(edge.id)}
+                          className="w-full text-left p-2.5 bg-[#18181B] hover:bg-[#27272A] rounded-xl border border-[#27272A] cursor-pointer transition-colors space-y-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-[#FAFAFA] truncate">{peerName}</span>
+                            <span className="font-mono text-[10px] text-[#10B981]">
+                              {edge.relation_type}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#A1A1AA] line-clamp-2">
+                            {edge.explanation}
+                          </p>
+                        </button>
                       </li>
                     );
                   })}

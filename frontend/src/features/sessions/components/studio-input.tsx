@@ -22,8 +22,19 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-        mediaRecorderRef.current.stop();
+      if (mediaRecorderRef.current) {
+        try {
+          if (mediaRecorderRef.current.state === "recording") {
+            mediaRecorderRef.current.stop();
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          mediaRecorderRef.current.stream?.getTracks().forEach((track) => track.stop());
+        } catch {
+          // ignore
+        }
       }
     };
   }, []);
@@ -33,8 +44,12 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
     if (!trimmed || busy || isRecording) {
       return;
     }
-    setText("");
-    await onSendText(trimmed);
+    try {
+      await onSendText(trimmed);
+      setText("");
+    } catch {
+      // Preserve user's text on failed requests
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -150,10 +165,14 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
       )}
 
       {/* Floating Single-Border Composer Dock: The dock IS the container */}
-      <div className="bg-[#121215] border border-[#27272A] focus-within:border-[#10B981]/60 rounded-2xl p-3 shadow-xl transition-colors space-y-2">
+      <div
+        className={`bg-[#121215] border rounded-2xl p-3 shadow-xl transition-colors space-y-2 ${
+          isRecording ? "border-[#EF4444]/80" : "border-[#27272A] focus-within:border-[#10B981]/60"
+        }`}
+      >
         {isRecording ? (
           /* Live Voice Recording UI inside dock */
-          <div className="flex items-center justify-between p-2.5 bg-[#18181B] border border-[#EF4444]/60 rounded-xl">
+          <div className="flex items-center justify-between p-1.5">
             <div className="flex items-center gap-3">
               <span className="relative flex h-3.5 w-3.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#EF4444] opacity-75" />
@@ -202,7 +221,7 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
             />
 
             <div className="flex items-center justify-between pt-1 border-t border-[#18181B]">
-              <span className="text-[11px] text-[#71717A] font-mono">
+              <span className="text-[11px] text-[#71717A] font-mono hidden sm:inline">
                 Press{" "}
                 <kbd className="px-1.5 py-0.5 bg-[#18181B] border border-[#27272A] rounded text-[#A1A1AA]">
                   Enter

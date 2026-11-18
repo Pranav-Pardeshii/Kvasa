@@ -19,7 +19,7 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
 
   return (
     <div
-      className="flex-1 space-y-6 overflow-y-auto pr-1 font-sans"
+      className="flex-1 space-y-6 pr-1 font-sans"
       role="log"
       aria-label="Teaching dialogue session"
     >
@@ -55,7 +55,6 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
                   </div>
                 </>
               )}
-              <span className="text-[10px] text-[#71717A]">Turn {turn.turn_order}</span>
             </div>
 
             {/* Bubble */}
@@ -95,7 +94,7 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
           <div className="w-5 h-5 rounded-full bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]">
             <GraduationCap className="w-3 h-3" />
           </div>
-          <div className="p-3.5 bg-[#121215] border border-[#27272A] rounded-2xl rounded-tl-sm flex items-center gap-2.5 text-xs text-[#A1A1AA] font-mono">
+          <div className="p-3.5 bg-[#121215] border border-[#27272A] rounded-2xl rounded-tl-sm flex items-center gap-2.5 text-xs text-[#A1A1AA] font-sans">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
             <span>Student AI is formulating a Socratic response...</span>
           </div>

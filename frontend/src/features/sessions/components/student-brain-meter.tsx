@@ -37,7 +37,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 3",
     description: "Probing causal chains, edge cases, and failure modes under the hood.",
     percentage: 75,
-    badgeClass: "bg-[#3B82F6]/15 text-[#3B82F6] border-[#3B82F6]/40",
+    badgeClass: "bg-[#18181B] text-[#FAFAFA] border-[#3F3F46]",
     icon: Cpu,
   },
   ready_for_evaluation: {

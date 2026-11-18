@@ -1,11 +1,65 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CuratedSource } from "../api/sources-api";
+import { SourcesPage } from "../pages/sources-page";
 import { CuratedFeed } from "./curated-feed";
 import { EditorialReader } from "./editorial-reader";
 import { SourceIngestForm } from "./source-ingest-form";
+
+const mockAuth = {
+  configured: true,
+  loading: false,
+  session: null as { access_token: string; user: { id: string; email: string } } | null,
+  signIn: vi.fn(),
+  signUp: vi.fn(),
+  signOut: vi.fn(),
+};
+
+vi.mock("../../auth/auth-provider", () => ({
+  useAuth: () => mockAuth,
+}));
+
+vi.mock("../api/sources-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/sources-api")>();
+  return {
+    ...actual,
+    listCuratedSources: vi.fn().mockResolvedValue([]),
+    listUserSources: vi.fn().mockResolvedValue({
+      items: [],
+      pagination: { limit: 20, offset: 0, has_more: false },
+    }),
+  };
+});
+
+vi.mock("../../sessions/api/sessions-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sessions/api/sessions-api")>();
+  return {
+    ...actual,
+    getUserProfile: vi.fn().mockResolvedValue({
+      owner_subject: "user-123",
+      xp: 100,
+      student_level: 1,
+      streak_days: 1,
+      sessions_completed: 0,
+      concepts_mastered: 0,
+      xp_to_next_level: 250,
+    }),
+  };
+});
+
+function renderWithClient(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
 
 const MOCK_ARTICLE: CuratedSource = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -157,5 +211,53 @@ describe("EditorialReader", () => {
     expect(teachButtons.length).toBeGreaterThanOrEqual(1);
     await user.click(teachButtons[0]);
     expect(onStartTeaching).toHaveBeenCalledWith(MOCK_ARTICLE);
+  });
+
+  it("renders **bold** as <strong> without raw ** asterisks", () => {
+    const articleWithBold: CuratedSource = {
+      ...MOCK_ARTICLE,
+      content_markdown: "Raft implements **leader election** and consensus.",
+    };
+
+    render(
+      <EditorialReader article={articleWithBold} onBack={vi.fn()} onStartTeaching={vi.fn()} />,
+    );
+
+    const strongEl = screen.getByText("leader election");
+    expect(strongEl.tagName).toBe("STRONG");
+    expect(screen.queryByText(/\*\*leader election\*\*/)).not.toBeInTheDocument();
+  });
+});
+
+describe("SourcesPage", () => {
+  it("renders a single <h1> and zero eyebrow labels when unauthenticated", () => {
+    mockAuth.session = null;
+    renderWithClient(<SourcesPage />);
+
+    const h1Headings = screen.getAllByRole("heading", { level: 1 });
+    expect(h1Headings).toHaveLength(1);
+    expect(h1Headings[0]).toHaveTextContent("Kvasa");
+
+    // Zero eyebrow labels above headings
+    expect(screen.queryByText(/Cognitive Studio Access/i)).not.toBeInTheDocument();
+  });
+
+  it("toggles the mobile navigation drawer when authenticated", async () => {
+    const user = userEvent.setup();
+    mockAuth.session = {
+      access_token: "mock-token",
+      user: { id: "user-123", email: "user@example.com" },
+    };
+
+    renderWithClient(<SourcesPage />);
+
+    const toggleButton = screen.getByRole("button", { name: /Toggle navigation/i });
+    expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggleButton);
+    expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(toggleButton);
+    expect(toggleButton).toHaveAttribute("aria-expanded", "false");
   });
 });
