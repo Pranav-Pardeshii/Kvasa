@@ -1,6 +1,8 @@
+from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.sessions.models import SessionTurn, TeachingSession
@@ -60,3 +62,17 @@ class SessionRepository:
     async def count_turns(self, session_id: UUID) -> int:
         statement = select(func.count(SessionTurn.id)).where(SessionTurn.session_id == session_id)
         return (await self.session.scalar(statement)) or 0
+
+    async def try_begin_evaluation(self, session_id: UUID, owner_subject: str) -> bool:
+        statement = (
+            update(TeachingSession)
+            .where(
+                TeachingSession.id == session_id,
+                TeachingSession.owner_subject == owner_subject,
+                TeachingSession.status == "active",
+            )
+            .values(status="evaluating", updated_at=datetime.now(UTC))
+        )
+        result = await self.session.execute(statement)
+        cursor_result = cast(CursorResult[Any], result)
+        return bool(cursor_result.rowcount and cursor_result.rowcount > 0)
