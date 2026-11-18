@@ -36,32 +36,33 @@ export function AuthPanel() {
 
   return (
     <section
-      className="w-full max-w-md bg-[#111827] border border-[#374151] rounded-2xl p-8 shadow-2xl space-y-6"
+      className="w-full max-w-md bg-[#121215] border border-[#27272A] rounded-2xl p-8 shadow-2xl space-y-6 font-sans"
       aria-labelledby="auth-title"
     >
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <GraduationCap className="w-5 h-5 text-[#3B82F6]" />
-          <span className="font-mono text-xs uppercase tracking-widest text-[#9CA3AF]">
-            COGNITIVE STUDIO ACCESS
-          </span>
+          <GraduationCap className="w-5 h-5 text-[#10B981]" />
+          <span className="text-xs font-semibold text-[#10B981]">Cognitive Studio Access</span>
         </div>
-        <h1 id="auth-title" className="font-serif text-3xl font-bold text-[#F9FAFB] tracking-tight">
+        <h1
+          id="auth-title"
+          className="font-sans text-2xl sm:text-3xl font-bold text-[#FAFAFA] tracking-tight"
+        >
           {mode === "sign-in" ? "Welcome to Kvasa" : "Create Account"}
         </h1>
-        <p className="text-sm text-[#9CA3AF] leading-relaxed">
+        <p className="text-sm text-[#A1A1AA] leading-relaxed">
           Learn by teaching. Master concepts through Feynman dialogue and knowledge synthesis.
         </p>
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div className="space-y-1.5">
-          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#9CA3AF]">
+          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#A1A1AA]">
             <Mail className="w-3.5 h-3.5" />
             <span>Email</span>
           </label>
           <input
-            className="w-full bg-[#0B0F17] border border-[#374151] rounded-lg px-3.5 py-2.5 text-[#F9FAFB] text-sm placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#3B82F6] focus:border-transparent transition-all"
+            className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-[#FAFAFA] text-sm placeholder:text-[#71717A] focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-all"
             autoComplete="email"
             type="email"
             placeholder="you@domain.com"
@@ -72,12 +73,12 @@ export function AuthPanel() {
         </div>
 
         <div className="space-y-1.5">
-          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#9CA3AF]">
+          <label className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#A1A1AA]">
             <Lock className="w-3.5 h-3.5" />
             <span>Password</span>
           </label>
           <input
-            className="w-full bg-[#0B0F17] border border-[#374151] rounded-lg px-3.5 py-2.5 text-[#F9FAFB] text-sm placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#3B82F6] focus:border-transparent transition-all"
+            className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-[#FAFAFA] text-sm placeholder:text-[#71717A] focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-all"
             autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
             type="password"
             placeholder="••••••••"
@@ -90,7 +91,7 @@ export function AuthPanel() {
 
         {error && (
           <div
-            className="flex items-center gap-2 p-3 bg-[#F43F5E]/10 border border-[#F43F5E]/30 rounded-lg text-[#F43F5E] text-xs"
+            className="flex items-center gap-2 p-3 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs"
             role="alert"
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -100,7 +101,7 @@ export function AuthPanel() {
 
         {message && (
           <div
-            className="flex items-center gap-2 p-3 bg-[#10B981]/10 border border-[#10B981]/30 rounded-lg text-[#10B981] text-xs"
+            className="flex items-center gap-2 p-3 bg-[#10B981]/15 border border-[#10B981]/40 rounded-xl text-[#10B981] text-xs"
             role="status"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -109,7 +110,7 @@ export function AuthPanel() {
         )}
 
         <button
-          className="w-full bg-[#3B82F6] hover:bg-[#2563EB] active:scale-[0.98] text-white font-semibold py-2.5 rounded-lg transition-all text-sm shadow-md"
+          className="w-full bg-[#10B981] hover:bg-[#059669] active:scale-[0.98] text-[#09090B] font-semibold py-2.5 rounded-xl transition-all text-sm shadow-md"
           type="submit"
           disabled={busy}
         >
@@ -117,9 +118,9 @@ export function AuthPanel() {
         </button>
       </form>
 
-      <div className="text-center pt-2 border-t border-[#1F2937]">
+      <div className="text-center pt-2 border-t border-[#27272A]">
         <button
-          className="text-xs text-[#9CA3AF] hover:text-[#F9FAFB] transition-colors"
+          className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors"
           type="button"
           onClick={() => {
             setMode(mode === "sign-in" ? "sign-up" : "sign-in");
