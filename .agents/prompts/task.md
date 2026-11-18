@@ -1,61 +1,57 @@
-# Task Contract: Phase 3 — Evaluation Concurrency Locking, Unified Frontend API Client, UI Token Completion & Production Readiness
+# Task Contract: Phase 4 — Impeccable Distill & Duolingo-Grade Focused UI Overhaul
 
 ## Goal
-1. **Fix the Evaluation Race Condition (`FR-007`, `PRD.md` §11.2):** Enforce the `[active] -> [evaluating] -> [completed]` state machine in `SessionService.evaluate_session` using an atomic conditional state transition before invoking external Groq LLM calls, preventing concurrent requests from double-awarding XP. If Groq fails, revert `status` back to `"active"` so the user can retry.
-2. **Unify Frontend API Client & Respect `VITE_API_BASE_URL`:** Extract the triplicated `request<T>` helper from `sources-api.ts`, `sessions-api.ts`, and `graph-api.ts` into `frontend/src/lib/api/client.ts`, honoring `import.meta.env.VITE_API_BASE_URL` (defaulting to `"/api/v1"`).
-3. **Fix Stale `userProfile` & Session State in `TeachingStudio`:** Ensure `TeachingStudio` syncs state when `initialSession.id` changes and always supplies live `userProfile` telemetry to `EvaluationScorecard`.
-4. **Complete Cognitive Studio UI Alignment:** Update `my-sources.tsx`, `source-ingest-form.tsx`, `student-brain-meter.tsx`, and `sources-page.tsx` navigation tabs to use the Cognitive Studio palette (`#0B0F17`, `#111827`, `#1F2937`, `#374151`, `font-serif`, `font-mono`) and technical Lucide icons instead of leftover `slate-800` / `Sparkles` starter classes.
-5. **Production Readiness & Full-Journey E2E Test:** Add `backend/Dockerfile` and `.dockerignore` (per `docs/ARCHITECTURE.md` §4.1 & §12) and a comprehensive full-journey integration test (`backend/tests/integration/test_full_journey_e2e.py`) verifying all 5 user journeys end-to-end.
+Transform Kvasa's frontend from a boxy developer dashboard into a clean, zero-clutter consumer learning app (inspired by Duolingo Web, Brilliant.org, and Impeccable's `distill` and `craft-floor` standards):
+1. **Replace Double Headers with a Clean Left Sidebar App Shell (`sources-page.tsx`):** Move the 5 workspace tabs and user XP/Level/Streak telemetry into a fixed left navigation rail on desktop (and clean top/bottom bar on mobile), eliminating the double-header clutter.
+2. **Distill `TeachingStudio` into a Distraction-Free Lesson Mode (`teaching-studio.tsx`, `student-brain-meter.tsx`, `studio-input.tsx`, `chat-dialogue.tsx`):**
+   - Hide the workspace sidebar during active teaching sessions so the lesson owns the full viewport.
+   - Delete the cluttered left telemetry sidebar (`Text Turns`, `Voice Turns`, `Feynman Principle` nested boxes).
+   - Flatten the 8 nested bordered boxes into a single centered lesson column (`max-w-3xl mx-auto`) with:
+     1. A clean **Top Lesson Bar** (Exit button, compact `StudentBrainMeter` progress bar, and Evaluate CTA).
+     2. An **unboxed** central conversation stream directly on the canvas.
+     3. A **single-border** floating composer dock at the bottom (`studio-input.tsx` without a `textarea` box nested inside another bordered card).
+3. **Purge Developer Slop & Muddy Colors (`styles.css`, `curated-feed.tsx`, `my-sources.tsx`, `source-ingest-form.tsx`, `evaluation-scorecard.tsx`, `session-history.tsx`, `auth-panel.tsx`):**
+   - Switch from muddy blue-gray (`#0B0F17` / `#111827` / `#374151`) to crisp neutral zinc-obsidian (`#09090B` canvas, `#121215` elevated surface, `#18181B` interactive surface, `#27272A` 1px borders) with tactile **Emerald (`#10B981`)** primary actions, **Amber (`#F59E0B`)** XP/Streak badges, and **Coral (`#F43F5E`)** jargon callouts.
+   - Remove fake `01 //` numbering and `"Hidden Rubric Ready"` developer jargon from `curated-feed.tsx`.
+   - Use `Plus Jakarta Sans` (loaded in `index.html`) as the primary UI & heading font across the app, reserving `Newsreader` strictly for the `EditorialReader` article body and `JetBrains Mono` strictly for numbers, scores, and timers.
 
 ## Acceptance Checks
-- **Atomic Evaluation State Machine (`PRD.md` §11.2):**
-  - Calling `POST /api/v1/sessions/{session_id}/evaluate` on a session whose `status == "evaluating"` returns HTTP `409 Conflict` (`application/problem+json`, `code: "resource_conflict"`).
-  - Active sessions atomically transition `active -> evaluating` via `SessionRepository.try_begin_evaluation` before calling Groq.
-  - If `GroqClient` raises `GroqServiceError` during evaluation, `status` is reset to `"active"` and committed before returning HTTP `503`/`502`.
-- **Unified Frontend HTTP Client (`frontend/src/lib/api/client.ts`):**
-  - `sources-api.ts`, `sessions-api.ts`, and `graph-api.ts` delegate all HTTP calls to `apiRequest<T>` in `frontend/src/lib/api/client.ts`.
-  - `client.ts` normalizes `VITE_API_BASE_URL` (defaulting to `"/api/v1"`).
-- **UI & State Consistency:**
-  - `TeachingStudio` merges updated `userProfile` props into completed session evaluations so Student Level and XP are never stuck on fallback defaults.
-  - `my-sources.tsx`, `source-ingest-form.tsx`, `student-brain-meter.tsx`, and `sources-page.tsx` match the Cognitive Studio design system while preserving all accessible labels and roles.
-- **Full-Journey Verification & Containerization:**
-  - `backend/tests/integration/test_full_journey_e2e.py` exercises Journey 1 through Journey 5 (Curated Feed -> Custom Source Ingestion -> Text & Voice Teaching Turns -> Judge Evaluation -> Knowledge Graph Node/Edge Synthesis & Filtering -> Tenant Isolation).
-  - `backend/Dockerfile` and `.dockerignore` follow multi-stage Python 3.13 + `uv --locked` best practices with a non-root runtime user.
-  - `frontend/openapi/openapi.json` is regenerated if any route metadata changed (`409` documented on sessions).
+- **Zero Nested-Box Clutter in `TeachingStudio`:**
+  - `TeachingStudio` renders as a focused, single-column lesson layout (`max-w-3xl mx-auto`) with no left sidebar of `Text Turns` / `Voice Turns` boxes, no outer bordered box wrapping `ChatDialogue`, and a single-border composer dock in `StudioInput`.
+- **Clean Left-Rail Workspace Shell (`sources-page.tsx`):**
+  - When browsing (`Curated Feed`, `My Sources`, `Ingest Source`, `Knowledge Graph`, `Session History`), navigation and XP/Level telemetry live in a clean left sidebar rail on desktop, leaving the main content area uncluttered.
+- **Impeccable `craft-floor` Compliance:**
+  - No `01 //` fake card numbering or `"Hidden Rubric Ready"` text on feed cards.
+  - Primary typography uses `Plus Jakarta Sans` for UI/headings, `Newsreader` only inside `EditorialReader`, and `JetBrains Mono` only on numeric scores/timers/XP.
+- **100% Test Suite Compatibility:**
+  - All 38 frontend Vitest tests and all 132 backend pytest tests pass (`python scripts/check.py` with 0 errors and 0 skipped tests).
 
 ## Files Allowed to Change
 - `.agents/prompts/task.md`
-- `.dockerignore`
-- `backend/Dockerfile`
-- `backend/app/modules/sessions/repository.py`
-- `backend/app/modules/sessions/router.py`
-- `backend/app/modules/sessions/service.py`
-- `backend/tests/integration/test_sessions_api.py`
-- `backend/tests/integration/test_full_journey_e2e.py`
-- `frontend/openapi/openapi.json`
-- `frontend/src/lib/api/client.ts`
-- `frontend/src/lib/api/client.test.ts`
-- `frontend/src/features/sources/api/sources-api.ts`
-- `frontend/src/features/sessions/api/sessions-api.ts`
-- `frontend/src/features/knowledge-graph/api/graph-api.ts`
-- `frontend/src/features/sessions/pages/teaching-studio.tsx`
-- `frontend/src/features/sessions/components/student-brain-meter.tsx`
+- `.agents/context/DESIGN.md`
+- `frontend/index.html`
+- `frontend/src/styles.css`
+- `frontend/src/features/auth/auth-panel.tsx`
+- `frontend/src/features/sources/pages/sources-page.tsx`
+- `frontend/src/features/sources/components/curated-feed.tsx`
+- `frontend/src/features/sources/components/editorial-reader.tsx`
 - `frontend/src/features/sources/components/my-sources.tsx`
 - `frontend/src/features/sources/components/source-ingest-form.tsx`
-- `frontend/src/features/sources/pages/sources-page.tsx`
+- `frontend/src/features/sessions/pages/teaching-studio.tsx`
+- `frontend/src/features/sessions/components/student-brain-meter.tsx`
+- `frontend/src/features/sessions/components/chat-dialogue.tsx`
+- `frontend/src/features/sessions/components/studio-input.tsx`
+- `frontend/src/features/sessions/components/evaluation-scorecard.tsx`
+- `frontend/src/features/sessions/components/session-history.tsx`
+- `frontend/src/features/knowledge-graph/components/knowledge-graph-canvas.tsx`
 - `docs/PROGRESS.md`
-- `README.md`
 
 ## Files Forbidden to Change
-- `backend/app/infrastructure/auth/supabase.py`
-- `backend/app/core/exceptions.py`
-- `backend/app/core/middleware.py`
-- `backend/migrations/**`
+- `backend/**`
 - `scripts/check.py`
 
 ## Out of Scope
-- Adding any new third-party Python or npm dependencies.
+- Backend changes or new npm dependencies.
 
 ## Verify With
-- `uv run --locked python scripts/export_openapi.py`
 - `python scripts/check.py` (all 8 steps passing with 0 skipped tests)
