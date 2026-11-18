@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, statu
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import ProblemDetails
-from app.api.v1.deps import CurrentPrincipal
+from app.api.v1.deps import CurrentPrincipal, enforce_ai_rate_limit
 from app.infrastructure.database.session import get_db_session
 from app.modules.sessions.schemas import (
     SessionCreate,
@@ -97,6 +97,7 @@ async def get_session(
     "/{session_id}/evaluate",
     status_code=status.HTTP_200_OK,
     responses=SESSION_ERRORS,
+    dependencies=[Depends(enforce_ai_rate_limit)],
 )
 async def evaluate_session(
     session_id: UUID,
@@ -110,6 +111,7 @@ async def evaluate_session(
     "/{session_id}/turns",
     status_code=status.HTTP_200_OK,
     responses=SESSION_ERRORS,
+    dependencies=[Depends(enforce_ai_rate_limit)],
 )
 async def submit_turn(
     session_id: UUID,
@@ -129,6 +131,7 @@ async def submit_turn(
     "/{session_id}/voice-turns",
     status_code=status.HTTP_200_OK,
     responses=SESSION_ERRORS,
+    dependencies=[Depends(enforce_ai_rate_limit)],
 )
 async def submit_voice_turn(
     session_id: UUID,

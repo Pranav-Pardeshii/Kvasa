@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     groq_llm_model: str = "llama-3.3-70b-versatile"
     groq_stt_model: str = "whisper-large-v3-turbo"
     jina_reader_base_url: str = "https://r.jina.ai"
+    ai_rate_limit_requests: int = 20
+    ai_rate_limit_window_seconds: int = 60
 
     @field_validator("groq_api_key")
     @classmethod

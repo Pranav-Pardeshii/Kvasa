@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.infrastructure.auth.supabase import (
     AuthProviderUnavailable,
     InvalidAccessToken,
@@ -73,3 +74,26 @@ async def get_optional_principal(
 
 CurrentPrincipal = Annotated[AuthenticatedPrincipal, Depends(get_current_principal)]
 OptionalPrincipal = Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)]
+
+
+async def enforce_ai_rate_limit(
+    request: Request,
+    principal: CurrentPrincipal,
+) -> None:
+    limiter: SlidingWindowRateLimiter | None = getattr(
+        request.app.state,
+        "ai_rate_limiter",
+        None,
+    )
+    if limiter is None:
+        return
+    allowed, retry_after = limiter.check(principal.subject)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for AI operations. Please wait before retrying.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+AIRateLimitDep = Annotated[None, Depends(enforce_ai_rate_limit)]
