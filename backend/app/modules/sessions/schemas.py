@@ -46,6 +46,15 @@ class SessionTurnResponse(BaseModel):
     created_at: datetime
 
 
+class PillarVerdictResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    pillar_index: int
+    pillar_name: str
+    status: Literal["mastered", "partial", "missed"]
+    reason: str
+
+
 class SessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,6 +66,8 @@ class SessionResponse(BaseModel):
     comprehension_stage: str
     overall_score: int | None = None
     xp_awarded: int = 0
+    covered_pillars_count: int = 0
+    total_pillars: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -80,6 +91,11 @@ class SessionDetailResponse(BaseModel):
     missed_points: list[str] = Field(default_factory=list)
     feedback_summary: str | None = None
     xp_awarded: int = 0
+    covered_pillars_count: int = 0
+    total_pillars: int = 0
+    pillar_verdicts: list[PillarVerdictResponse] = Field(
+        default_factory=list[PillarVerdictResponse]
+    )
     evaluated_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -94,6 +110,8 @@ class TurnExchangeResponse(BaseModel):
     user_turn: SessionTurnResponse
     student_turn: SessionTurnResponse
     comprehension_stage: str
+    covered_pillars_count: int = 0
+    total_pillars: int = 0
 
 
 class UserProfileResponse(BaseModel):
@@ -125,4 +143,25 @@ class SessionEvaluationResponse(BaseModel):
     feedback_summary: str
     xp_awarded: int
     evaluated_at: datetime
+    covered_pillars_count: int = 0
+    total_pillars: int = 0
+    newly_mastered_pillars_count: int = 0
+    pillar_verdicts: list[PillarVerdictResponse] = Field(
+        default_factory=list[PillarVerdictResponse]
+    )
     user_profile: UserProfileResponse
+
+
+__all__ = [
+    "ComprehensionStageType",
+    "PillarVerdictResponse",
+    "SessionCreate",
+    "SessionDetailResponse",
+    "SessionEvaluationResponse",
+    "SessionListResponse",
+    "SessionResponse",
+    "SessionTurnCreate",
+    "SessionTurnResponse",
+    "TurnExchangeResponse",
+    "UserProfileResponse",
+]

@@ -50,7 +50,21 @@ class TeachingSession(Base):
     missed_points: Mapped[list[Any]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
     )
+    covered_pillar_indices: Mapped[list[int]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
+    )
+    total_pillars: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=func.text("0")
+    )
+    pillar_verdicts: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
+    )
     feedback_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def covered_pillars_count(self) -> int:
+        return len(self.covered_pillar_indices or [])
+
     xp_awarded: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=func.text("0")
     )

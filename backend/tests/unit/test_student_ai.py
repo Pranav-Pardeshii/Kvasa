@@ -47,10 +47,67 @@ def test_build_student_turn_prompt_strict_epistemic_isolation() -> None:
 
     # 4. Anti-teacher persona guardrails in system prompt
     assert "NEVER lecture" in STUDENT_SYSTEM_PROMPT
+    assert "ANTI-REPETITION RULE" in STUDENT_SYSTEM_PROMPT
+    assert "VOICE STT TOLERANCE RULE" in STUDENT_SYSTEM_PROMPT
+    assert "FINITE CLOSURE RULE" in STUDENT_SYSTEM_PROMPT
     assert "MOVE A" in STUDENT_SYSTEM_PROMPT
     assert "MOVE B" in STUDENT_SYSTEM_PROMPT
     assert "MOVE C" in STUDENT_SYSTEM_PROMPT
     assert "GREETING / LOW-EFFORT GUARD" in STUDENT_SYSTEM_PROMPT
+
+
+def test_build_student_turn_prompt_resumed_pillars_and_voice_mode() -> None:
+    prompt = build_student_turn_prompt(
+        source_title="Database Storage",
+        domain="tech",
+        target_jargon=["wal", "b-tree"],
+        history=[],
+        latest_user_explanation="The log index tracks entry order before disk writes.",
+        prior_mastered_concepts=["Operating Systems"],
+        input_mode="voice",
+        resumed_mastered_pillars=["Sequential disk writes guarantee crash recovery"],
+    )
+
+    assert "Input Mode: voice" in prompt
+    assert "tolerate minor phonetic speech-to-text distortions" in prompt
+    assert "<resumed_mastered_pillars>" in prompt
+    assert "Sequential disk writes guarantee crash recovery" in prompt
+    assert "Do not ask the teacher to re-explain these aspects" in prompt
+    assert "<prior_mastered_concepts>" in prompt
+    assert "Operating Systems" in prompt
+
+
+async def test_student_turn_stt_tolerance_in_voice_mode() -> None:
+    client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
+    # In voice mode, "law index" is a phonetic distortion of "log index" and is NOT flagged as jargon
+    turn = await client.generate_student_turn(
+        source_title="Database Storage",
+        domain="tech",
+        target_jargon=["law index", "latency"],
+        history=[],
+        latest_user_explanation="We write records in sequential order to the law index so we never lose committed transactions.",
+        input_mode="voice",
+    )
+    assert "law index" not in turn.flagged_jargon
+    assert turn.comprehension_stage == "grasping_basics"
+
+
+async def test_check_pillar_progress_clamps_indices() -> None:
+    client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
+    core_concepts = [
+        "Pillar 0: Premise",
+        "Pillar 1: Mechanism",
+        "Pillar 2: Consequence",
+    ]
+    transcript = [
+        {"role": "user", "content": "Here is my explanation of pillar 0 and 1."},
+        {"role": "student", "content": "How does it work?"},
+        {"role": "user", "content": "Here is more explanation of how it functions."},
+    ]
+    covered = await client.check_pillar_progress(core_concepts, transcript)
+    assert isinstance(covered, list)
+    for idx in covered:
+        assert 0 <= idx < len(core_concepts)
 
 
 async def test_student_turn_flags_unexplained_jargon_with_mock_transport() -> None:

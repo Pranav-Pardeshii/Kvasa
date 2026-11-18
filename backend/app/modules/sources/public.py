@@ -53,6 +53,16 @@ async def get_rubric_for_judge(
     return await SourceService(session).get_rubric_for_judge(source_id, caller_subject)
 
 
+async def get_rubric_pillars_for_session(
+    session: AsyncSession,
+    source_id: UUID,
+    caller_subject: str,
+) -> list[str]:
+    from app.modules.sources.service import SourceService
+
+    return await SourceService(session).get_rubric_pillars_for_session(source_id, caller_subject)
+
+
 async def get_source_titles_and_domains(
     session: AsyncSession,
     source_ids: list[UUID],
@@ -71,6 +81,7 @@ __all__ = [
     "SourceResponse",
     "SourceSessionContext",
     "get_rubric_for_judge",
+    "get_rubric_pillars_for_session",
     "get_source_for_session",
     "get_source_titles_and_domains",
 ]

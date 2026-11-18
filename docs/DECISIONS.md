@@ -668,6 +668,51 @@ Create Alembic migrations defining `concept_nodes` (with `JSONB` `embedding` col
 
 ---
 
+### ADR-015: Pillar-Based Incremental Mastery & Silent Coverage Tracking
+
+- **Status:** Accepted
+- **Date:** 2026-11-18
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
+
+#### Context
+
+In Kvasa, users learn complex topics by explaining them to an epistemically isolated Student AI. Previously, learning was treated as an all-or-nothing session: either the user mastered the entire topic in a single session, or the concept remained `partial` without incremental persistence. Additionally, users often found that Student AI could enter repetitive Socratic loops asking about mechanisms already explained, or fail to guide users to finite closure.
+
+Two architectural models were evaluated for granular mastery:
+- **Path A (Per-Turn / Sub-Pillar Graph Nodes):** Minting a new graph node for every turn or every sub-pillar explanation.
+- **Path B (Pillar-Based Incremental Mastery on 1 Concept Node = 1 Source/Topic):** Keeping `1 Concept Node = 1 Topic/Source` while tracking discrete rubric `core_concepts` pillars (indices 0..N-1) across sessions.
+
+#### Decision
+
+Adopt **Path B**: Retain `1 Concept Node = 1 Topic/Source` in the Knowledge Graph, tracking incremental pillar mastery through discrete rubric `core_concepts` pillars across sessions:
+1. **1 Concept Node = 1 Topic/Source:** Avoid graph fragmentation and "hairball" node explosion. Each source article maps to exactly one concept node per user.
+2. **Silent Coverage Tracking (`X / N`):** During active teaching sessions, the backend evaluates rubric pillar coverage concurrently with student dialogue turns, exposing only a blind count `covered_pillars_count` and `total_pillars` (`X / N`) to the client. Unmastered rubric text is strictly concealed from the client and Student AI to prevent mid-chat spoilers.
+3. **Discrete Pillar Verdicts & High-Water Incremental Union:** The Judge Agent returns structured per-pillar verdicts (`mastered`, `partial`, `missed`). A concept node tracks `mastered_pillar_indices` as a high-water union across sessions. When all `N / N` pillars are mastered, the node transitions to `status = "mastered"`.
+4. **Anti-Farming XP:** XP is awarded proportional to newly mastered pillars in a session (`35` XP per newly mastered pillar + `50` XP first-time completion bonus, with `15` XP baseline participation for sincere non-advancing sessions), eliminating repetitive XP farming.
+5. **Anti-Repetition & Finite Closure Student AI:** The Student AI enforces an Anti-Repetition Rule (never re-asking mechanisms clearly explained in conversation history), Voice STT Tolerance (forgiving phonetic speech-to-text distortions), and Finite Closure (transitioning to `ready_for_evaluation` after 3-4 substantive plain-language turns).
+
+#### Alternatives Considered
+
+1. *Path A (Sub-Node Graph Fragmentation):* Rejected because minting multiple sub-nodes per topic clutters the visual knowledge graph, fragments semantic edge discovery, and complicates domain-level comprehension.
+2. *Exposing Rubric Checklist Mid-Session:* Rejected because giving learners a visible checklist of ground-truth concepts acts as an epistemic spoiler, destroying the Feynman learning dynamic by prompting users to regurgitate rubric keywords rather than articulating mental models.
+
+#### Rationale
+
+Path B preserves a pristine, high-signal Knowledge Graph while enabling multi-session incremental learning, robust anti-loop dialogue behavior, and fair progression mechanics.
+
+#### Consequences
+
+- Database schema adds `covered_pillar_indices`, `total_pillars`, and `pillar_verdicts` to `teaching_sessions`, and `mastered_pillar_indices` and `total_pillars` to `concept_nodes`.
+- Student AI prompt and turn processing incorporate anti-repetition rules, STT phonetic tolerance, and finite closure.
+- Public cross-module contracts provide silent pillar inspection and mastery progress tracking without violating module boundaries or epistemic isolation.
+
+#### Implementation Requirements
+
+Create Alembic migration `0007_pillar_mastery.py`, update `TeachingSession` and `ConceptNode` models, enhance `prompts.py` and `GroqClient`, and update `SessionService` and `KnowledgeGraphService`.
+
+---
+
 ## 6. Superseding Existing Decisions
 
 Never silently overwrite an accepted decision.

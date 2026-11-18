@@ -125,11 +125,11 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 | **FR-001** | Must | Authenticated User | Browse built-in Curated Reader Feed across 5 domains (tech, science, psychology, economics, philosophy) and read full article markdown in-app. | User is authenticated. | AC-001 |
 | **FR-002** | Must | Authenticated User | Ingest new sources via public URL (using Jina Reader `https://r.jina.ai/<url>` with content validation) or fallback to raw pasted content_markdown and title. | User is authenticated; valid payload provided. | AC-002 |
 | **FR-003** | Must | Authenticated User | Automatically extract a hidden Ground-Truth Rubric (`core_concepts`, `causal_claims`, `target_jargon`, `common_misconceptions`) upon source ingestion, never exposed to Student AI or client. | Source successfully ingested; backend processing. | AC-003 |
-| **FR-004** | Must | Authenticated User | Start and conduct a Teaching Session where Student AI responds as an epistemically isolated learner using only session history and user's past graph nodes. | User is authenticated and owns source. | AC-004 |
+| **FR-004** | Must | Authenticated User | Conduct a Teaching Session where Student AI responds as an epistemically isolated learner with anti-repetition, STT phonetic tolerance, finite closure, and silent blind `X / N` pillar progress tracking. | User is authenticated and owns source. | AC-004 |
 | **FR-005** | Must | Authenticated User | Flag unexplained jargon (`flagged_jargon`) or ask naive Socratic questions when user introduces undefined terms or flawed causal claims, without revealing rubric answers. | Active Teaching Session turn. | AC-005 |
 | **FR-006** | Must | Authenticated User | Submit voice audio (`multipart/form-data`) in a Teaching Session, transcribed via Groq Whisper (`whisper-large-v3-turbo`) and processed as a regular teaching turn. | Active Teaching Session; valid audio file. | AC-006 |
-| **FR-007** | Must | Authenticated User | Evaluate Teaching Session via Judge Agent, scoring explanation against hidden rubric (`accuracy`, `clarity`, `jargon_simplicity`, `completeness`, `overall_score`, `covered_points`, `missed_points`, `feedback_summary`), awarding XP and updating Student Level. | Active Teaching Session with at least 1 user turn. | AC-007 |
-| **FR-008** | Must | Authenticated User | Upon session mastery (`overall_score >= 70`), backend creates or updates user-owned `concept_nodes` in PostgreSQL and discovers and persists semantic `concept_edges` to related past nodes. | Teaching Session evaluated with score >= 70. | AC-008 |
+| **FR-007** | Must | Authenticated User | Evaluate Teaching Session via Judge Agent, providing per-pillar verdicts (`mastered`, `partial`, `missed`), cognitive sub-scores, feedback summary, and anti-farming XP. | Active Teaching Session with at least 1 user turn. | AC-007 |
+| **FR-008** | Must | Authenticated User | Persist incremental `mastered_pillar_indices` on `concept_nodes` across sessions, transitioning node to `mastered` and synthesizing `concept_edges` when all `N / N` pillars are mastered. | Teaching Session evaluated with overall_score >= 70 or all pillars mastered. | AC-008 |
 | **FR-009** | Must | Authenticated User | View and filter interactive Knowledge Graph displaying nodes by status (`mastered`, `partial`, `misconception`), edges with relationship explanations, and Student Level / XP. | User is authenticated. | AC-009 |
 | **FR-010** | Must | Authenticated User | Strict per-user data isolation based on verified Supabase JWT `sub`. Cross-user access to any source, rubric, session, or node returns HTTP 404. | Authenticated request. | AC-010 |
 
@@ -161,11 +161,12 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 - **And** the rubric is never returned in client API responses during active teaching sessions,
 - **And** the rubric is never injected into the Student AI's system prompt or context window.
 
-### AC-004 — Epistemically Isolated Student AI Session (FR-004)
+### AC-004 — Epistemically Isolated Student AI Session & Silent Pillar Progress (FR-004)
 - **Given** an authenticated user with an ingested source,
-- **When** they start a Teaching Session and post an explanation,
-- **Then** the backend queries the user's past `concept_nodes` for semantic context and prompts the Student AI with only the conversation turns and retrieved past concepts,
-- **And** the Student AI generates an in-character novice response without knowing the hidden rubric or the underlying full source text.
+- **When** they start or resume a Teaching Session and post an explanation,
+- **Then** the backend seeds already-mastered pillars if resuming a partial node and prompts the Student AI with conversation turns, prior mastered concepts, and resumed pillar names without leaking unmastered rubric items,
+- **And** the Student AI enforces anti-repetition, STT phonetic error tolerance in voice mode, and finite closure after 3-4 substantive turns,
+- **And** the backend concurrently tracks silent `covered_pillars_count` and `total_pillars` (`X / N`) without exposing unmastered rubric texts in client responses.
 
 ### AC-005 — Socratic Questioning & Jargon Flagging (FR-005)
 - **Given** a user message in a Teaching Session containing undefined technical terms or an abrupt logical leap,
@@ -179,19 +180,19 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 - **Then** the backend sends the audio buffer to Groq Whisper (`whisper-large-v3-turbo`) via native HTTPX,
 - **And** receives the transcribed text, records the turn as a user turn, and processes it through the Student AI, returning the transcript and student response to the client.
 
-### AC-007 — Judge Evaluation & Progression (FR-007)
+### AC-007 — Judge Evaluation, Per-Pillar Verdicts & Anti-Farming XP (FR-007)
 - **Given** a Teaching Session with at least one teaching turn,
 - **When** the user requests evaluation,
 - **Then** the Judge Agent receives the full conversation history and the hidden Ground-Truth Rubric,
-- **And** returns an evaluation payload containing `accuracy_score`, `clarity_score`, `jargon_simplicity_score`, `completeness_score`, `overall_score` (0-100), `covered_points`, `missed_points`, and `feedback_summary`,
-- **And** increments the user's XP and updates their Student Level based on the overall score.
+- **And** returns an evaluation payload containing cognitive sub-scores (`accuracy`, `clarity`, `jargon_simplicity`, `completeness`, `overall_score`), `covered_points`, `missed_points`, `feedback_summary`, and structured `pillar_verdicts` (`pillar_index`, `pillar_name`, `status`, `reason`),
+- **And** awards anti-farming XP based on newly mastered pillars in this session plus completion bonuses, rolling back cleanly and resetting status to `active` if evaluation errors occur.
 
-### AC-008 — Concept Node & Semantic Edge Synthesis (FR-008)
-- **Given** a Teaching Session evaluated with `overall_score >= 70` (mastery threshold),
+### AC-008 — Incremental Concept Node & Semantic Edge Synthesis (FR-008)
+- **Given** an evaluated Teaching Session,
 - **When** evaluation completes,
-- **Then** the backend upserts a `concept_node` owned by the user with status `mastered` and computed text embedding,
-- **And** queries existing user concept nodes to identify cosine similarity matches above the similarity threshold,
-- **And** generates and persists `concept_edges` recording `relation_type` and semantic `explanation`.
+- **Then** the backend updates the user's `concept_node` by merging newly mastered pillar indices using a high-water union with existing `mastered_pillar_indices`,
+- **And** marks `status = "mastered"` when all `total_pillars` are mastered (or overall_score >= 70),
+- **And** synthesizes and persists semantic `concept_edges` to related past nodes upon full concept mastery.
 
 ### AC-009 — Interactive Knowledge Graph Visualization & Filtering (FR-009)
 - **Given** an authenticated user requesting their Knowledge Graph,

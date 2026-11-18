@@ -59,6 +59,18 @@ class ConceptNode(Base):
         default=0,
         server_default=func.text("0"),
     )
+    mastered_pillar_indices: Mapped[list[int]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=func.text("'[]'::jsonb"),
+    )
+    total_pillars: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=func.text("0"),
+    )
     embedding: Mapped[list[Any]] = mapped_column(
         JSONB,
         nullable=False,

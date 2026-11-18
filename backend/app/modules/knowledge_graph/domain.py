@@ -188,13 +188,35 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     return max(0.0, min(1.0, float(sim)))
 
 
-def determine_node_status(overall_score: int, accuracy_score: int) -> str:
-    """Determine concept node status from session evaluation scores.
+def determine_node_status(
+    overall_score: int,
+    accuracy_score: int,
+    mastered_pillars_count: int = 0,
+    total_pillars: int = 0,
+    existing_status: str | None = None,
+) -> str:
+    """Determine concept node status from session evaluation scores and pillar progress.
 
-    - overall_score >= 70: 'mastered'
-    - else if accuracy_score < 50: 'misconception'
-    - else: 'partial'
+    - If already 'mastered', retain high-water 'mastered' status.
+    - If total_pillars > 0:
+      - mastered_pillars_count >= total_pillars: 'mastered'
+      - else if accuracy_score < 50: 'misconception'
+      - else: 'partial'
+    - Else fallback to score:
+      - overall_score >= 70: 'mastered'
+      - else if accuracy_score < 50: 'misconception'
+      - else: 'partial'
     """
+    if existing_status == "mastered":
+        return "mastered"
+
+    if total_pillars > 0:
+        if mastered_pillars_count >= total_pillars:
+            return "mastered"
+        if accuracy_score < 50:
+            return "misconception"
+        return "partial"
+
     if overall_score >= 70:
         return "mastered"
     if accuracy_score < 50:
