@@ -25,6 +25,7 @@ SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {"model": ProblemDetails, "description": "Malformed request or inactive session."},
     401: {"model": ProblemDetails, "description": "Authentication required."},
     404: {"model": ProblemDetails, "description": "Session or source not found or access denied."},
+    409: {"model": ProblemDetails, "description": "Session evaluation already in progress."},
     422: {"model": ProblemDetails, "description": "Request validation failed."},
     429: {"model": ProblemDetails, "description": "Rate limit exceeded."},
     502: {
