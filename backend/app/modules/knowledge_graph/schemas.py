@@ -21,6 +21,8 @@ class ConceptNodeResponse(BaseModel):
     status: ConceptNodeStatus
     summary: str
     mastery_score: int
+    mastered_pillar_indices: list[int] = Field(default_factory=list[int])
+    total_pillars: int = 0
     created_at: datetime
     updated_at: datetime
 

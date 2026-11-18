@@ -23,15 +23,27 @@ class StudentTurnPayload(BaseModel):
     comprehension_stage: ComprehensionStage = "confused"
 
 
+class PillarVerdict(BaseModel):
+    pillar_index: int
+    pillar_name: str
+    status: Literal["mastered", "partial", "missed"]
+    reason: str
+
+
+class PillarProgressPayload(BaseModel):
+    covered_indices: list[int] = Field(default_factory=list[int])
+
+
 class JudgeEvaluationPayload(BaseModel):
     accuracy_score: int
     clarity_score: int
     jargon_simplicity_score: int
     completeness_score: int
     overall_score: int
-    covered_points: list[str] = Field(default_factory=list)
-    missed_points: list[str] = Field(default_factory=list)
+    covered_points: list[str] = Field(default_factory=list[str])
+    missed_points: list[str] = Field(default_factory=list[str])
     feedback_summary: str
+    pillar_verdicts: list[PillarVerdict] = Field(default_factory=list[PillarVerdict])
 
 
 class ConceptEdgeDraft(BaseModel):
@@ -51,6 +63,8 @@ __all__ = [
     "ConceptEdgeDraft",
     "GraphSynthesisPayload",
     "JudgeEvaluationPayload",
+    "PillarProgressPayload",
+    "PillarVerdict",
     "RubricPayload",
     "StudentTurnPayload",
 ]

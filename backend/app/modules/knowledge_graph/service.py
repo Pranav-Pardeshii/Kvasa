@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.integrations.ai.groq_client import GroqClient
@@ -114,6 +115,23 @@ class KnowledgeGraphService:
     async def list_mastered_concept_names(self, owner_subject: str, limit: int = 5) -> list[str]:
         return await self.repository.list_mastered_concept_names(owner_subject, limit=limit)
 
+    async def get_node_mastery_progress(
+        self,
+        owner_subject: str,
+        source_id: UUID,
+        core_concepts: list[str] | None = None,
+    ) -> tuple[list[int], int, list[str], bool]:
+        existing = await self.repository.get_node_by_source(source_id, owner_subject)
+        if existing is None:
+            return ([], len(core_concepts or []), [], False)
+        indices = [int(i) for i in (existing.mastered_pillar_indices or [])]
+        total = existing.total_pillars or len(core_concepts or [])
+        is_mastered = existing.status == "mastered"
+        mastered_names: list[str] = []
+        if core_concepts:
+            mastered_names = [core_concepts[i] for i in indices if 0 <= i < len(core_concepts)]
+        return (indices, total, mastered_names, is_mastered)
+
     async def record_session_evaluation(
         self,
         groq_client: GroqClient,
@@ -128,12 +146,32 @@ class KnowledgeGraphService:
         covered_points: list[str],
         missed_points: list[str],
         feedback_summary: str,
+        mastered_pillar_indices: list[int] | None = None,
+        total_pillars: int = 0,
     ) -> int:
         text_for_embedding = f"{concept_name} {' '.join(covered_points)} {feedback_summary}"
         new_embedding = compute_semantic_embedding(text_for_embedding, domain=domain)
-        node_status = determine_node_status(overall_score, accuracy_score)
 
-        if overall_score >= 70:
+        existing = await self.repository.get_node_by_source(source_id, owner_subject)
+        existing_status = existing.status if existing else None
+        prior_indices: set[int] = (
+            {int(i) for i in (existing.mastered_pillar_indices or [])} if existing else set()
+        )
+        new_indices: set[int] = {int(i) for i in (mastered_pillar_indices or [])}
+        merged_indices: list[int] = sorted(list(prior_indices | new_indices))
+        effective_total = (
+            existing.total_pillars if (existing and existing.total_pillars > 0) else total_pillars
+        )
+
+        node_status = determine_node_status(
+            overall_score=overall_score,
+            accuracy_score=accuracy_score,
+            mastered_pillars_count=len(merged_indices),
+            total_pillars=effective_total,
+            existing_status=existing_status,
+        )
+
+        if node_status == "mastered":
             candidate_nodes = await self.repository.list_candidate_nodes(
                 owner_subject=owner_subject,
                 exclude_source_id=source_id,
@@ -181,18 +219,37 @@ class KnowledgeGraphService:
                 )
                 edge_drafts = []
 
-            new_node = await self.repository.upsert_node(
-                owner_subject=owner_subject,
-                source_id=source_id,
-                last_session_id=session_id,
-                concept_name=concept_name,
-                domain=domain,
-                status="mastered",
-                summary=node_summary,
-                mastery_score=overall_score,
-                embedding=new_embedding,
-            )
-            await self.session.flush()
+            try:
+                async with self.session.begin_nested():
+                    new_node = await self.repository.upsert_node(
+                        owner_subject=owner_subject,
+                        source_id=source_id,
+                        last_session_id=session_id,
+                        concept_name=concept_name,
+                        domain=domain,
+                        status="mastered",
+                        summary=node_summary,
+                        mastery_score=overall_score,
+                        embedding=new_embedding,
+                        mastered_pillar_indices=merged_indices,
+                        total_pillars=effective_total,
+                    )
+                    await self.session.flush()
+            except IntegrityError:
+                new_node = await self.repository.upsert_node(
+                    owner_subject=owner_subject,
+                    source_id=source_id,
+                    last_session_id=session_id,
+                    concept_name=concept_name,
+                    domain=domain,
+                    status="mastered",
+                    summary=node_summary,
+                    mastery_score=overall_score,
+                    embedding=new_embedding,
+                    mastered_pillar_indices=merged_indices,
+                    total_pillars=effective_total,
+                )
+                await self.session.flush()
 
             # Create edges for matched candidate nodes
             candidate_id_map = {str(c.id): c.id for c in top_candidates}
@@ -212,17 +269,36 @@ class KnowledgeGraphService:
                 feedback_summary.strip()
                 or f"{concept_name} explanation needs further causal refinement."
             )
-            await self.repository.upsert_node(
-                owner_subject=owner_subject,
-                source_id=source_id,
-                last_session_id=session_id,
-                concept_name=concept_name,
-                domain=domain,
-                status=node_status,
-                summary=summary_text,
-                mastery_score=overall_score,
-                embedding=new_embedding,
-            )
-            await self.session.flush()
+            try:
+                async with self.session.begin_nested():
+                    await self.repository.upsert_node(
+                        owner_subject=owner_subject,
+                        source_id=source_id,
+                        last_session_id=session_id,
+                        concept_name=concept_name,
+                        domain=domain,
+                        status=node_status,
+                        summary=summary_text,
+                        mastery_score=overall_score,
+                        embedding=new_embedding,
+                        mastered_pillar_indices=merged_indices,
+                        total_pillars=effective_total,
+                    )
+                    await self.session.flush()
+            except IntegrityError:
+                await self.repository.upsert_node(
+                    owner_subject=owner_subject,
+                    source_id=source_id,
+                    last_session_id=session_id,
+                    concept_name=concept_name,
+                    domain=domain,
+                    status=node_status,
+                    summary=summary_text,
+                    mastery_score=overall_score,
+                    embedding=new_embedding,
+                    mastered_pillar_indices=merged_indices,
+                    total_pillars=effective_total,
+                )
+                await self.session.flush()
 
         return await self.repository.count_mastered_concepts(owner_subject)

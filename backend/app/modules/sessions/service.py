@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -10,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
 from app.modules.knowledge_graph.public import (
+    get_node_mastery_progress,
     list_mastered_concepts_for_owner,
     record_session_evaluation_in_graph,
 )
@@ -17,6 +20,7 @@ from app.modules.sessions.models import SessionTurn, TeachingSession, UserProfil
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
     OffsetPagination,
+    PillarVerdictResponse,
     SessionDetailResponse,
     SessionEvaluationResponse,
     SessionListResponse,
@@ -27,9 +31,12 @@ from app.modules.sessions.schemas import (
 )
 from app.modules.sources.public import (
     get_rubric_for_judge,
+    get_rubric_pillars_for_session,
     get_source_for_session,
     get_source_titles_and_domains,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
 
@@ -62,19 +69,44 @@ class SessionService:
                 detail="Source was not found.",
             )
 
+        pillars = await get_rubric_pillars_for_session(self.session, source_id, owner_subject)
+        total_pillars = len(pillars)
+
+        node_progress = await get_node_mastery_progress(
+            self.session, owner_subject, source_id, core_concepts=pillars
+        )
+
+        covered_indices: list[int] = []
+        if not node_progress.is_mastered and node_progress.mastered_pillar_indices:
+            covered_indices = list(node_progress.mastered_pillar_indices)
+            if node_progress.mastered_pillar_names:
+                initial_greeting = (
+                    f"Hi! Welcome back to '{source_context.title}'. In our previous sessions, "
+                    f"you already clearly explained {', '.join(node_progress.mastered_pillar_names[:2])}. "
+                    "Let's pick up from there—what mechanism or aspect would you like to explain next?"
+                )
+            else:
+                initial_greeting = (
+                    f"Hi! Welcome back to '{source_context.title}'. Let's continue exploring this topic. "
+                    "What would you like to explain next?"
+                )
+        else:
+            initial_greeting = (
+                f"Hi! I'm your student for today. I haven't read anything about '{source_context.title}', "
+                "but I'm eager to learn. What is this concept about, and how would you explain it to me?"
+            )
+
         teaching_session = TeachingSession(
             owner_subject=owner_subject,
             source_id=source_id,
             status="active",
             comprehension_stage="confused",
+            covered_pillar_indices=covered_indices,
+            total_pillars=total_pillars,
+            pillar_verdicts=[],
         )
         created_session = await self.repository.create_session(teaching_session)
 
-        # Opening turn: Student AI introduces itself with zero prior knowledge
-        initial_greeting = (
-            f"Hi! I'm your student for today. I haven't read anything about '{source_context.title}', "
-            "but I'm eager to learn. What is this concept about, and how would you explain it to me?"
-        )
         greeting_turn = SessionTurn(
             session_id=created_session.id,
             role="student",
@@ -94,6 +126,9 @@ class SessionService:
             status=created_session.status,
             comprehension_stage=created_session.comprehension_stage,
             turns=[SessionTurnResponse.model_validate(created_turn)],
+            covered_pillars_count=len(covered_indices),
+            total_pillars=total_pillars,
+            pillar_verdicts=[],
             created_at=created_session.created_at,
             updated_at=created_session.updated_at,
         )
@@ -139,6 +174,12 @@ class SessionService:
             feedback_summary=teaching_session.feedback_summary,
             xp_awarded=teaching_session.xp_awarded,
             evaluated_at=teaching_session.evaluated_at,
+            covered_pillars_count=teaching_session.covered_pillars_count,
+            total_pillars=teaching_session.total_pillars,
+            pillar_verdicts=[
+                PillarVerdictResponse.model_validate(v)
+                for v in (teaching_session.pillar_verdicts or [])
+            ],
             created_at=teaching_session.created_at,
             updated_at=teaching_session.updated_at,
         )
@@ -193,6 +234,10 @@ class SessionService:
         # Idempotency: return existing evaluation without re-awarding XP
         if teaching_session.status == "completed" and teaching_session.overall_score is not None:
             profile_resp = await self.get_user_profile(owner_subject)
+            verdicts = [
+                PillarVerdictResponse.model_validate(v)
+                for v in (teaching_session.pillar_verdicts or [])
+            ]
             return SessionEvaluationResponse(
                 session_id=teaching_session.id,
                 source_id=teaching_session.source_id,
@@ -208,6 +253,10 @@ class SessionService:
                 feedback_summary=teaching_session.feedback_summary or "",
                 xp_awarded=teaching_session.xp_awarded,
                 evaluated_at=teaching_session.evaluated_at or datetime.now(UTC),
+                covered_pillars_count=teaching_session.covered_pillars_count,
+                total_pillars=teaching_session.total_pillars,
+                newly_mastered_pillars_count=0,
+                pillar_verdicts=verdicts,
                 user_profile=profile_resp,
             )
 
@@ -223,6 +272,13 @@ class SessionService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Source rubric was not found.",
             )
+
+        node_progress = await get_node_mastery_progress(
+            self.session,
+            owner_subject,
+            teaching_session.source_id,
+            core_concepts=rubric.core_concepts,
+        )
 
         session_source_id = teaching_session.source_id
 
@@ -241,7 +297,7 @@ class SessionService:
             for t in turns
         ]
 
-        # Step 2: External LLM Calls — BEFORE staging any writes on self.session
+        # Step 2: External LLM Calls and Step 3: Atomic DB Writes
         try:
             evaluation = await self.groq_client.evaluate_session(
                 source_title=rubric.title,
@@ -253,12 +309,41 @@ class SessionService:
                 turns=turns_data,
             )
 
-            xp_awarded = max(20, evaluation.overall_score) + (
-                50 if evaluation.overall_score >= 70 else 0
+            # Compute newly mastered pillars and anti-farming XP
+            prior_mastered_set: set[int] = (
+                {int(i) for i in node_progress.mastered_pillar_indices} if node_progress else set()
             )
+            session_mastered_set: set[int] = {
+                int(v.pillar_index) for v in evaluation.pillar_verdicts if v.status == "mastered"
+            }
+            if not evaluation.pillar_verdicts and evaluation.overall_score >= 70:
+                session_mastered_set = set(range(len(rubric.core_concepts)))
+
+            newly_mastered_set: set[int] = session_mastered_set - prior_mastered_set
+            newly_mastered_count = len(newly_mastered_set)
+
+            total_pillars = len(rubric.core_concepts)
+            all_mastered_set: set[int] = prior_mastered_set | session_mastered_set
+            reached_mastery_now = (
+                total_pillars > 0
+                and len(all_mastered_set) >= total_pillars
+                and not (node_progress and node_progress.is_mastered)
+            ) or (
+                total_pillars == 0
+                and evaluation.overall_score >= 70
+                and not (node_progress and node_progress.is_mastered)
+            )
+
+            if newly_mastered_count > 0:
+                xp_awarded = 35 * newly_mastered_count
+                if reached_mastery_now:
+                    xp_awarded += 50
+            else:
+                xp_awarded = 15
+
             evaluated_at = datetime.now(UTC)
 
-            # Call record_session_evaluation_in_graph: external graph synthesis finishes before mutating session/profile
+            # Record in personal knowledge graph with semantic edge synthesis
             mastered_count = await record_session_evaluation_in_graph(
                 self.session,
                 self.groq_client,
@@ -272,73 +357,112 @@ class SessionService:
                 covered_points=evaluation.covered_points,
                 missed_points=evaluation.missed_points,
                 feedback_summary=evaluation.feedback_summary,
+                mastered_pillar_indices=sorted(list(all_mastered_set)),
+                total_pillars=total_pillars,
             )
-        except Exception as exc:
-            await self.session.execute(
-                update(TeachingSession)
-                .where(
-                    TeachingSession.id == session_id,
-                    TeachingSession.owner_subject == owner_subject,
+
+            # Step 3: Atomic DB Writes
+            teaching_session = await self.repository.get_session_for_owner(
+                session_id, owner_subject
+            )
+            if teaching_session is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Teaching session was not found.",
                 )
-                .values(status="active", updated_at=datetime.now(UTC))
+
+            teaching_session.status = "completed"
+            teaching_session.accuracy_score = evaluation.accuracy_score
+            teaching_session.clarity_score = evaluation.clarity_score
+            teaching_session.jargon_simplicity_score = evaluation.jargon_simplicity_score
+            teaching_session.completeness_score = evaluation.completeness_score
+            teaching_session.overall_score = evaluation.overall_score
+            teaching_session.covered_points = evaluation.covered_points
+            teaching_session.missed_points = evaluation.missed_points
+            teaching_session.feedback_summary = evaluation.feedback_summary
+            teaching_session.xp_awarded = xp_awarded
+            teaching_session.evaluated_at = evaluated_at
+            teaching_session.total_pillars = total_pillars
+            teaching_session.pillar_verdicts = [v.model_dump() for v in evaluation.pillar_verdicts]
+
+            covered_indices_from_verdicts = {
+                v.pillar_index
+                for v in evaluation.pillar_verdicts
+                if v.status in ("mastered", "partial")
+            }
+            current_covered = set(teaching_session.covered_pillar_indices or [])
+            teaching_session.covered_pillar_indices = sorted(
+                list(current_covered | covered_indices_from_verdicts)
             )
+
+            # Upsert user profile handling concurrent creation IntegrityError cleanly
+            profile: UserProfile | None = None
+            try:
+                async with self.session.begin_nested():
+                    result = await self.session.execute(
+                        select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+                    )
+                    profile = result.scalar_one_or_none()
+                    if profile is None:
+                        profile = UserProfile(
+                            owner_subject=owner_subject,
+                            xp=0,
+                            student_level=1,
+                            streak_days=1,
+                            sessions_completed=0,
+                            concepts_mastered=0,
+                        )
+                        self.session.add(profile)
+                        await self.session.flush()
+            except IntegrityError:
+                result = await self.session.execute(
+                    select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+                )
+                profile = result.scalar_one()
+
+            assert profile is not None
+            if profile.sessions_completed > 0 and profile.updated_at:
+                days_diff = (evaluated_at.date() - profile.updated_at.astimezone(UTC).date()).days
+                if days_diff == 1:
+                    profile.streak_days += 1
+                elif days_diff > 1:
+                    profile.streak_days = 1
+
+            profile.concepts_mastered = mastered_count
+            profile.xp += xp_awarded
+            profile.sessions_completed += 1
+            profile.student_level = (profile.xp // 250) + 1
+
             await self.session.commit()
+            await self.session.refresh(profile)
+
+        except Exception as exc:
+            await self.session.rollback()
+            try:
+                await self.session.execute(
+                    update(TeachingSession)
+                    .where(
+                        TeachingSession.id == session_id,
+                        TeachingSession.owner_subject == owner_subject,
+                    )
+                    .values(status="active", updated_at=datetime.now(UTC))
+                )
+                await self.session.commit()
+            except Exception as recovery_err:
+                logger.error("Failed to recover session status to active: %s", recovery_err)
+                await self.session.rollback()
+
+            if isinstance(exc, HTTPException):
+                raise exc
             if isinstance(exc, GroqServiceError):
                 raise HTTPException(
                     status_code=exc.status_code,
                     detail=exc.message,
                 ) from exc
-            raise
-
-        # Step 3: Atomic DB Writes
-        teaching_session = await self.repository.get_session_for_owner(session_id, owner_subject)
-        if teaching_session is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Teaching session was not found.",
-            )
-
-        teaching_session.status = "completed"
-        teaching_session.accuracy_score = evaluation.accuracy_score
-        teaching_session.clarity_score = evaluation.clarity_score
-        teaching_session.jargon_simplicity_score = evaluation.jargon_simplicity_score
-        teaching_session.completeness_score = evaluation.completeness_score
-        teaching_session.overall_score = evaluation.overall_score
-        teaching_session.covered_points = evaluation.covered_points
-        teaching_session.missed_points = evaluation.missed_points
-        teaching_session.feedback_summary = evaluation.feedback_summary
-        teaching_session.xp_awarded = xp_awarded
-        teaching_session.evaluated_at = evaluated_at
-
-        # Upsert user profile
-        result = await self.session.execute(
-            select(UserProfile).where(UserProfile.owner_subject == owner_subject)
-        )
-        profile = result.scalar_one_or_none()
-        if profile is None:
-            profile = UserProfile(
-                owner_subject=owner_subject,
-                xp=0,
-                student_level=1,
-                streak_days=1,
-                sessions_completed=0,
-                concepts_mastered=0,
-            )
-            self.session.add(profile)
-        elif profile.sessions_completed > 0 and profile.updated_at:
-            days_diff = (evaluated_at.date() - profile.updated_at.astimezone(UTC).date()).days
-            if days_diff == 1:
-                profile.streak_days += 1
-            elif days_diff > 1:
-                profile.streak_days = 1
-
-        profile.concepts_mastered = mastered_count
-        profile.xp += xp_awarded
-        profile.sessions_completed += 1
-        profile.student_level = (profile.xp // 250) + 1
-
-        await self.session.commit()
-        await self.session.refresh(profile)
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to complete session evaluation.",
+            ) from exc
 
         xp_to_next_level = 250 - (profile.xp % 250)
         profile_resp = UserProfileResponse(
@@ -351,11 +475,26 @@ class SessionService:
             xp_to_next_level=xp_to_next_level,
         )
 
+        verdicts_resp = [
+            PillarVerdictResponse(
+                pillar_index=v.pillar_index,
+                pillar_name=v.pillar_name,
+                status=v.status,
+                reason=v.reason,
+            )
+            for v in evaluation.pillar_verdicts
+        ]
+        is_node_mastered = (
+            total_pillars > 0
+            and len(all_mastered_set) >= total_pillars
+            and newly_mastered_count > 0
+        ) or (evaluation.overall_score >= 70)
+
         return SessionEvaluationResponse(
             session_id=teaching_session.id,
             source_id=teaching_session.source_id,
             status="completed",
-            mastered=evaluation.overall_score >= 70,
+            mastered=is_node_mastered,
             accuracy_score=evaluation.accuracy_score,
             clarity_score=evaluation.clarity_score,
             jargon_simplicity_score=evaluation.jargon_simplicity_score,
@@ -366,6 +505,10 @@ class SessionService:
             feedback_summary=evaluation.feedback_summary,
             xp_awarded=xp_awarded,
             evaluated_at=evaluated_at,
+            covered_pillars_count=len(teaching_session.covered_pillar_indices),
+            total_pillars=total_pillars,
+            newly_mastered_pillars_count=newly_mastered_count,
+            pillar_verdicts=verdicts_resp,
             user_profile=profile_resp,
         )
 
@@ -397,6 +540,8 @@ class SessionService:
                 comprehension_stage=r.comprehension_stage,
                 overall_score=r.overall_score,
                 xp_awarded=r.xp_awarded,
+                covered_pillars_count=r.covered_pillars_count,
+                total_pillars=r.total_pillars,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
             )
@@ -444,6 +589,16 @@ class SessionService:
                 detail="Source was not found.",
             )
 
+        pillars = await get_rubric_pillars_for_session(
+            self.session, teaching_session.source_id, owner_subject
+        )
+        if teaching_session.total_pillars == 0 and pillars:
+            teaching_session.total_pillars = len(pillars)
+
+        node_progress = await get_node_mastery_progress(
+            self.session, owner_subject, teaching_session.source_id, core_concepts=pillars
+        )
+
         turns = await self.repository.list_turns_for_session(session_id)
         history: list[dict[str, Any]] = [{"role": t.role, "content": t.content} for t in turns]
 
@@ -451,21 +606,54 @@ class SessionService:
             self.session, owner_subject, limit=5
         )
 
+        resumed_pillars = (
+            node_progress.mastered_pillar_names
+            if (
+                node_progress
+                and not node_progress.is_mastered
+                and node_progress.mastered_pillar_names
+            )
+            else None
+        )
+
         # Close read transaction before external Groq call
         if self.session.in_transaction():
             await self.session.commit()
 
-        # Epistemic Isolation: Call Groq Student AI outside DB transaction.
-        # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims/common_misconceptions.
+        # Epistemic Isolation: Call Groq Student AI and Silent Pillar Check outside DB transaction.
+        # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims to generate_student_turn.
         try:
-            student_payload = await self.groq_client.generate_student_turn(
-                source_title=source_context.title,
-                domain=source_context.domain,
-                target_jargon=source_context.target_jargon,
-                history=history,
-                latest_user_explanation=clean_content,
-                prior_mastered_concepts=prior_mastered,
-            )
+            if pillars:
+                transcript_so_far = [{"role": t.role, "content": t.content} for t in turns] + [
+                    {"role": "user", "content": clean_content}
+                ]
+                student_task = self.groq_client.generate_student_turn(
+                    source_title=source_context.title,
+                    domain=source_context.domain,
+                    target_jargon=source_context.target_jargon,
+                    history=history,
+                    latest_user_explanation=clean_content,
+                    prior_mastered_concepts=prior_mastered,
+                    input_mode=input_mode,
+                    resumed_mastered_pillars=resumed_pillars,
+                )
+                progress_task = self.groq_client.check_pillar_progress(
+                    core_concepts=pillars,
+                    transcript=transcript_so_far,
+                )
+                student_payload, covered_indices = await asyncio.gather(student_task, progress_task)
+            else:
+                student_payload = await self.groq_client.generate_student_turn(
+                    source_title=source_context.title,
+                    domain=source_context.domain,
+                    target_jargon=source_context.target_jargon,
+                    history=history,
+                    latest_user_explanation=clean_content,
+                    prior_mastered_concepts=prior_mastered,
+                    input_mode=input_mode,
+                    resumed_mastered_pillars=resumed_pillars,
+                )
+                covered_indices = []
         except GroqServiceError as err:
             raise HTTPException(
                 status_code=err.status_code,
@@ -495,6 +683,11 @@ class SessionService:
         )
         await self.repository.create_turn(student_turn)
 
+        # Merge newly covered indices with teaching_session.covered_pillar_indices (high-water)
+        session_covered = set(teaching_session.covered_pillar_indices or [])
+        merged_covered = sorted(list(session_covered | set(covered_indices)))
+        teaching_session.covered_pillar_indices = merged_covered
+
         teaching_session.comprehension_stage = student_payload.comprehension_stage
         await self.session.commit()
         await self.session.refresh(user_turn)
@@ -504,6 +697,8 @@ class SessionService:
             user_turn=SessionTurnResponse.model_validate(user_turn),
             student_turn=SessionTurnResponse.model_validate(student_turn),
             comprehension_stage=teaching_session.comprehension_stage,
+            covered_pillars_count=len(merged_covered),
+            total_pillars=teaching_session.total_pillars,
         )
 
     async def submit_voice_turn(

@@ -66,12 +66,13 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                 has_causal = any(ind in combined_teacher_text.lower() for ind in causal_indicators)
 
                 if (teacher_words >= 25 or has_causal) and teacher_words >= 15:
+                    overall_score = 81
                     payload = {
                         "accuracy_score": 82,
                         "clarity_score": 80,
                         "jargon_simplicity_score": 85,
                         "completeness_score": 75,
-                        "overall_score": 81,
+                        "overall_score": overall_score,
                         "covered_points": [
                             "Core causal mechanism articulated",
                             "Operational constraints and invariants",
@@ -80,12 +81,13 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                         "feedback_summary": "Your explanation demonstrated clear causal reasoning in plain language. The core mechanism was well articulated.",
                     }
                 else:
+                    overall_score = 48
                     payload = {
                         "accuracy_score": 50,
                         "clarity_score": 45,
                         "jargon_simplicity_score": 40,
                         "completeness_score": 50,
-                        "overall_score": 48,
+                        "overall_score": overall_score,
                         "covered_points": ["Basic introduction"],
                         "missed_points": [
                             "Causal mechanism explanation",
@@ -93,13 +95,75 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                         ],
                         "feedback_summary": "The explanation was too brief or relied on unexplained technical terminology. Focus on explaining the causal mechanism.",
                     }
+
+                # Extract pillars and build per-pillar verdicts
+                pillars_match = re.search(
+                    r"Core Concepts Pillars \(evaluate each indexed pillar\):\s*(.*?)(?=\n\nCausal Claims:)",
+                    user_msg,
+                    re.DOTALL,
+                )
+                if not pillars_match:
+                    pillars_match = re.search(
+                        r"Core Concepts:\s*(.*?)(?=\n\nCausal Claims:)",
+                        user_msg,
+                        re.DOTALL,
+                    )
+                pillar_lines = []
+                if pillars_match:
+                    pillar_lines = [
+                        line.strip() for line in pillars_match.group(1).splitlines() if line.strip()
+                    ]
+
+                pillar_verdicts = []
+                for i, line in enumerate(pillar_lines):
+                    clean_line = re.sub(r"^\[\d+\]\s*", "", line).lstrip("- ").strip()
+                    status = (
+                        "mastered" if overall_score >= 70 else ("partial" if i == 0 else "missed")
+                    )
+                    pillar_verdicts.append(
+                        {
+                            "pillar_index": i,
+                            "pillar_name": clean_line,
+                            "status": status,
+                            "reason": f"Evaluated pillar {i} from teaching explanation.",
+                        }
+                    )
+                payload["pillar_verdicts"] = pillar_verdicts
+
                 return httpx.Response(
                     200,
                     json={"choices": [{"message": {"content": json.dumps(payload)}}]},
                     request=request,
                 )
 
-            # 2. Epistemic Student AI Turn
+            # 2. Silent Pillar Progress Check
+            if (
+                "silent pillar progress" in system_msg.lower()
+                or "<core_concept_pillars>" in user_msg
+            ):
+                pillars_match = re.search(
+                    r"<core_concept_pillars>(.*?)</core_concept_pillars>", user_msg, re.DOTALL
+                )
+                pillars_text = pillars_match.group(1) if pillars_match else ""
+                pillar_count = len([line for line in pillars_text.splitlines() if line.strip()])
+
+                transcript_match = re.search(r"<transcript>(.*?)</transcript>", user_msg, re.DOTALL)
+                transcript_text = transcript_match.group(1) if transcript_match else ""
+                teacher_turn_count = len(re.findall(r"^Teacher:", transcript_text, re.MULTILINE))
+
+                covered: list[int] = []
+                if pillar_count > 0:
+                    num_covered = min(pillar_count, max(1, teacher_turn_count))
+                    covered = list(range(num_covered))
+
+                payload = {"covered_indices": covered}
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": json.dumps(payload)}}]},
+                    request=request,
+                )
+
+            # 3. Epistemic Student AI Turn
             if "curious student ai" in system_msg.lower() or "<teacher_explanation>" in user_msg:
                 explanation_match = re.search(
                     r"<teacher_explanation>(.*?)</teacher_explanation>", user_msg, re.DOTALL
@@ -117,6 +181,8 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                 ]
 
                 lower_explanation = explanation.lower()
+                is_voice = "input mode: voice" in user_msg.lower()
+
                 flagged = []
                 for term in target_jargon:
                     pattern = r"\b" + re.escape(term) + r"\b"
@@ -125,6 +191,12 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                 for term in ["paxos", "ballot"]:
                     if re.search(r"\b" + term + r"\b", lower_explanation) and term not in flagged:
                         flagged.append(term)
+
+                # Voice STT tolerance: do not flag phonetic speech distortions as jargon
+                if is_voice:
+                    # Ignore common phonetic typos from jargon watchlist
+                    distorted_terms = {"law index", "cash", "wrecked"}
+                    flagged = [f for f in flagged if f not in distorted_terms]
 
                 word_count = len(explanation.split())
 

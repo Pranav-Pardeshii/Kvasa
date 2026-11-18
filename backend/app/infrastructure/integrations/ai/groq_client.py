@@ -1,16 +1,18 @@
 import json
 import logging
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx
 
 from app.infrastructure.integrations.ai.prompts import (
     GRAPH_SYNTHESIS_SYSTEM_PROMPT,
     JUDGE_SYSTEM_PROMPT,
+    PILLAR_PROGRESS_SYSTEM_PROMPT,
     RUBRIC_SYSTEM_PROMPT,
     STUDENT_SYSTEM_PROMPT,
     build_graph_synthesis_prompt,
     build_judge_evaluation_prompt,
+    build_pillar_progress_prompt,
     build_rubric_user_prompt,
     build_student_turn_prompt,
 )
@@ -19,6 +21,7 @@ from app.infrastructure.integrations.ai.rubric_fallback import (
     ConceptEdgeDraft,
     GraphSynthesisPayload,
     JudgeEvaluationPayload,
+    PillarVerdict,
     RubricPayload,
     StudentTurnPayload,
 )
@@ -209,6 +212,8 @@ class GroqClient:
         history: list[dict[str, str]],
         latest_user_explanation: str,
         prior_mastered_concepts: list[str] | None = None,
+        input_mode: str = "text",
+        resumed_mastered_pillars: list[str] | None = None,
     ) -> StudentTurnPayload:
         """Generate epistemically isolated Student AI dialogue turn."""
         user_prompt = build_student_turn_prompt(
@@ -218,6 +223,8 @@ class GroqClient:
             history=history,
             latest_user_explanation=latest_user_explanation,
             prior_mastered_concepts=prior_mastered_concepts,
+            input_mode=input_mode,
+            resumed_mastered_pillars=resumed_mastered_pillars,
         )
 
         parsed = await self.complete_json(
@@ -261,6 +268,41 @@ class GroqClient:
                 "Groq AI returned an invalid response format. Please retry.",
                 status_code=502,
             ) from err
+
+    async def check_pillar_progress(
+        self,
+        core_concepts: list[str],
+        transcript: list[dict[str, Any]],
+    ) -> list[int]:
+        """Silently check which core concept pillars have been covered in transcript."""
+        if not core_concepts:
+            return []
+        prompt = build_pillar_progress_prompt(core_concepts, transcript)
+        try:
+            parsed = await self.complete_json(
+                system_prompt=PILLAR_PROGRESS_SYSTEM_PROMPT,
+                user_prompt=prompt,
+                temperature=0.1,
+            )
+            raw_indices: list[object] = (
+                parsed.get("covered_indices", [])
+                if isinstance(parsed.get("covered_indices"), list)
+                else []
+            )
+            valid_indices: list[int] = []
+            num_pillars = len(core_concepts)
+            for item in raw_indices:
+                try:
+                    idx = int(str(item))
+                    if 0 <= idx < num_pillars and idx not in valid_indices:
+                        valid_indices.append(idx)
+                except (ValueError, TypeError):
+                    continue
+            valid_indices.sort()
+            return valid_indices
+        except Exception as err:
+            logger.warning("Silent pillar progress check failed: %s", err)
+            return []
 
     async def evaluate_session(
         self,
@@ -307,6 +349,64 @@ class GroqClient:
             missed = [str(p).strip() for p in parsed.get("missed_points", []) if str(p).strip()]
             feedback = str(parsed.get("feedback_summary", "")).strip()
 
+            # Parse and clamp pillar verdicts
+            num_pillars = len(core_concepts)
+            raw_verdicts: list[object] = (
+                parsed.get("pillar_verdicts", [])
+                if isinstance(parsed.get("pillar_verdicts"), list)
+                else []
+            )
+            pillar_verdicts_map: dict[int, PillarVerdict] = {}
+
+            for item in raw_verdicts:
+                if not isinstance(item, dict):
+                    continue
+                item_dict = cast(dict[str, Any], item)
+                try:
+                    idx_val = item_dict.get("pillar_index")
+                    if idx_val is None:
+                        continue
+                    p_idx = int(str(idx_val))
+                    if not (0 <= p_idx < num_pillars):
+                        continue
+                    raw_status = str(item_dict.get("status", "missed")).strip().lower()
+                    status_literal: Literal["mastered", "partial", "missed"]
+                    if raw_status in ("mastered", "partial", "missed"):
+                        status_literal = raw_status
+                    else:
+                        status_literal = "missed"
+                    name = str(item_dict.get("pillar_name", "")).strip() or core_concepts[p_idx]
+                    reason = (
+                        str(item_dict.get("reason", "")).strip() or "Evaluated against transcript."
+                    )
+                    pillar_verdicts_map[p_idx] = PillarVerdict(
+                        pillar_index=p_idx,
+                        pillar_name=name,
+                        status=status_literal,
+                        reason=reason,
+                    )
+                except (ValueError, TypeError):
+                    continue
+
+            pillar_verdicts: list[PillarVerdict] = []
+            for i, concept in enumerate(core_concepts):
+                if i in pillar_verdicts_map:
+                    pillar_verdicts.append(pillar_verdicts_map[i])
+                else:
+                    default_status: Literal["mastered", "partial", "missed"] = "missed"
+                    if not raw_verdicts and overall >= 70:
+                        default_status = "mastered"
+                    elif not raw_verdicts and overall >= 50:
+                        default_status = "partial"
+                    pillar_verdicts.append(
+                        PillarVerdict(
+                            pillar_index=i,
+                            pillar_name=concept,
+                            status=default_status,
+                            reason="Evaluated from session dialogue.",
+                        )
+                    )
+
             return JudgeEvaluationPayload(
                 accuracy_score=accuracy,
                 clarity_score=clarity,
@@ -317,6 +417,7 @@ class GroqClient:
                 missed_points=missed,
                 feedback_summary=feedback
                 or "Evaluation completed against the Ground-Truth Rubric.",
+                pillar_verdicts=pillar_verdicts,
             )
         except Exception as err:
             logger.error(

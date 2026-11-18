@@ -162,7 +162,7 @@ Open http://localhost:5173.
 
 ## Kvasa Core API
 
-All routes are under `/api/v1` and require a valid Supabase bearer token (except health checks and public curated feed endpoints).
+All routes are under `/api/v1` and require a valid Supabase bearer token (except health checks).
 
 ### Sources API (`/api/v1/sources`)
 | Method | Route | Description |

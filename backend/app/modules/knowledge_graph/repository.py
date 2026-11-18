@@ -95,27 +95,62 @@ class KnowledgeGraphRepository:
         summary: str,
         mastery_score: int,
         embedding: list[Any],
+        mastered_pillar_indices: list[int] | None = None,
+        total_pillars: int = 0,
     ) -> ConceptNode:
         existing: ConceptNode | None = None
         if source_id is not None:
             existing = await self.get_node_by_source(source_id, owner_subject)
 
+        new_indices = [int(i) for i in (mastered_pillar_indices or [])]
+
         if existing is not None:
             existing.concept_name = concept_name
             existing.domain = domain
-            existing.mastery_score = max(existing.mastery_score, mastery_score)
+
+            # High-water union of mastered pillar indices
+            current_indices = set(existing.mastered_pillar_indices or [])
+            merged_indices = sorted(list(current_indices | set(new_indices)))
+            existing.mastered_pillar_indices = merged_indices
+            if total_pillars > 0:
+                existing.total_pillars = total_pillars
+
+            effective_total = existing.total_pillars or total_pillars
+            if existing.status == "mastered":
+                existing.mastery_score = max(existing.mastery_score, mastery_score)
+            elif mastery_score >= 70:
+                existing.mastery_score = max(existing.mastery_score, mastery_score)
+            elif effective_total > 0:
+                pillar_score = round(len(merged_indices) / effective_total * 100)
+                existing.mastery_score = max(existing.mastery_score, pillar_score)
+            else:
+                existing.mastery_score = max(existing.mastery_score, mastery_score)
+
             if existing.status == "mastered":
                 existing.status = "mastered"
                 if status == "mastered":
                     existing.summary = summary
                     existing.embedding = embedding
+            elif effective_total > 0 and len(merged_indices) >= effective_total:
+                existing.status = "mastered"
+                existing.summary = summary
+                existing.embedding = embedding
             else:
                 existing.status = status
                 existing.summary = summary
                 existing.embedding = embedding
+
             existing.last_session_id = last_session_id
             existing.updated_at = datetime.now(UTC)
             return existing
+
+        effective_total = total_pillars
+        computed_score = mastery_score
+        if mastery_score >= 70:
+            computed_score = mastery_score
+        elif effective_total > 0:
+            pillar_score = round(len(new_indices) / effective_total * 100)
+            computed_score = max(mastery_score, pillar_score)
 
         new_node = ConceptNode(
             owner_subject=owner_subject,
@@ -125,8 +160,10 @@ class KnowledgeGraphRepository:
             domain=domain,
             status=status,
             summary=summary,
-            mastery_score=mastery_score,
+            mastery_score=computed_score,
             embedding=embedding,
+            mastered_pillar_indices=new_indices,
+            total_pillars=total_pillars,
         )
         self.session.add(new_node)
         return new_node

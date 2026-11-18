@@ -592,3 +592,268 @@ async def test_list_sessions_includes_source_title_and_domain(source_context: An
     session_item = items[0]
     assert session_item["source_title"] == article["title"]
     assert session_item["domain"] == article["domain"]
+
+
+async def test_silent_pillar_progress_on_turn_submission(source_context: Any) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    article = curated_res.json()[0]
+
+    # Create session
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert create_res.status_code == 201
+    session_data = create_res.json()
+    session_id = session_data["id"]
+
+    # Initial session: covered_pillars_count is 0, total_pillars > 0
+    assert session_data["covered_pillars_count"] == 0
+    assert session_data["total_pillars"] > 0
+    total_pillars = session_data["total_pillars"]
+
+    # Invariant: raw unmastered rubric core_concepts strings must NEVER leak in client responses
+    assert "core_concepts" not in session_data
+    assert "rubric" not in session_data
+    assert "covered_pillar_indices" not in session_data
+
+    # Submit turn 1
+    turn1_res = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Here is a detailed explanation of the first foundational mechanism."},
+    )
+    assert turn1_res.status_code == 200
+    turn1_data = turn1_res.json()
+    assert turn1_data["covered_pillars_count"] >= 1
+    assert turn1_data["total_pillars"] == total_pillars
+    assert "core_concepts" not in turn1_data
+    assert "covered_pillar_indices" not in turn1_data
+
+    # Fetch session detail and verify counts match and no raw rubric concepts leak
+    detail_res = await client.get(f"/api/v1/sessions/{session_id}")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["covered_pillars_count"] == turn1_data["covered_pillars_count"]
+    assert detail["total_pillars"] == total_pillars
+    assert "core_concepts" not in detail
+    assert "covered_pillar_indices" not in detail
+
+
+async def test_multi_session_incremental_mastery_and_anti_farming_xp(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.infrastructure.integrations.ai.rubric_fallback import (
+        JudgeEvaluationPayload,
+        PillarVerdict,
+    )
+
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    article = curated_res.json()[0]
+
+    # --- SESSION 1: Partial Mastery (covers 2 out of 3 pillars) ---
+    s1_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert s1_res.status_code == 201
+    s1_id = s1_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Explaining the first two mechanisms in plain causal terms."},
+    )
+
+    # Mock evaluate_session to return 2 pillars mastered, 2 missed, overall_score=60 (partial)
+    async def mock_partial_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        return JudgeEvaluationPayload(
+            accuracy_score=65,
+            clarity_score=60,
+            jargon_simplicity_score=60,
+            completeness_score=55,
+            overall_score=60,
+            covered_points=["First mechanism", "Second mechanism"],
+            missed_points=["Third mechanism", "Fourth mechanism"],
+            feedback_summary="Partial coverage of core mechanisms.",
+            pillar_verdicts=[
+                PillarVerdict(
+                    pillar_index=0,
+                    pillar_name="Pillar 0",
+                    status="mastered",
+                    reason="Well explained",
+                ),
+                PillarVerdict(
+                    pillar_index=1,
+                    pillar_name="Pillar 1",
+                    status="mastered",
+                    reason="Well explained",
+                ),
+                PillarVerdict(
+                    pillar_index=2,
+                    pillar_name="Pillar 2",
+                    status="missed",
+                    reason="Not yet covered",
+                ),
+                PillarVerdict(
+                    pillar_index=3,
+                    pillar_name="Pillar 3",
+                    status="missed",
+                    reason="Not yet covered",
+                ),
+            ],
+        )
+
+    monkeypatch.setattr(GroqClient, "evaluate_session", mock_partial_eval)
+
+    eval1_res = await client.post(f"/api/v1/sessions/{s1_id}/evaluate")
+    assert eval1_res.status_code == 200
+    eval1 = eval1_res.json()
+    assert eval1["mastered"] is False
+    assert eval1["newly_mastered_pillars_count"] == 2
+    # 35 * 2 = 70 XP awarded
+    assert eval1["xp_awarded"] == 70
+    assert eval1["user_profile"]["xp"] == 70
+    assert eval1["user_profile"]["concepts_mastered"] == 0
+
+    # Knowledge graph shows partial status and 2 mastered pillars
+    g1_res = await client.get("/api/v1/graph")
+    assert g1_res.status_code == 200
+    nodes1 = g1_res.json()["nodes"]
+    source_node1 = next((n for n in nodes1 if n["source_id"] == article["id"]), None)
+    assert source_node1 is not None
+    assert source_node1["status"] == "partial"
+    assert source_node1["mastered_pillar_indices"] == [0, 1]
+
+    # --- SESSION 2: Resumed Session, Full Mastery (covers remaining pillars 2 and 3) ---
+    s2_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert s2_res.status_code == 201
+    s2_data = s2_res.json()
+    s2_id = s2_data["id"]
+    # Verify session seeds covered_pillars_count with already mastered pillars
+    assert s2_data["covered_pillars_count"] == 2
+
+    await client.post(
+        f"/api/v1/sessions/{s2_id}/turns",
+        json={"content": "Now explaining the third and fourth mechanisms in complete detail."},
+    )
+
+    # Mock evaluate_session to return all 4 pillars mastered, overall_score=85
+    async def mock_full_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        return JudgeEvaluationPayload(
+            accuracy_score=85,
+            clarity_score=85,
+            jargon_simplicity_score=85,
+            completeness_score=85,
+            overall_score=85,
+            covered_points=["Mechanism 0", "Mechanism 1", "Mechanism 2", "Mechanism 3"],
+            missed_points=[],
+            feedback_summary="All mechanisms mastered.",
+            pillar_verdicts=[
+                PillarVerdict(
+                    pillar_index=0,
+                    pillar_name="Pillar 0",
+                    status="mastered",
+                    reason="Well explained",
+                ),
+                PillarVerdict(
+                    pillar_index=1,
+                    pillar_name="Pillar 1",
+                    status="mastered",
+                    reason="Well explained",
+                ),
+                PillarVerdict(
+                    pillar_index=2,
+                    pillar_name="Pillar 2",
+                    status="mastered",
+                    reason="Third mechanism mastered",
+                ),
+                PillarVerdict(
+                    pillar_index=3,
+                    pillar_name="Pillar 3",
+                    status="mastered",
+                    reason="Fourth mechanism mastered",
+                ),
+            ],
+        )
+
+    monkeypatch.setattr(GroqClient, "evaluate_session", mock_full_eval)
+
+    eval2_res = await client.post(f"/api/v1/sessions/{s2_id}/evaluate")
+    assert eval2_res.status_code == 200
+    eval2 = eval2_res.json()
+    assert eval2["mastered"] is True
+    # Pillars 2 and 3 were newly mastered!
+    assert eval2["newly_mastered_pillars_count"] == 2
+    # 35 * 2 newly mastered + 50 completion bonus = 120 XP
+    assert eval2["xp_awarded"] == 120
+    # Total profile XP = 70 + 120 = 190 XP
+    assert eval2["user_profile"]["xp"] == 190
+    assert eval2["user_profile"]["concepts_mastered"] == 1
+
+    # Knowledge graph shows mastered status and all 4 pillars
+    g2_res = await client.get("/api/v1/graph")
+    assert g2_res.status_code == 200
+    nodes2 = g2_res.json()["nodes"]
+    source_node2 = next((n for n in nodes2 if n["source_id"] == article["id"]), None)
+    assert source_node2 is not None
+    assert source_node2["status"] == "mastered"
+    assert set(source_node2["mastered_pillar_indices"]) == {0, 1, 2, 3}
+
+    # --- SESSION 3: Reinforcement Retry (Anti-Farming Check) ---
+    s3_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert s3_res.status_code == 201
+    s3_id = s3_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{s3_id}/turns",
+        json={"content": "Reinforcing existing knowledge of all mechanisms."},
+    )
+
+    eval3_res = await client.post(f"/api/v1/sessions/{s3_id}/evaluate")
+    assert eval3_res.status_code == 200
+    eval3 = eval3_res.json()
+    assert eval3["mastered"] is True
+    # 0 newly mastered pillars
+    assert eval3["newly_mastered_pillars_count"] == 0
+    # Anti-farming: only 15 participation XP awarded, no duplicate completion bonus or pillar XP
+    assert eval3["xp_awarded"] == 15
+    # Total profile XP = 190 + 15 = 205 XP
+    assert eval3["user_profile"]["xp"] == 205
+    assert eval3["user_profile"]["concepts_mastered"] == 1
+
+
+async def test_evaluate_session_rollback_and_recovery_on_persistence_failure(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+
+    curated_res = await client.get("/api/v1/sources/curated?domain=tech")
+    assert curated_res.status_code == 200
+    article = curated_res.json()[0]
+
+    create_res = await client.post("/api/v1/sessions", json={"source_id": article["id"]})
+    assert create_res.status_code == 201
+    session_id = create_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the mechanism before simulated database crash."},
+    )
+
+    # Monkeypatch record_session_evaluation_in_graph to raise RuntimeError
+    async def mock_record_failure(*args: Any, **kwargs: Any) -> int:
+        raise RuntimeError("Simulated database failure during knowledge graph persistence")
+
+    monkeypatch.setattr(
+        "app.modules.sessions.service.record_session_evaluation_in_graph",
+        mock_record_failure,
+    )
+
+    # Evaluate should fail with 500
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 500
+
+    # Critical Concurrency & Rollback check:
+    # Session must be rolled back and recovered to status="active", NOT stranded in status="evaluating" (which would 409 forever)
+    get_res = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["status"] == "active"
