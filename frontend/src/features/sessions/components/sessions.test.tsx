@@ -100,6 +100,21 @@ describe("StudentBrainMeter", () => {
     await user.click(evalButton);
     expect(onEvaluate).toHaveBeenCalledTimes(1);
   });
+
+  it("renders blind segmented progress bar when totalPillars > 0 without leaking rubric labels", () => {
+    render(<StudentBrainMeter stage="grasping_basics" coveredPillarsCount={2} totalPillars={4} />);
+
+    expect(screen.getByText("2 / 4")).toBeInTheDocument();
+    expect(screen.getByText(/Core Mechanisms Covered/i)).toBeInTheDocument();
+    expect(screen.getByText("Grasping Basics")).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    // Invariant: no rubric concept names leaked
+    expect(screen.queryByText(/Raft Consensus/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Leader Election/i)).not.toBeInTheDocument();
+  });
 });
 
 describe("ChatDialogue", () => {
@@ -236,6 +251,8 @@ describe("TeachingStudio", () => {
         created_at: "2026-11-10T00:00:20Z",
       },
       comprehension_stage: "grasping_basics",
+      covered_pillars_count: 0,
+      total_pillars: 0,
     };
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -262,6 +279,63 @@ describe("TeachingStudio", () => {
     expect(screen.getByText("Grasping Basics")).toBeInTheDocument();
     fetchSpy.mockRestore();
   });
+
+  it("updates coveredPillarsCount and segmented meter after turn submission", async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    const sessionWithPillars: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      covered_pillars_count: 1,
+      total_pillars: 4,
+    };
+
+    const mockExchange = {
+      user_turn: {
+        id: "turn-user-2",
+        role: "user" as const,
+        content: "Explaining the second mechanism.",
+        flagged_jargon: [],
+        input_mode: "text" as const,
+        turn_order: 2,
+        created_at: "2026-11-10T00:00:15Z",
+      },
+      student_turn: {
+        id: "turn-student-3",
+        role: "student" as const,
+        content: "Got it! That makes sense.",
+        flagged_jargon: [],
+        input_mode: "text" as const,
+        turn_order: 3,
+        created_at: "2026-11-10T00:00:20Z",
+      },
+      comprehension_stage: "probing_mechanisms" as const,
+      covered_pillars_count: 2,
+      total_pillars: 4,
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(mockExchange), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    render(<TeachingStudio initialSession={sessionWithPillars} onBack={onBack} />);
+
+    expect(screen.getByText("1 / 4")).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText(/Teacher explanation input/i);
+    await user.type(textarea, "Explaining the second mechanism.");
+
+    const explainButton = screen.getByRole("button", { name: /Submit teaching explanation/i });
+    await user.click(explainButton);
+
+    await waitFor(() => {
+      expect(screen.getByText("2 / 4")).toBeInTheDocument();
+    });
+
+    fetchSpy.mockRestore();
+  });
 });
 
 describe("EvaluationScorecard", () => {
@@ -284,6 +358,29 @@ describe("EvaluationScorecard", () => {
       "Your explanation demonstrated clear causal reasoning in plain language. The core leader election mechanism was well articulated.",
     xp_awarded: 132,
     evaluated_at: "2026-11-10T00:05:00Z",
+    covered_pillars_count: 3,
+    total_pillars: 3,
+    newly_mastered_pillars_count: 3,
+    pillar_verdicts: [
+      {
+        pillar_index: 0,
+        pillar_name: "Leader Election",
+        status: "mastered",
+        reason: "Clearly articulated majority voting.",
+      },
+      {
+        pillar_index: 1,
+        pillar_name: "Log Replication",
+        status: "mastered",
+        reason: "Explained entry matching invariant.",
+      },
+      {
+        pillar_index: 2,
+        pillar_name: "Safety Invariants",
+        status: "mastered",
+        reason: "Addressed leader completeness.",
+      },
+    ],
     user_profile: {
       owner_subject: "user-123",
       xp: 132,
@@ -300,6 +397,29 @@ describe("EvaluationScorecard", () => {
     mastered: false,
     overall_score: 55,
     xp_awarded: 55,
+    covered_pillars_count: 1,
+    total_pillars: 3,
+    newly_mastered_pillars_count: 1,
+    pillar_verdicts: [
+      {
+        pillar_index: 0,
+        pillar_name: "Leader Election",
+        status: "mastered",
+        reason: "Clearly articulated majority voting.",
+      },
+      {
+        pillar_index: 1,
+        pillar_name: "Log Replication",
+        status: "partial",
+        reason: "Omitted follower rejection on term mismatch.",
+      },
+      {
+        pillar_index: 2,
+        pillar_name: "Safety Invariants",
+        status: "missed",
+        reason: "Did not explain commit rules.",
+      },
+    ],
     feedback_summary:
       "The explanation was too brief or relied on unexplained technical terminology.",
   };
@@ -390,6 +510,43 @@ describe("EvaluationScorecard", () => {
 
     await user.click(backBtn);
     expect(onBackToFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders per-pillar verdicts with status badges and Judge reasons", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockRefinementEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Concept Pillar Breakdown")).toBeInTheDocument();
+    expect(screen.getByText("Leader Election")).toBeInTheDocument();
+    expect(screen.getByText("Log Replication")).toBeInTheDocument();
+    expect(screen.getByText("Safety Invariants")).toBeInTheDocument();
+
+    expect(screen.getByText("Mastered")).toBeInTheDocument();
+    expect(screen.getByText("Partial")).toBeInTheDocument();
+    expect(screen.getByText("Missed")).toBeInTheDocument();
+
+    expect(screen.getByText("Clearly articulated majority voting.")).toBeInTheDocument();
+    expect(screen.getByText("Omitted follower rejection on term mismatch.")).toBeInTheDocument();
+    expect(screen.getByText("Did not explain commit rules.")).toBeInTheDocument();
+  });
+
+  it("displays Continue & Master Remaining when total_pillars > 0 and not mastered", () => {
+    render(
+      <EvaluationScorecard
+        evaluation={mockRefinementEvaluation}
+        onRetry={vi.fn()}
+        onBackToFeed={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Continue & Master Remaining/i }),
+    ).toBeInTheDocument();
   });
 });
 

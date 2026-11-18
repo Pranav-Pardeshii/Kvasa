@@ -3,6 +3,13 @@ import { apiRequest } from "../../../lib/api/client";
 export type ComprehensionStageType =
   "confused" | "grasping_basics" | "probing_mechanisms" | "ready_for_evaluation";
 
+export interface PillarVerdict {
+  pillar_index: number;
+  pillar_name: string;
+  status: "mastered" | "partial" | "missed";
+  reason: string;
+}
+
 export interface SessionTurn {
   id: string;
   role: "student" | "user";
@@ -22,6 +29,8 @@ export interface TeachingSession {
   comprehension_stage: ComprehensionStageType;
   overall_score: number | null;
   xp_awarded?: number;
+  covered_pillars_count?: number;
+  total_pillars?: number;
   created_at: string;
   updated_at: string;
 }
@@ -39,6 +48,9 @@ export interface TeachingSessionDetail extends TeachingSession {
   feedback_summary: string | null;
   xp_awarded: number;
   evaluated_at: string | null;
+  covered_pillars_count?: number;
+  total_pillars?: number;
+  pillar_verdicts?: PillarVerdict[];
 }
 
 export interface SessionList {
@@ -54,6 +66,8 @@ export interface TurnExchange {
   user_turn: SessionTurn;
   student_turn: SessionTurn;
   comprehension_stage: ComprehensionStageType;
+  covered_pillars_count: number;
+  total_pillars: number;
 }
 
 export interface UserProfileResponse {
@@ -82,6 +96,10 @@ export interface SessionEvaluationResponse {
   xp_awarded: number;
   evaluated_at: string;
   user_profile: UserProfileResponse;
+  covered_pillars_count: number;
+  total_pillars: number;
+  newly_mastered_pillars_count: number;
+  pillar_verdicts: PillarVerdict[];
 }
 
 export function createSession(token: string, sourceId: string): Promise<TeachingSessionDetail> {

@@ -12,6 +12,8 @@ export interface ConceptNodeResponse {
   status: ConceptNodeStatus;
   summary: string;
   mastery_score: number;
+  mastered_pillar_indices?: number[];
+  total_pillars?: number;
   created_at: string;
   updated_at: string;
 }

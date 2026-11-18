@@ -55,6 +55,10 @@ export function TeachingStudio({
           feedback_summary: initialSession.feedback_summary ?? "",
           xp_awarded: initialSession.xp_awarded ?? 0,
           evaluated_at: initialSession.evaluated_at ?? initialSession.updated_at,
+          covered_pillars_count: initialSession.covered_pillars_count ?? 0,
+          total_pillars: initialSession.total_pillars ?? 0,
+          newly_mastered_pillars_count: 0,
+          pillar_verdicts: initialSession.pillar_verdicts ?? [],
           user_profile: userProfile ?? {
             owner_subject: "",
             xp: 0,
@@ -72,6 +76,10 @@ export function TeachingStudio({
   const [stage, setStage] = useState<ComprehensionStageType>(
     initialSession.comprehension_stage ?? "confused",
   );
+  const [coveredPillarsCount, setCoveredPillarsCount] = useState<number>(
+    initialSession.covered_pillars_count ?? 0,
+  );
+  const [totalPillars, setTotalPillars] = useState<number>(initialSession.total_pillars ?? 0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [turnError, setTurnError] = useState<string | null>(null);
@@ -84,6 +92,8 @@ export function TeachingStudio({
     setSessionData(initialSession);
     setTurns(initialSession.turns ?? []);
     setStage(initialSession.comprehension_stage ?? "confused");
+    setCoveredPillarsCount(initialSession.covered_pillars_count ?? 0);
+    setTotalPillars(initialSession.total_pillars ?? 0);
     setIsGenerating(false);
     setIsEvaluating(false);
     setTurnError(null);
@@ -105,6 +115,10 @@ export function TeachingStudio({
             feedback_summary: initialSession.feedback_summary ?? "",
             xp_awarded: initialSession.xp_awarded ?? 0,
             evaluated_at: initialSession.evaluated_at ?? initialSession.updated_at,
+            covered_pillars_count: initialSession.covered_pillars_count ?? 0,
+            total_pillars: initialSession.total_pillars ?? 0,
+            newly_mastered_pillars_count: 0,
+            pillar_verdicts: initialSession.pillar_verdicts ?? [],
             user_profile: userProfile ?? {
               owner_subject: "",
               xp: 0,
@@ -142,9 +156,13 @@ export function TeachingStudio({
       const exchange = await submitTurn(token, sessionData.id, content);
       setTurns((prev) => [...prev, exchange.user_turn, exchange.student_turn]);
       setStage(exchange.comprehension_stage);
+      setCoveredPillarsCount(exchange.covered_pillars_count);
+      setTotalPillars(exchange.total_pillars);
       setSessionData((prev) => ({
         ...prev,
         comprehension_stage: exchange.comprehension_stage,
+        covered_pillars_count: exchange.covered_pillars_count,
+        total_pillars: exchange.total_pillars,
       }));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to submit explanation.";
@@ -166,9 +184,13 @@ export function TeachingStudio({
       const exchange = await submitVoiceTurn(token, sessionData.id, audioBlob);
       setTurns((prev) => [...prev, exchange.user_turn, exchange.student_turn]);
       setStage(exchange.comprehension_stage);
+      setCoveredPillarsCount(exchange.covered_pillars_count);
+      setTotalPillars(exchange.total_pillars);
       setSessionData((prev) => ({
         ...prev,
         comprehension_stage: exchange.comprehension_stage,
+        covered_pillars_count: exchange.covered_pillars_count,
+        total_pillars: exchange.total_pillars,
       }));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to submit voice recording.";
@@ -203,6 +225,9 @@ export function TeachingStudio({
         feedback_summary: evalResult.feedback_summary,
         xp_awarded: evalResult.xp_awarded,
         evaluated_at: evalResult.evaluated_at,
+        covered_pillars_count: evalResult.covered_pillars_count,
+        total_pillars: evalResult.total_pillars,
+        pillar_verdicts: evalResult.pillar_verdicts,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Evaluation failed.";
@@ -225,6 +250,8 @@ export function TeachingStudio({
       setSessionData(newSession);
       setTurns(newSession.turns ?? []);
       setStage(newSession.comprehension_stage ?? "confused");
+      setCoveredPillarsCount(newSession.covered_pillars_count ?? 0);
+      setTotalPillars(newSession.total_pillars ?? 0);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start new session.";
       setTurnError(msg);
@@ -248,7 +275,8 @@ export function TeachingStudio({
     );
   }
 
-  const isReady = stage === "ready_for_evaluation";
+  const isReady =
+    stage === "ready_for_evaluation" || (totalPillars > 0 && coveredPillarsCount >= totalPillars);
 
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col font-sans">
@@ -326,7 +354,12 @@ export function TeachingStudio({
 
       {/* 2. Compact Progress Strip */}
       <div className="max-w-3xl w-full mx-auto px-6 pt-4">
-        <StudentBrainMeter stage={stage} />
+        <StudentBrainMeter
+          stage={stage}
+          coveredPillarsCount={coveredPillarsCount}
+          totalPillars={totalPillars}
+          onEvaluateClick={() => void handleEvaluate()}
+        />
       </div>
 
       {/* Error Banner */}
