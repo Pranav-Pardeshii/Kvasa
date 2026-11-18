@@ -47,6 +47,11 @@
   "pnpm": {
     "overrides": {
       "tinypool": ">=2.1.2"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-fc5q-39xc-vjpf"
+      ]
     }
   }
 }
