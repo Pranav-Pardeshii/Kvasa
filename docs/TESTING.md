@@ -788,6 +788,12 @@ Required checks must pass:
 
 Run secret and dependency scans in CI and the repository's maintenance workflow. The baseline should include gitleaks for secret detection, pip-audit for Python dependencies and pnpm audit for frontend dependencies. Triage advisories deliberately: document accepted risk and remediation plans rather than silently suppressing scanner findings. Configure Dependabot or an equivalent dependency-update workflow where appropriate.
 
+### 14.1 Triaged Dependency Advisories
+
+| Advisory ID | Package | Scope | Severity | Status | Rationale & Remediation Plan |
+|---|---|---|---|---|---|
+| `GHSA-fc5q-39xc-vjpf` | `picomatch` `<=4.0.7` | Dev/build-time only (`@tailwindcss/vite` -> `vite` -> `picomatch`) | High | Triaged / Accepted Risk | ReDoS vulnerability in single-branch repeated extglobs. Sub-dependency of build-time tools (Vite/fdir); not bundled or exposed in runtime production client artifacts. Upstream has no patched version yet (`<0.0.0`). Triaged via `pnpm.auditConfig.ignoreGhsas` in `frontend/package.json`. Will remove ignore once Vite/picomatch releases a patched version. |
+
 A failure must be investigated, not hidden by disabling the check.
 
 ## 15. Running Tests Locally
