@@ -8,13 +8,14 @@ from app.api.schemas import ProblemDetails
 from app.api.v1.deps import CurrentPrincipal, enforce_ai_rate_limit
 from app.infrastructure.database.session import get_db_session
 from app.modules.sessions.schemas import (
+    NudgeResponse,
     SessionCreate,
     SessionDetailResponse,
     SessionEvaluationResponse,
     SessionListResponse,
     SessionTurnCreate,
     TurnExchangeResponse,
-    UserProfileResponse,
+    VaultTelemetryResponse,
 )
 from app.modules.sessions.service import SessionService
 
@@ -75,11 +76,11 @@ async def list_sessions(
     "/profile",
     responses=SESSION_ERRORS,
 )
-async def get_user_profile(
+async def get_vault_telemetry(
     principal: CurrentPrincipal,
     session: DbSession,
-) -> UserProfileResponse:
-    return await SessionService(session).get_user_profile(principal.subject)
+) -> VaultTelemetryResponse:
+    return await SessionService(session).get_vault_telemetry(principal.subject)
 
 
 @router.get(
@@ -92,6 +93,20 @@ async def get_session(
     session: DbSession,
 ) -> SessionDetailResponse:
     return await SessionService(session).get_session(principal.subject, session_id)
+
+
+@router.post(
+    "/{session_id}/nudge",
+    status_code=status.HTTP_200_OK,
+    responses=SESSION_ERRORS,
+    dependencies=[Depends(enforce_ai_rate_limit)],
+)
+async def nudge_session(
+    session_id: UUID,
+    principal: CurrentPrincipal,
+    session: DbSession,
+) -> NudgeResponse:
+    return await SessionService(session).nudge_session(principal.subject, session_id)
 
 
 @router.post(

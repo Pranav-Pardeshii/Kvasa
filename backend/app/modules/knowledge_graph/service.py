@@ -7,11 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.integrations.ai.groq_client import GroqClient
-from app.modules.knowledge_graph.domain import (
-    compute_semantic_embedding,
-    cosine_similarity,
-    determine_node_status,
-)
+from app.modules.knowledge_graph.domain import ConceptNodeStatus, determine_node_status
 from app.modules.knowledge_graph.repository import KnowledgeGraphRepository
 from app.modules.knowledge_graph.schemas import (
     ConceptEdgeResponse,
@@ -20,7 +16,7 @@ from app.modules.knowledge_graph.schemas import (
     GraphStatsResponse,
     KnowledgeGraphResponse,
 )
-from app.modules.sessions.public import get_user_profile_for_owner
+from app.modules.sessions.public import get_vault_telemetry_for_owner
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +43,28 @@ class KnowledgeGraphService:
             owner_subject=owner_subject,
             allowed_node_ids=allowed_ids,
         )
+        edge_counts = await self.repository.count_edges_by_node_for_owner(owner_subject)
 
         stats_data = await self.repository.get_graph_stats(owner_subject)
-        user_profile = await get_user_profile_for_owner(self.session, owner_subject)
+        vault_telemetry = await get_vault_telemetry_for_owner(self.session, owner_subject)
 
-        nodes_response = [ConceptNodeResponse.model_validate(n) for n in nodes]
+        nodes_response = [
+            ConceptNodeResponse(
+                id=n.id,
+                source_id=n.source_id,
+                last_session_id=n.last_session_id,
+                concept_name=n.concept_name,
+                domain=n.domain,
+                status=n.status,  # type: ignore[arg-type]
+                summary=n.summary,
+                verified_pillar_indices=list(n.verified_pillar_indices or []),
+                total_pillars=n.total_pillars,
+                edge_count=edge_counts.get(n.id, 0),
+                created_at=n.created_at,
+                updated_at=n.updated_at,
+            )
+            for n in nodes
+        ]
         edges_response = [
             ConceptEdgeResponse(
                 id=edge.id,
@@ -71,7 +84,7 @@ class KnowledgeGraphService:
             nodes=nodes_response,
             edges=edges_response,
             stats=GraphStatsResponse(**stats_data),
-            user_profile=user_profile,
+            vault_telemetry=vault_telemetry,
         )
 
     async def get_node_detail(self, owner_subject: str, node_id: UUID) -> ConceptNodeDetailResponse:
@@ -106,31 +119,55 @@ class KnowledgeGraphService:
             domain=node.domain,
             status=node.status,  # type: ignore[arg-type]
             summary=node.summary,
-            mastery_score=node.mastery_score,
+            verified_pillar_indices=list(node.verified_pillar_indices or []),
+            total_pillars=node.total_pillars,
+            edge_count=len(edges_response),
             created_at=node.created_at,
             updated_at=node.updated_at,
             edges=edges_response,
         )
 
-    async def list_mastered_concept_names(self, owner_subject: str, limit: int = 5) -> list[str]:
-        return await self.repository.list_mastered_concept_names(owner_subject, limit=limit)
+    async def list_grounded_catalog(
+        self,
+        owner_subject: str,
+        *,
+        exclude_source_id: UUID | None = None,
+        limit: int = 150,
+    ) -> list[dict[str, Any]]:
+        nodes = await self.repository.list_grounded_catalog(
+            owner_subject,
+            exclude_source_id=exclude_source_id,
+            limit=limit,
+        )
+        return [
+            {
+                "id": str(n.id),
+                "concept_name": n.concept_name,
+                "domain": n.domain,
+                "summary": n.summary,
+            }
+            for n in nodes
+        ]
 
-    async def get_node_mastery_progress(
+    async def get_graph_counts(self, owner_subject: str) -> dict[str, int]:
+        return await self.repository.get_graph_stats(owner_subject)
+
+    async def get_node_verification_progress(
         self,
         owner_subject: str,
         source_id: UUID,
         core_concepts: list[str] | None = None,
-    ) -> tuple[list[int], int, list[str], bool]:
+    ) -> tuple[list[int], int, list[str], bool, str | None]:
         existing = await self.repository.get_node_by_source(source_id, owner_subject)
         if existing is None:
-            return ([], len(core_concepts or []), [], False)
-        indices = [int(i) for i in (existing.mastered_pillar_indices or [])]
+            return ([], len(core_concepts or []), [], False, None)
+        indices = [int(i) for i in (existing.verified_pillar_indices or [])]
         total = existing.total_pillars or len(core_concepts or [])
-        is_mastered = existing.status == "mastered"
-        mastered_names: list[str] = []
+        is_grounded = existing.status in ("grounded", "synthesized")
+        verified_names: list[str] = []
         if core_concepts:
-            mastered_names = [core_concepts[i] for i in indices if 0 <= i < len(core_concepts)]
-        return (indices, total, mastered_names, is_mastered)
+            verified_names = [core_concepts[i] for i in indices if 0 <= i < len(core_concepts)]
+        return (indices, total, verified_names, is_grounded, existing.status)
 
     async def record_session_evaluation(
         self,
@@ -141,73 +178,90 @@ class KnowledgeGraphService:
         session_id: UUID,
         concept_name: str,
         domain: str,
-        overall_score: int,
-        accuracy_score: int,
-        covered_points: list[str],
-        missed_points: list[str],
-        feedback_summary: str,
-        mastered_pillar_indices: list[int] | None = None,
-        total_pillars: int = 0,
-    ) -> int:
-        text_for_embedding = f"{concept_name} {' '.join(covered_points)} {feedback_summary}"
-        new_embedding = compute_semantic_embedding(text_for_embedding, domain=domain)
-
+        verified_pillar_indices: list[int],
+        total_pillars: int,
+        misconception_caught: str | None,
+        unresolved_jargon: list[str],
+        stress_test_passed: bool,
+        debrief_summary: str,
+        verified_points: list[str],
+        referenced_prior_node_ids: list[str],
+    ) -> ConceptNodeStatus:
         existing = await self.repository.get_node_by_source(source_id, owner_subject)
         existing_status = existing.status if existing else None
         prior_indices: set[int] = (
-            {int(i) for i in (existing.mastered_pillar_indices or [])} if existing else set()
+            {int(i) for i in (existing.verified_pillar_indices or [])} if existing else set()
         )
-        new_indices: set[int] = {int(i) for i in (mastered_pillar_indices or [])}
-        merged_indices: list[int] = sorted(list(prior_indices | new_indices))
+        new_indices: set[int] = {int(i) for i in verified_pillar_indices}
+        merged_indices: list[int] = sorted(prior_indices | new_indices)
         effective_total = (
             existing.total_pillars if (existing and existing.total_pillars > 0) else total_pillars
         )
-
-        node_status = determine_node_status(
-            overall_score=overall_score,
-            accuracy_score=accuracy_score,
-            mastered_pillars_count=len(merged_indices),
-            total_pillars=effective_total,
-            existing_status=existing_status,
+        existing_edge_count = (
+            await self.repository.count_edges_for_node(existing.id, owner_subject)
+            if existing is not None
+            else 0
         )
 
-        if node_status == "mastered":
-            candidate_nodes = await self.repository.list_candidate_nodes(
+        provisional_status = determine_node_status(
+            verified_pillar_indices=merged_indices,
+            total_pillars=effective_total,
+            misconception_caught=misconception_caught,
+            unresolved_jargon=unresolved_jargon,
+            stress_test_passed=stress_test_passed,
+            existing_status=existing_status,
+            has_synthesized_bridge=existing_edge_count > 0,
+        )
+
+        if provisional_status in ("grounded", "synthesized"):
+            catalog_nodes = await self.repository.list_grounded_catalog(
                 owner_subject=owner_subject,
                 exclude_source_id=source_id,
+                limit=150,
             )
-
-            # Compute similarity against all candidate nodes
-            ranked_candidates: list[tuple[float, Any]] = []
-            for cand in candidate_nodes:
-                cand_vec = [float(x) for x in cand.embedding]
-                sim = cosine_similarity(new_embedding, cand_vec)
-                if sim >= 0.15:
-                    ranked_candidates.append((sim, cand))
-
-            ranked_candidates.sort(key=lambda x: x[0], reverse=True)
-            top_candidates = [c for _, c in ranked_candidates[:3]]
-
-            candidate_payloads = [
+            catalog_payloads = [
                 {
                     "id": str(c.id),
                     "concept_name": c.concept_name,
                     "domain": c.domain,
                     "summary": c.summary,
                 }
-                for c in top_candidates
+                for c in catalog_nodes
             ]
+            catalog_by_id = {c["id"]: c for c in catalog_payloads}
 
-            # Close read transaction before external Groq call
+            # Close read transaction before external Groq calls
             if self.session.in_transaction():
                 await self.session.commit()
+
+            try:
+                selected_candidates = await groq_client.select_relevant_prior_nodes(
+                    new_title=concept_name,
+                    new_domain=domain,
+                    new_context=debrief_summary,
+                    catalog_nodes=catalog_payloads,
+                    max_results=3,
+                )
+            except Exception as err:
+                logger.warning("Catalog selector failed, continuing without candidates: %s", err)
+                selected_candidates = []
+
+            # Always include explicitly bridged referenced_prior_node_ids in candidate pool
+            candidate_by_id: dict[str, dict[str, Any]] = {c["id"]: c for c in selected_candidates}
+            valid_ref_ids: list[str] = []
+            for rid in referenced_prior_node_ids:
+                if rid in catalog_by_id:
+                    valid_ref_ids.append(rid)
+                    if rid not in candidate_by_id:
+                        candidate_by_id[rid] = catalog_by_id[rid]
+            candidate_payloads = list(candidate_by_id.values())
 
             try:
                 synthesis = await groq_client.synthesize_graph_connections(
                     new_concept_title=concept_name,
                     new_concept_domain=domain,
-                    feedback_summary=feedback_summary,
-                    covered_points=covered_points,
+                    debrief_summary=debrief_summary,
+                    verified_points=verified_points,
                     candidate_past_nodes=candidate_payloads,
                 )
                 node_summary = synthesis.node_summary
@@ -215,9 +269,22 @@ class KnowledgeGraphService:
             except Exception as err:
                 logger.warning("Groq synthesis failed, using fallback summary: %s", err)
                 node_summary = (
-                    feedback_summary.strip() or f"{concept_name} core causal mechanisms mastered."
+                    debrief_summary.strip() or f"{concept_name} core causal mechanisms grounded."
                 )
                 edge_drafts = []
+
+            has_synthesized_bridge = (
+                existing_edge_count > 0 or len(edge_drafts) > 0 or len(valid_ref_ids) > 0
+            )
+            final_status = determine_node_status(
+                verified_pillar_indices=merged_indices,
+                total_pillars=effective_total,
+                misconception_caught=misconception_caught,
+                unresolved_jargon=unresolved_jargon,
+                stress_test_passed=stress_test_passed,
+                existing_status=existing_status,
+                has_synthesized_bridge=has_synthesized_bridge,
+            )
 
             try:
                 async with self.session.begin_nested():
@@ -227,11 +294,9 @@ class KnowledgeGraphService:
                         last_session_id=session_id,
                         concept_name=concept_name,
                         domain=domain,
-                        status="mastered",
+                        status=final_status,
                         summary=node_summary,
-                        mastery_score=overall_score,
-                        embedding=new_embedding,
-                        mastered_pillar_indices=merged_indices,
+                        verified_pillar_indices=merged_indices,
                         total_pillars=effective_total,
                     )
                     await self.session.flush()
@@ -242,20 +307,17 @@ class KnowledgeGraphService:
                     last_session_id=session_id,
                     concept_name=concept_name,
                     domain=domain,
-                    status="mastered",
+                    status=final_status,
                     summary=node_summary,
-                    mastery_score=overall_score,
-                    embedding=new_embedding,
-                    mastered_pillar_indices=merged_indices,
+                    verified_pillar_indices=merged_indices,
                     total_pillars=effective_total,
                 )
                 await self.session.flush()
 
-            # Create edges for matched candidate nodes
-            candidate_id_map = {str(c.id): c.id for c in top_candidates}
+            created_target_ids: set[str] = set()
             for draft in edge_drafts:
-                if draft.target_node_id in candidate_id_map:
-                    target_uuid = candidate_id_map[draft.target_node_id]
+                if draft.target_node_id in catalog_by_id:
+                    target_uuid = UUID(draft.target_node_id)
                     await self.repository.upsert_edge(
                         owner_subject=owner_subject,
                         source_node_id=new_node.id,
@@ -264,41 +326,57 @@ class KnowledgeGraphService:
                         explanation=draft.explanation,
                         weight=draft.weight,
                     )
-        else:
-            summary_text = (
-                feedback_summary.strip()
-                or f"{concept_name} explanation needs further causal refinement."
-            )
-            try:
-                async with self.session.begin_nested():
-                    await self.repository.upsert_node(
+                    created_target_ids.add(draft.target_node_id)
+
+            # Retroactive Synthesized Promotion for coherently bridged prior nodes
+            for rid in valid_ref_ids:
+                if rid not in created_target_ids:
+                    await self.repository.upsert_edge(
                         owner_subject=owner_subject,
-                        source_id=source_id,
-                        last_session_id=session_id,
-                        concept_name=concept_name,
-                        domain=domain,
-                        status=node_status,
-                        summary=summary_text,
-                        mastery_score=overall_score,
-                        embedding=new_embedding,
-                        mastered_pillar_indices=merged_indices,
-                        total_pillars=effective_total,
+                        source_node_id=new_node.id,
+                        target_node_id=UUID(rid),
+                        relation_type="analogous_structure",
+                        explanation=f"Teacher coherently bridged {concept_name} with this concept during verification.",
+                        weight=0.85,
                     )
-                    await self.session.flush()
-            except IntegrityError:
+            if valid_ref_ids:
+                await self.repository.promote_nodes_to_synthesized(
+                    owner_subject=owner_subject,
+                    node_ids=[UUID(rid) for rid in valid_ref_ids],
+                )
+
+            return final_status
+
+        summary_text = (
+            debrief_summary.strip()
+            or f"{concept_name} explanation needs further causal refinement."
+        )
+        try:
+            async with self.session.begin_nested():
                 await self.repository.upsert_node(
                     owner_subject=owner_subject,
                     source_id=source_id,
                     last_session_id=session_id,
                     concept_name=concept_name,
                     domain=domain,
-                    status=node_status,
+                    status=provisional_status,
                     summary=summary_text,
-                    mastery_score=overall_score,
-                    embedding=new_embedding,
-                    mastered_pillar_indices=merged_indices,
+                    verified_pillar_indices=merged_indices,
                     total_pillars=effective_total,
                 )
                 await self.session.flush()
+        except IntegrityError:
+            await self.repository.upsert_node(
+                owner_subject=owner_subject,
+                source_id=source_id,
+                last_session_id=session_id,
+                concept_name=concept_name,
+                domain=domain,
+                status=provisional_status,
+                summary=summary_text,
+                verified_pillar_indices=merged_indices,
+                total_pillars=effective_total,
+            )
+            await self.session.flush()
 
-        return await self.repository.count_mastered_concepts(owner_subject)
+        return provisional_status

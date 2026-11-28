@@ -38,7 +38,7 @@ async def get_knowledge_graph(
     status: Annotated[ConceptNodeStatus | None, Query()] = None,
     domain: Annotated[DomainType | None, Query()] = None,
 ) -> KnowledgeGraphResponse:
-    """Retrieve personal knowledge graph containing nodes, synthesized edges, stats, and user profile."""
+    """Retrieve personal knowledge graph containing nodes, synthesized edges, stats, and vault telemetry."""
     return await KnowledgeGraphService(session).get_knowledge_graph(
         owner_subject=principal.subject,
         status_filter=status,

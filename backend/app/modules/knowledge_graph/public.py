@@ -1,53 +1,71 @@
 """Public cross-module interface for the Knowledge Graph module."""
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.integrations.ai.groq_client import GroqClient
+from app.modules.knowledge_graph.domain import ConceptNodeStatus, determine_node_status
 
 
 @dataclass(frozen=True)
-class NodeMasteryProgress:
-    mastered_pillar_indices: list[int]
+class NodeVerificationProgress:
+    verified_pillar_indices: list[int]
     total_pillars: int
-    mastered_pillar_names: list[str]
-    is_mastered: bool
+    verified_pillar_names: list[str]
+    is_grounded: bool
+    status: str | None = None
 
 
-async def list_mastered_concepts_for_owner(
+async def list_grounded_catalog_for_owner(
     session: AsyncSession,
     owner_subject: str,
-    limit: int = 5,
-) -> list[str]:
-    """Retrieve concept names of previously mastered nodes for student grounding."""
+    *,
+    exclude_source_id: UUID | None = None,
+    limit: int = 150,
+) -> list[dict[str, Any]]:
+    """Retrieve grounded/synthesized concept node summaries for semantic catalog selection."""
     from app.modules.knowledge_graph.service import KnowledgeGraphService
 
-    return await KnowledgeGraphService(session).list_mastered_concept_names(
-        owner_subject, limit=limit
+    return await KnowledgeGraphService(session).list_grounded_catalog(
+        owner_subject,
+        exclude_source_id=exclude_source_id,
+        limit=limit,
     )
 
 
-async def get_node_mastery_progress(
+async def get_graph_counts_for_owner(
+    session: AsyncSession,
+    owner_subject: str,
+) -> dict[str, int]:
+    """Retrieve real-time SQL node and edge counts for VaultTelemetry."""
+    from app.modules.knowledge_graph.service import KnowledgeGraphService
+
+    return await KnowledgeGraphService(session).get_graph_counts(owner_subject)
+
+
+async def get_node_verification_progress(
     session: AsyncSession,
     owner_subject: str,
     source_id: UUID,
     core_concepts: list[str] | None = None,
-) -> NodeMasteryProgress:
-    """Retrieve concept node mastery state, covered pillars, and names."""
+) -> NodeVerificationProgress:
+    """Retrieve concept node verification state, covered pillars, and names."""
     from app.modules.knowledge_graph.service import KnowledgeGraphService
 
-    res = await KnowledgeGraphService(session).get_node_mastery_progress(
+    res = await KnowledgeGraphService(session).get_node_verification_progress(
         owner_subject=owner_subject,
         source_id=source_id,
         core_concepts=core_concepts,
     )
-    return NodeMasteryProgress(
-        mastered_pillar_indices=res[0],
+    return NodeVerificationProgress(
+        verified_pillar_indices=res[0],
         total_pillars=res[1],
-        mastered_pillar_names=res[2],
-        is_mastered=res[3],
+        verified_pillar_names=res[2],
+        is_grounded=res[3],
+        status=res[4],
     )
 
 
@@ -60,15 +78,16 @@ async def record_session_evaluation_in_graph(
     session_id: UUID,
     concept_name: str,
     domain: str,
-    overall_score: int,
-    accuracy_score: int,
-    covered_points: list[str],
-    missed_points: list[str],
-    feedback_summary: str,
-    mastered_pillar_indices: list[int] | None = None,
-    total_pillars: int = 0,
-) -> int:
-    """Record evaluation outcome in personal knowledge graph with semantic synthesis."""
+    verified_pillar_indices: list[int],
+    total_pillars: int,
+    misconception_caught: str | None,
+    unresolved_jargon: list[str],
+    stress_test_passed: bool,
+    debrief_summary: str,
+    verified_points: list[str],
+    referenced_prior_node_ids: list[str],
+) -> ConceptNodeStatus:
+    """Record epistemic evaluation outcome in personal knowledge graph."""
     from app.modules.knowledge_graph.service import KnowledgeGraphService
 
     return await KnowledgeGraphService(session).record_session_evaluation(
@@ -78,19 +97,23 @@ async def record_session_evaluation_in_graph(
         session_id=session_id,
         concept_name=concept_name,
         domain=domain,
-        overall_score=overall_score,
-        accuracy_score=accuracy_score,
-        covered_points=covered_points,
-        missed_points=missed_points,
-        feedback_summary=feedback_summary,
-        mastered_pillar_indices=mastered_pillar_indices,
+        verified_pillar_indices=verified_pillar_indices,
         total_pillars=total_pillars,
+        misconception_caught=misconception_caught,
+        unresolved_jargon=unresolved_jargon,
+        stress_test_passed=stress_test_passed,
+        debrief_summary=debrief_summary,
+        verified_points=verified_points,
+        referenced_prior_node_ids=referenced_prior_node_ids,
     )
 
 
 __all__ = [
-    "NodeMasteryProgress",
-    "get_node_mastery_progress",
-    "list_mastered_concepts_for_owner",
+    "ConceptNodeStatus",
+    "NodeVerificationProgress",
+    "determine_node_status",
+    "get_graph_counts_for_owner",
+    "get_node_verification_progress",
+    "list_grounded_catalog_for_owner",
     "record_session_evaluation_in_graph",
 ]
