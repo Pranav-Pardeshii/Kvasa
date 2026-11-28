@@ -10,9 +10,9 @@ Included:
 - Python 3.13 / Node.js 22 runtime pins and committed dependency lockfiles.
 - FastAPI application factory, async SQLAlchemy sessions and Alembic migrations.
 - Supabase Auth in the browser with independent asymmetric JWT verification in FastAPI.
-- Sources ingestion module (`/api/v1/sources`): Curated feed with seeded ground-truth rubrics, URL extraction via Jina Reader, and raw markdown paste.
-- Socratic Teaching Sessions (`/api/v1/sessions`): Student AI dialogue loops with real-time jargon detection, voice recording support, Judge Agent rubric evaluation, XP and streak progression.
-- Personal Knowledge Graph (`/api/v1/graph`): PostgreSQL `JSONB` L2-normalized feature vectors, recursive CTE (`WITH RECURSIVE`) traversal, Groq LLM semantic edge synthesis, and interactive SVG/Canvas visualization.
+- Sources ingestion module (`/api/v1/sources`): Curated feed (8 interrelated articles across 5 domains) with hidden ground-truth rubrics and neutral `topic_hooks`, URL extraction via Jina Reader, and raw markdown paste.
+- Socratic Teaching Sessions (`/api/v1/sessions`): Sequential Silent Director (`llama-3.1-8b-instant`) + epistemically isolated Student AI (`llama-3.3-70b-versatile`) dialogue loops, zero-spoiler Pre-Flight Checkpoint & `/nudge`, voice recording support (Whisper STT), and zero-percentage Evidence-Based Epistemic Judge verification.
+- Personal Knowledge Graph (`/api/v1/graph`): 4-tier epistemic node lifecycle (`misaligned`, `forming`, `grounded`, `synthesized`), recursive CTE (`WITH RECURSIVE`) traversal, LLM catalog selection (`select_relevant_prior_nodes`) + semantic edge synthesis, real-time SQL `VaultTelemetry`, and segmented-ring SVG canvas.
 - PostgreSQL-backed integration tests and deterministic JWKS/JWT verifier tests.
 - GitHub Actions for backend, frontend, migration and security checks.
 
@@ -79,8 +79,9 @@ Configure these values in the root `.env`:
 - `APP_TEST_DATABASE_URL`: a dedicated test database (pre-configured in `.env.example` as `postgresql+asyncpg://starter:starter@localhost:5432/starter_test`); never point it at production.
 - `APP_SUPABASE_URL`: Supabase project URL, used by the backend JWKS verifier.
 - `APP_SUPABASE_JWT_AUDIENCE`: normally `authenticated`.
-- `APP_GROQ_API_KEY`: Groq API key for Student AI dialogues, Judge Agent rubric evaluation, and Whisper STT (required for AI features).
+- `APP_GROQ_API_KEY`: Groq API key for Student AI dialogues, Judge Agent verification, and Whisper STT (required for AI features).
 - `APP_GROQ_LLM_MODEL`: Groq LLM model name (defaults to `llama-3.3-70b-versatile`).
+- `APP_GROQ_DIRECTOR_MODEL`: Groq fast model for Silent Director & Catalog Selector (defaults to `llama-3.1-8b-instant`).
 - `APP_GROQ_STT_MODEL`: Groq Whisper speech-to-text model name (defaults to `whisper-large-v3-turbo`).
 - `VITE_SUPABASE_URL`: same Supabase project URL for the browser client.
 - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase publishable key. This is designed to be public; never place a secret/service-role key in a `VITE_*` variable.
@@ -88,7 +89,7 @@ Configure these values in the root `.env`:
 
 Supabase must use an asymmetric JWT signing key (ES256 or RS256). The backend verifies token signature, issuer, audience, expiration and subject using the public JWKS endpoint. It refreshes keys on cache expiry and when an unfamiliar `kid` is encountered. Legacy HS256 signing is deliberately not accepted by default.
 
-The application stores the validated JWT `sub` in `owner_subject` fields across sources, teaching sessions, user profiles, and knowledge graph tables. It does not assume the local application database is the Supabase Auth database or create foreign keys to `auth.users`.
+The application stores the validated JWT `sub` in `owner_subject` fields across sources, teaching sessions, and knowledge graph tables. It does not assume the local application database is the Supabase Auth database or create foreign keys to `auth.users`.
 
 ## Start the application
 
@@ -178,11 +179,12 @@ All routes are under `/api/v1` and require a valid Supabase bearer token (except
 |---|---|---|
 | POST | `/sessions` | Create a new teaching session for a source |
 | GET | `/sessions` | List user's teaching sessions (paginated) |
-| GET | `/sessions/{session_id}` | Retrieve session details, dialogue turns, and scores |
+| GET | `/sessions/{session_id}` | Retrieve session details, dialogue turns, and epistemic debrief |
 | POST | `/sessions/{session_id}/turns` | Submit teacher explanation text |
 | POST | `/sessions/{session_id}/voice-turns` | Submit teacher explanation audio (Whisper STT) |
-| POST | `/sessions/{session_id}/evaluate` | Evaluate session against ground-truth rubric |
-| GET | `/sessions/profile` | Retrieve user XP, level, streak, and mastered count |
+| POST | `/sessions/{session_id}/nudge` | Prompt Student AI on a missing `topic_hook` without spoilers |
+| POST | `/sessions/{session_id}/evaluate` | Verify session against ground-truth rubric and reveal debrief |
+| GET | `/sessions/profile` | Retrieve real-time SQL-computed Vault Telemetry |
 
 ### Knowledge Graph API (`/api/v1/graph`)
 | Method | Route | Description |
