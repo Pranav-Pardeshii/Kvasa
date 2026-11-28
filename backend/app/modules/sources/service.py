@@ -38,18 +38,18 @@ class SourceService:
         self.groq_client = groq_client or GroqClient(
             api_key=resolved_settings.groq_api_key,
             model=resolved_settings.groq_llm_model,
+            director_model=resolved_settings.groq_director_model,
         )
 
     async def ensure_curated_sources_seeded(self) -> None:
-        count = await self.repository.count_curated()
-        if count >= len(CURATED_ARTICLES):
-            return
-
+        mutated = False
         for article in CURATED_ARTICLES:
-            existing = await self.repository.get_by_id(UUID(article["id"]))
-            if existing is None:
+            source_id = UUID(article["id"])
+            row = await self.repository.get_source_with_rubric(source_id)
+            rubric_data = article["rubric"]
+            if row is None:
                 source = Source(
-                    id=UUID(article["id"]),
+                    id=source_id,
                     owner_subject=None,
                     title=article["title"],
                     url=article.get("url"),
@@ -60,12 +60,39 @@ class SourceService:
                 await self.repository.create_source(source)
                 rubric = Rubric(
                     source_id=source.id,
-                    core_concepts=article["rubric"]["core_concepts"],
-                    causal_claims=article["rubric"]["causal_claims"],
-                    target_jargon=article["rubric"]["target_jargon"],
-                    common_misconceptions=article["rubric"]["common_misconceptions"],
+                    core_concepts=rubric_data["core_concepts"],
+                    topic_hooks=rubric_data["topic_hooks"],
+                    causal_claims=rubric_data["causal_claims"],
+                    target_jargon=rubric_data["target_jargon"],
+                    common_misconceptions=rubric_data["common_misconceptions"],
                 )
                 await self.repository.create_rubric(rubric)
+                mutated = True
+            else:
+                existing_source, existing_rubric = row
+                if existing_rubric is None:
+                    rubric = Rubric(
+                        source_id=existing_source.id,
+                        core_concepts=rubric_data["core_concepts"],
+                        topic_hooks=rubric_data["topic_hooks"],
+                        causal_claims=rubric_data["causal_claims"],
+                        target_jargon=rubric_data["target_jargon"],
+                        common_misconceptions=rubric_data["common_misconceptions"],
+                    )
+                    await self.repository.create_rubric(rubric)
+                    mutated = True
+                elif (
+                    not existing_rubric.topic_hooks
+                    or existing_rubric.core_concepts != rubric_data["core_concepts"]
+                ):
+                    existing_rubric.core_concepts = rubric_data["core_concepts"]
+                    existing_rubric.topic_hooks = rubric_data["topic_hooks"]
+                    existing_rubric.causal_claims = rubric_data["causal_claims"]
+                    existing_rubric.target_jargon = rubric_data["target_jargon"]
+                    existing_rubric.common_misconceptions = rubric_data["common_misconceptions"]
+                    mutated = True
+        if not mutated:
+            return
         try:
             await self.session.commit()
         except IntegrityError:
@@ -143,11 +170,18 @@ class SourceService:
             return None
         if rubric is None:
             return None
+        concepts = [str(x) for x in rubric.core_concepts or []]
+        hooks = [str(x) for x in rubric.topic_hooks or []]
+        if len(hooks) < len(concepts):
+            hooks.extend(f"mechanism area {i + 1}" for i in range(len(hooks), len(concepts)))
+        elif len(hooks) > len(concepts):
+            hooks = hooks[: len(concepts)]
         return JudgeRubricContext(
             source_id=source.id,
             title=source.title,
             domain=source.domain,
-            core_concepts=[str(x) for x in rubric.core_concepts or []],
+            core_concepts=concepts,
+            topic_hooks=hooks,
             causal_claims=[str(x) for x in rubric.causal_claims or []],
             target_jargon=[str(x) for x in rubric.target_jargon or []],
             common_misconceptions=[str(x) for x in rubric.common_misconceptions or []],
@@ -216,6 +250,7 @@ class SourceService:
         rubric = Rubric(
             source_id=created_source.id,
             core_concepts=rubric_payload.core_concepts,
+            topic_hooks=rubric_payload.topic_hooks,
             causal_claims=rubric_payload.causal_claims,
             target_jargon=rubric_payload.target_jargon,
             common_misconceptions=rubric_payload.common_misconceptions,

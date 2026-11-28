@@ -45,10 +45,16 @@ Once elected, the leader acts as the sole entry point for client requests:
 To guarantee consistency, Raft enforces a crucial safety invariant: a candidate can only be elected if its log is at least as up-to-date as any other candidate's log. When voting, a node rejects any candidate whose log is older or shorter than its own. Because committed entries are stored on a majority of servers, and any winning candidate must receive votes from a majority, at least one node in that voting quorum contains all committed entries. Consequently, a newly elected leader is guaranteed to already hold every committed entry from all previous terms.""",
         "rubric": {
             "core_concepts": [
-                "State Machine Replication",
-                "Leader Election and Terms",
-                "Log Replication and Quorums",
-                "Safety Invariants and Commit Rule",
+                "State Machine Replication guarantees identical node states when every server deterministically executes the same ordered sequence of log commands.",
+                "Leader Election uses periodic heartbeats to maintain authority and randomized election timeouts to prevent symmetric split votes.",
+                "Log Replication commits a client command only after a majority quorum of nodes persists the entry in its log.",
+                "Election Safety ensures a candidate can only win if its log is at least as up-to-date as a majority quorum, preserving all committed entries across terms.",
+            ],
+            "topic_hooks": [
+                "identical replica state",
+                "preventing election ties",
+                "majority write agreement",
+                "stale candidate rejection",
             ],
             "causal_claims": [
                 "Periodic leader heartbeats reset follower election timers, preventing unnecessary and disruptive election cycles.",
@@ -108,10 +114,16 @@ Crucially, Cas9 does not edit the gene directly; it only introduces the cut. The
 2. **Homology-Directed Repair (HDR):** A high-fidelity repair pathway active during cell division. If researchers supply a synthetic donor DNA template alongside CRISPR-Cas9, the cell copies the donor sequence into the break site via homologous recombination, enabling precise gene insertion or correction.""",
         "rubric": {
             "core_concepts": [
-                "Bacterial Adaptive Immunity",
-                "Cas9 Endonuclease and Guide RNA",
-                "Protospacer Adjacent Motif (PAM)",
-                "Double-Strand Breaks and Cellular Repair (NHEJ vs HDR)",
+                "CRISPR evolved as a bacterial adaptive immune system that stores past viral DNA fragments to guide Cas enzymes against repeat infections.",
+                "A programmable 20-nucleotide single guide RNA directs the Cas9 endonuclease to a complementary genomic DNA target via base pairing.",
+                "Cas9 must first recognize an adjacent PAM motif before unwinding DNA, preventing self-cleavage of the host CRISPR array.",
+                "Cas9 only creates a double-strand break; actual gene knockouts or edits result from cellular NHEJ or donor-templated HDR DNA repair.",
+            ],
+            "topic_hooks": [
+                "bacterial viral defense",
+                "targeting specific DNA",
+                "DNA cleavage trigger",
+                "cellular DNA repair",
             ],
             "causal_claims": [
                 "Base pairing between the 20-nucleotide guide RNA and genomic DNA directs Cas9 cleavage specifically to the target locus.",
@@ -170,10 +182,16 @@ Psychologist Robert Bjork introduced the concept of **Desirable Difficulties**: 
 Teaching another person—the cornerstone of the Feynman Technique—serves as the ultimate retrieval exercise. When an expert explains an idea to a beginner, they are stripped of technical jargon and forced to translate abstract schemas into plain causal explanations. This process acts as an immediate diagnostic mirror: any step the teacher cannot articulate simply is exposed as an unmastered assumption, restoring accurate **metacognitive calibration**.""",
         "rubric": {
             "core_concepts": [
-                "Cognitive Fluency and Illusions of Competence",
-                "The Testing Effect (Active Retrieval Practice)",
-                "Desirable Difficulties Framework",
-                "Metacognitive Calibration via Explanation",
+                "Cognitive fluency during passive re-reading tricks the brain into mistaking perceptual familiarity for active recall ability (the Illusion of Competence).",
+                "The Testing Effect demonstrates that active memory retrieval physically strengthens retrieval routes and yields stronger retention than extra review.",
+                "Desirable difficulties slow initial acquisition through effortful generation, producing durable encoding and flexible knowledge transfer.",
+                "Explaining an idea in plain language without jargon forces metacognitive calibration by immediately exposing hidden causal gaps.",
+            ],
+            "topic_hooks": [
+                "passive reading trap",
+                "active recall durability",
+                "effortful study payoff",
+                "teaching as diagnosis",
             ],
             "causal_claims": [
                 "Perceptual fluency from repeated reading causes an overestimation of conceptual mastery because recognition is mistaken for retrieval capacity.",
@@ -233,11 +251,16 @@ How do trading partners divide the surplus generated by specialization? Through 
 The critical takeaway of comparative advantage is that international trade is not a zero-sum competition where an advanced economy harms itself by trading with a less developed partner, nor is it an act of exploitation where low-cost producers steal prosperity. Because comparative advantage is derived from relative tradeoffs rather than absolute productivity, every participant necessarily holds a comparative advantage in something. By specializing and trading, all parties are enabled to consume at points strictly outside their individual production frontiers.""",
         "rubric": {
             "core_concepts": [
-                "Opportunity Cost Foundation",
-                "Absolute vs Comparative Advantage",
-                "Production Possibility Frontier (PPF)",
-                "Mutually Beneficial Terms of Trade",
-                "Gains from Specialization",
+                "Opportunity cost measures the value of the next-best alternative forgone whenever scarce time or resources are allocated to an action.",
+                "Comparative advantage depends on having a lower relative opportunity cost than a trading partner, even if one lacks an absolute advantage in any good.",
+                "Without specialization and trade, every producer's consumption is strictly capped by its domestic Production Possibility Frontier (PPF).",
+                "Trade creates mutual surplus whenever the terms of trade fall strictly between both producers' opportunity costs, allowing consumption beyond individual PPFs.",
+            ],
+            "topic_hooks": [
+                "forgone alternative value",
+                "relative vs total efficiency",
+                "production boundary limits",
+                "mutually beneficial prices",
             ],
             "causal_claims": [
                 "Differences in relative opportunity costs create mutual gains from trade even when one party holds an absolute advantage in all goods.",
@@ -307,10 +330,16 @@ In response, contemporary epistemologists proposed modifications to the triparti
 Gettier's insight fundamentally reshaped modern philosophy by proving that rational justification alone cannot completely inoculate a learner against chance.""",
         "rubric": {
             "core_concepts": [
-                "The Tripartite Definition of Knowledge (JTB)",
-                "Edmund Gettier's Counterexamples",
-                "Epistemic Luck vs Genuine Justification",
-                "Post-Gettier Conditions (No False Lemmas and Truth-Tracking)",
+                "The classical tripartite analysis defines knowledge as Justified True Belief (JTB), requiring belief, objective truth, and rational evidence.",
+                "Gettier counterexamples prove JTB is insufficient by constructing cases where justification and truth align solely through epistemic luck.",
+                "Disconnected justification occurs when an agent's evidence relies on a false lemma while an unrelated coincidence makes the conclusion true.",
+                "Post-Gettier theories repair JTB by requiring no false lemmas, causal connection to the truth-maker, or counterfactual truth-tracking.",
+            ],
+            "topic_hooks": [
+                "three knowledge criteria",
+                "lucky coincidence cases",
+                "false assumption chains",
+                "tracking reality reliably",
             ],
             "causal_claims": [
                 "Coincidental alignment between rational justification and objective truth severs the necessary epistemic connection required for knowledge.",
@@ -329,6 +358,193 @@ Gettier's insight fundamentally reshaped modern philosophy by proving that ratio
                 "Believing that whenever someone has reasonable justification and is proven correct, they possessed knowledge all along.",
                 "Assuming Gettier counterexamples depend on bad faith, deceit, or cognitive defects in the believer.",
                 "Thinking that justification must mean absolute Cartesian certainty rather than standard evidential warrant.",
+            ],
+        },
+    },
+    {
+        "id": "66666666-6666-6666-6666-666666666666",
+        "title": "Write-Ahead Logging (WAL) and Crash Durability",
+        "domain": "tech",
+        "url": "https://www.postgresql.org/docs/current/wal-intro.html",
+        "content_markdown": """# Write-Ahead Logging (WAL) and Crash Durability
+
+Every relational database promises **ACID durability**: once a transaction commits, its effects must survive power loss or process crashes. Yet writing modified data pages directly to their scattered B-Tree locations on disk on every commit would devastate performance with random I/O—and a crash halfway through updating multiple pages would corrupt indexes and leave transactions half-applied. Databases solve both problems using **Write-Ahead Logging (WAL)**.
+
+## The Core Invariant: Log Before Mutate
+
+The fundamental rule of WAL is simple and strict: **before any modified data page in the in-memory buffer pool is flushed to disk—and before a transaction is acknowledged as committed—the log record describing that change must be flushed to stable storage.**
+
+Because the log record contains everything needed to reconstruct or reverse the change, the database no longer needs to flush scattered heap and index pages synchronously at commit time. Only the sequential WAL record must hit disk (`fsync`) before returning success to the client.
+
+## Sequential Append Performance vs. Random Page Writes
+
+A database table and its secondary indexes live across thousands of non-contiguous 8 KB pages on disk. Updating a single row might dirty a heap page and three separate B-Tree index pages.
+- Flushing four random pages synchronously requires multiple disk seeks or scattered flash writes.
+- Appending a compact change record to the end of a sequential WAL file turns multiple scattered writes into one contiguous append operation, dramatically increasing commit throughput while preserving strict durability.
+
+## Crash Recovery: Redo and Undo
+
+When a server restarts after an abrupt power loss, the in-memory buffer pool is gone:
+1. **Committed transactions whose dirty pages were never written to disk:** The recovery manager replays the WAL forward from the last **checkpoint** (**Redo**), reapplying every committed change to reconstruct the up-to-date data pages.
+2. **Uncommitted transactions whose dirty pages were prematurely evicted to disk before the crash:** Using before-images recorded in the log, recovery reverses those partial changes (**Undo**), guaranteeing atomicity so half-finished transactions never leak into durable state.
+
+## Checkpoints and Log Truncation
+
+If the WAL grew forever, crash recovery would take hours to replay years of history. Periodically, the database performs a **checkpoint**: it flushes all dirty pages currently in memory to their permanent data files on disk and writes a checkpoint marker to the WAL. Once all dirty pages up to a checkpoint LSN (Log Sequence Number) are safely on disk, older WAL segments before that checkpoint are no longer needed for crash recovery and can be recycled or archived.""",
+        "rubric": {
+            "core_concepts": [
+                "Write-Ahead Logging enforces that every state-change record is flushed to durable log storage before the corresponding in-memory data page is mutated on disk or a commit is acknowledged.",
+                "Appending compact sequential WAL records replaces expensive synchronous random page writes at commit time while preserving ACID durability.",
+                "Crash recovery replays committed log records forward (Redo) to restore lost in-memory updates and reverses uncommitted dirty pages (Undo) to guarantee atomicity.",
+                "Periodic checkpoints flush dirty memory pages to permanent storage so recovery starts from a bounded point and older log segments can be truncated.",
+            ],
+            "topic_hooks": [
+                "log-first crash safety",
+                "sequential disk speed",
+                "recovery redo and undo",
+                "checkpoint truncation",
+            ],
+            "causal_claims": [
+                "Flushing sequential WAL records before acknowledging commit -> guarantees committed state survives crashes without waiting for scattered page flushes -> enables high commit throughput with durability.",
+                "Evicting an uncommitted dirty page before a crash -> leaves partial state on disk -> requires WAL Undo records to roll back incomplete transactions on restart.",
+                "Executing periodic checkpoints -> flushes dirty buffer pages to permanent data files -> bounds recovery replay time and permits recycling old WAL files.",
+            ],
+            "target_jargon": [
+                "write-ahead logging",
+                "fsync",
+                "dirty page",
+                "checkpoint",
+                "log sequence number",
+                "buffer pool",
+                "atomicity",
+            ],
+            "common_misconceptions": [
+                "Assuming WAL is merely an optional audit trail or replication stream rather than the primary mechanism enforcing crash atomicity and durability.",
+                "Believing that committed transactions are always written directly to their final table pages before the database responds to the client.",
+                "Thinking that checkpoints pause all database durability rather than bounding how far back crash recovery must replay.",
+            ],
+        },
+    },
+    {
+        "id": "77777777-7777-7777-7777-777777777777",
+        "title": "The CAP Theorem and Network Partitions",
+        "domain": "tech",
+        "url": "https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf",
+        "content_markdown": """# The CAP Theorem and Network Partitions
+
+When engineers scale a stateful system across multiple machines, they face an unavoidable physical boundary formalized by Eric Brewer and proved by Seth Gilbert and Nancy Lynch: the **CAP Theorem**. A distributed data store cannot simultaneously guarantee **Linearizability (Consistency)**, **Total Availability**, and **Partition Tolerance**.
+
+## The Three Properties Defined Precisely
+
+- **Consistency (Linearizability):** Every read receives the most recent write or an error. All nodes behave as if there were a single up-to-date copy of the data.
+- **Availability:** Every request sent to a non-failing node receives a non-error response—without guaranteeing it contains the most recent write.
+- **Partition Tolerance:** The system continues to operate despite arbitrary message loss or network splits between nodes.
+
+## Why Partitions Are Non-Optional in Real Networks
+
+A common misunderstanding of CAP is thinking an engineer can freely "pick any two of the three" (CA, CP, or AP). In any multi-machine network, switches fail, fiber cables are cut, and garbage-collection pauses drop packets. Because **network partitions are an unavoidable physical reality**, a distributed system cannot choose to ignore `P`. When a partition occurs, the designer faces a strict binary choice: **CP** or **AP**.
+
+## The Partition Tradeoff: CP vs. AP
+
+Suppose a cluster splits into two isolated halves, A and B, and a client sends a write to side A while another client sends a read or write to side B:
+- **CP (Consistency over Availability):** Side B refuses requests (or returns an error/timeout) because it cannot communicate with a majority quorum on side A to verify it holds the latest state. Consensus systems like Raft choose CP: minority partitions reject writes so divergent histories can never commit.
+- **AP (Availability over Consistency):** Both side A and side B continue accepting reads and writes independently. Users stay online, but the two sides diverge and must reconcile conflicting writes once the partition heals.
+
+## PACELC: Latency During Normal Operation
+
+Even when there is **no** network partition, distributed systems still face a tradeoff captured by Daniel Abadi's **PACELC** extension: *If there is a Partition (P), choose Availability (A) or Consistency (C); Else (E), choose Latency (L) or Consistency (C).* Synchronous replication across distant data centers guarantees linearizable reads even without a partition, but every write must pay the round-trip network latency of waiting for replica acknowledgments.""",
+        "rubric": {
+            "core_concepts": [
+                "The CAP Theorem proves a distributed store cannot simultaneously maintain linearizable consistency, every-node availability, and tolerance of network partitions.",
+                "Because network partitions are unavoidable physical failures in distributed networks, systems cannot meaningfully choose CA and must decide between CP and AP when partitioned.",
+                "During a partition, CP systems reject minority-side operations to prevent divergent state, whereas AP systems keep serving requests at the cost of stale or conflicting data.",
+                "Even without a partition (PACELC), synchronous consistency imposes round-trip replication latency compared to asynchronous low-latency writes.",
+            ],
+            "topic_hooks": [
+                "three distributed guarantees",
+                "network split inevitability",
+                "consistency vs availability choice",
+                "latency during normal operation",
+            ],
+            "causal_claims": [
+                "A network partition severs communication between replicas -> preventing a minority node from verifying the latest write -> forcing the node to either reject requests (CP) or risk serving stale/divergent data (AP).",
+                "Requiring synchronous quorum acknowledgment on every write during normal operation -> adds network round-trip delay -> trading lower latency for strong consistency (PACELC).",
+            ],
+            "target_jargon": [
+                "linearizability",
+                "network partition",
+                "availability",
+                "pacelc",
+                "split-brain",
+                "quorum",
+            ],
+            "common_misconceptions": [
+                "Believing 'pick any two of C, A, P' means a distributed system can safely choose CA and ignore partitions.",
+                "Confusing CAP availability (every non-failing node answers) with general high-uptime SLA percentages.",
+                "Assuming CAP applies only to crashes rather than live nodes separated by dropped network packets.",
+            ],
+        },
+    },
+    {
+        "id": "88888888-8888-8888-8888-888888888888",
+        "title": "Spaced Repetition and the Forgetting Curve",
+        "domain": "psychology",
+        "url": "https://en.wikipedia.org/wiki/Forgetting_curve",
+        "content_markdown": """# Spaced Repetition and the Forgetting Curve
+
+Why can a student cram for ten hours before an exam, pass on Friday, and forget almost everything by next month? In 1885, German psychologist Hermann Ebbinghaus mapped memory decay mathematically, discovering the **Forgetting Curve**—and revealing why timing study sessions across expanding intervals (**Spaced Repetition**) dramatically outperforms massed cramming.
+
+## Exponential Decay of Unreinforced Memory
+
+Ebbinghaus tested himself on nonsense syllables over varying delays and observed that retention drops precipitously right after initial learning—often losing more than half of newly learned material within 24 hours—before the decay curve flattens out. Without subsequent retrieval, the brain treats unvisited memories as low-priority noise and lets access pathways decay.
+
+## The Spacing Effect vs. Massed Practice (Cramming)
+
+If you have four hours to study a subject, studying four hours in one evening (**massed practice**) produces rapid short-term fluency because the material stays warm in working memory. Yet spacing those same four hours into four one-hour sessions across several weeks (**the Spacing Effect**) yields vastly superior long-term retention.
+
+Why? Because forgetting between sessions actually helps. When a memory has partially faded, retrieving it again requires genuine mental reconstruction rather than effortless working-memory echo.
+
+## Retrieval Effort and Reconsolidation
+
+Each time you successfully recall a memory right before it fades completely, two things happen:
+1. The effortful retrieval triggers deeper neural **reconsolidation**, strengthening synaptic connections.
+2. Each successive retrieval flattens the slope of the forgetting curve—meaning the memory decays far more slowly after the second, third, and fourth review than after the first.
+
+## Expanding Intervals and Memory Stability
+
+Modern spaced-repetition systems leverage this flattening curve through **expanding intervals** (e.g., 1 day, 3 days, 7 days, 21 days):
+- Reviewing too soon wastes time because retrieval is effortless and adds little new memory stability.
+- Reviewing just before forgetting maximizes retrieval difficulty while still keeping recall achievable—producing maximal durability per minute invested.""",
+        "rubric": {
+            "core_concepts": [
+                "The Ebbinghaus Forgetting Curve shows that unreinforced memory retention decays steeply soon after initial learning before leveling off.",
+                "Spaced practice outperforms massed cramming of equal total duration because partial forgetting forces genuine reconstruction rather than working-memory echo.",
+                "Effortful retrieval just before forgetting strengthens reconsolidation and progressively flattens the slope of future memory decay.",
+                "Expanding review intervals match increasing memory stability, maximizing long-term retention while minimizing redundant reviews.",
+            ],
+            "topic_hooks": [
+                "exponential memory decay",
+                "spacing vs cramming",
+                "retrieval effort boost",
+                "expanding review intervals",
+            ],
+            "causal_claims": [
+                "Allowing time between study sessions -> lets working-memory cues fade -> forcing effortful long-term retrieval that strengthens neural reconsolidation.",
+                "Repeating effortless reviews back-to-back -> relies on short-term perceptual fluency -> failing to flatten the long-term forgetting curve.",
+                "Scheduling reviews at expanding intervals -> targets each recall near the forgetting threshold -> maximizing retention efficiency per unit of study time.",
+            ],
+            "target_jargon": [
+                "forgetting curve",
+                "spacing effect",
+                "massed practice",
+                "reconsolidation",
+                "working memory",
+                "memory stability",
+            ],
+            "common_misconceptions": [
+                "Believing that cramming all night produces the same durable knowledge as spreading identical hours across weeks.",
+                "Assuming partial forgetting before a review means learning failed rather than creating the desirable difficulty needed for reconsolidation.",
+                "Thinking spaced repetition requires reviewing everything every single day instead of expanding intervals.",
             ],
         },
     },
