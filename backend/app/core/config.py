@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
     groq_api_key: str | None = None
     groq_llm_model: str = "llama-3.3-70b-versatile"
+    groq_director_model: str = "llama-3.1-8b-instant"
     groq_stt_model: str = "whisper-large-v3-turbo"
     jina_reader_base_url: str = "https://r.jina.ai"
     ai_rate_limit_requests: int = 20
