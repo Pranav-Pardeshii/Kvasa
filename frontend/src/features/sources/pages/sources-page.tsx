@@ -10,18 +10,17 @@ import {
   LogOut,
   Menu,
   Network,
-  TrendingUp,
   X,
-  Zap,
 } from "lucide-react";
 
 import { AuthPanel } from "../../auth/auth-panel";
 import { useAuth } from "../../auth/auth-provider";
 import { KnowledgeGraphCanvas } from "../../knowledge-graph/components/knowledge-graph-canvas";
+import type { ConceptNodeStatus } from "../../knowledge-graph/types/graph-types";
 import {
   createSession,
   getSession,
-  getUserProfile,
+  getVaultTelemetry,
   type TeachingSessionDetail,
 } from "../../sessions/api/sessions-api";
 import { SessionHistory } from "../../sessions/components/session-history";
@@ -52,6 +51,7 @@ export function SourcesPage() {
   const [activeTab, setActiveTab] = useState<
     "curated" | "my-sources" | "ingest" | "knowledge-graph" | "session-history"
   >("curated");
+  const [graphStatusFilter, setGraphStatusFilter] = useState<ConceptNodeStatus | "all">("all");
   const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
   const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
   const [readingLoading, setReadingLoading] = useState(false);
@@ -65,7 +65,6 @@ export function SourcesPage() {
   const token = session?.access_token ?? "";
   const userId = session?.user.id ?? "";
 
-  // Queries
   const curatedQuery = useQuery({
     queryKey: ["curated_sources", selectedDomain],
     queryFn: () => listCuratedSources(token, selectedDomain === "all" ? undefined : selectedDomain),
@@ -78,18 +77,16 @@ export function SourcesPage() {
     enabled: Boolean(token),
   });
 
-  const profileQuery = useQuery({
-    queryKey: ["user_profile", userId],
-    queryFn: () => getUserProfile(token),
+  const telemetryQuery = useQuery({
+    queryKey: ["vault_telemetry", userId],
+    queryFn: () => getVaultTelemetry(token),
     enabled: Boolean(token),
   });
 
-  // Mutations
   const ingestMutation = useMutation({
     mutationFn: (input: SourceIngestInput) => ingestSource(token, input),
     onSuccess: async (createdSource) => {
       await queryClient.invalidateQueries({ queryKey: ["my_sources", userId] });
-      // Fetch details and open in Reader view immediately
       try {
         const detail = await getSourceDetail(token, createdSource.id);
         setReadingArticle(detail);
@@ -115,6 +112,20 @@ export function SourcesPage() {
         const detail = await getSourceDetail(token, source.id);
         setReadingArticle(detail);
       }
+    } finally {
+      setReadingLoading(false);
+    }
+  };
+
+  const handleReReadSourceId = async (sourceId: string) => {
+    if (!token) return;
+    setReadingLoading(true);
+    setActiveSession(null);
+    try {
+      const detail = await getSourceDetail(token, sourceId);
+      setReadingArticle(detail);
+    } catch (err: unknown) {
+      setTeachingError(err instanceof Error ? err.message : "Failed to open source reader.");
     } finally {
       setReadingLoading(false);
     }
@@ -172,7 +183,7 @@ export function SourcesPage() {
   if (loading) {
     return (
       <main className="page-shell bg-[#09090B] text-[#FAFAFA] flex items-center justify-center min-h-screen">
-        <div className="flex items-center gap-2.5 text-sm text-[#A1A1AA] font-mono">
+        <div className="flex items-center gap-2.5 text-sm text-[#A1A1AA]">
           <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
           <span>Initializing Cognitive Studio...</span>
         </div>
@@ -189,7 +200,7 @@ export function SourcesPage() {
               <GraduationCap className="w-6 h-6" />
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-[#FAFAFA] font-sans">Kvasa</h1>
-            <p className="text-xs text-[#A1A1AA]">Open-Source Learn-by-Teaching AI Platform</p>
+            <p className="text-xs text-[#A1A1AA]">Open-Source Learn-by-Teaching Cognitive Studio</p>
           </div>
           <AuthPanel />
         </div>
@@ -205,16 +216,18 @@ export function SourcesPage() {
         onBack={() => setActiveSession(null)}
         onViewInGraph={() => {
           setActiveSession(null);
+          setGraphStatusFilter("all");
           setActiveTab("knowledge-graph");
         }}
-        userProfile={profileQuery.data}
+        onReReadSource={(sourceId) => void handleReReadSourceId(sourceId)}
+        vaultTelemetry={telemetryQuery.data}
         onEvaluate={() => {
-          void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+          void queryClient.invalidateQueries({ queryKey: ["vault_telemetry"] });
           void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
           void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
         }}
         onProfileRefresh={() => {
-          void queryClient.invalidateQueries({ queryKey: ["user_profile"] });
+          void queryClient.invalidateQueries({ queryKey: ["vault_telemetry"] });
           void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
           void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
         }}
@@ -237,7 +250,10 @@ export function SourcesPage() {
     );
   }
 
-  // 3. Browsing Workspace: Clean Left-Rail Desktop App Shell
+  const telemetry = telemetryQuery.data;
+  const groundedTotal = (telemetry?.grounded_count ?? 0) + (telemetry?.synthesized_count ?? 0);
+
+  // 3. Browsing Workspace: Left-Rail Desktop App Shell
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col lg:flex-row font-sans">
       {/* Compact Mobile Header Bar (< lg) */}
@@ -268,7 +284,6 @@ export function SourcesPage() {
         }`}
       >
         <div className="space-y-6">
-          {/* Brand Logo (Desktop) */}
           <div className="hidden lg:flex items-center gap-3">
             <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981]">
               <GraduationCap className="w-5 h-5" />
@@ -279,7 +294,6 @@ export function SourcesPage() {
             </div>
           </div>
 
-          {/* Navigation Tabs */}
           <nav aria-label="Sources Workspace Tabs" className="space-y-1.5 lg:mt-6">
             <button
               type="button"
@@ -332,6 +346,7 @@ export function SourcesPage() {
             <button
               type="button"
               onClick={() => {
+                setGraphStatusFilter("all");
                 setActiveTab("knowledge-graph");
                 setMobileNavOpen(false);
               }}
@@ -363,36 +378,39 @@ export function SourcesPage() {
           </nav>
         </div>
 
-        {/* Bottom of Sidebar: XP Card & User Session */}
+        {/* Bottom of Sidebar: Calm Vault Telemetry & User Session */}
         <div className="space-y-4 pt-6">
-          {profileQuery.data && (
-            <div className="p-3.5 bg-[#18181B] border border-[#27272A] rounded-xl space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-1.5 text-[#A1A1AA] font-mono">
-                  <TrendingUp className="w-3.5 h-3.5 text-[#10B981]" />
-                  <span>LVL {profileQuery.data.student_level}</span>
-                </div>
-                <div className="flex items-center gap-1 text-[#F59E0B]">
-                  <Zap className="w-3.5 h-3.5 fill-current" />
-                  <span className="font-mono font-semibold">{profileQuery.data.xp} XP</span>
-                </div>
-              </div>
-              <div className="w-full h-1.5 bg-[#27272A] rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#10B981] rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(0, ((250 - profileQuery.data.xp_to_next_level) / 250) * 100),
-                    )}%`,
+          {telemetry && (
+            <div
+              className="p-3 bg-[#18181B] border border-[#27272A] rounded-xl text-xs space-y-2"
+              aria-label="Vault Telemetry"
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#A1A1AA]">
+                <span className="text-[#10B981] font-medium">
+                  <span className="font-mono">{groundedTotal}</span> Grounded
+                </span>
+                <span className="text-[#27272A]">•</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGraphStatusFilter("forming");
+                    setActiveTab("knowledge-graph");
+                    setMobileNavOpen(false);
                   }}
-                />
+                  className="text-[#F59E0B] hover:underline font-medium cursor-pointer"
+                >
+                  <span className="font-mono">{telemetry.forming_count}</span> Forming
+                </button>
+                <span className="text-[#27272A]">•</span>
+                <span className="text-[#FAFAFA] font-medium">
+                  <span className="font-mono">{telemetry.total_synapses}</span> Synapses
+                </span>
               </div>
             </div>
           )}
 
           <div className="w-full flex items-center justify-between pt-3 border-t border-[#27272A]">
-            <span className="text-xs text-[#A1A1AA] truncate font-mono max-w-[130px]">
+            <span className="text-xs text-[#A1A1AA] truncate max-w-[130px]">
               {session.user.email}
             </span>
             <button
@@ -436,7 +454,6 @@ export function SourcesPage() {
           </div>
         )}
 
-        {/* Tab Views */}
         {activeTab === "curated" && (
           <CuratedFeed
             articles={curatedQuery.data ?? []}
@@ -474,6 +491,7 @@ export function SourcesPage() {
 
         {activeTab === "knowledge-graph" && (
           <KnowledgeGraphCanvas
+            initialStatusFilter={graphStatusFilter}
             onStartTeachingSource={handleStartTeachingSourceId}
             onNavigateCurated={() => setActiveTab("curated")}
           />

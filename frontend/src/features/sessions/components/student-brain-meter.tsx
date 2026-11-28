@@ -5,6 +5,7 @@ interface StudentBrainMeterProps {
   stage: ComprehensionStageType;
   coveredPillarsCount?: number;
   totalPillars?: number;
+  readyToVerify?: boolean;
   onEvaluateClick?: () => void;
 }
 
@@ -13,7 +14,6 @@ interface StageConfig {
   shortLabel: string;
   nonSpoilerLabel: string;
   description: string;
-  percentage: number;
   badgeClass: string;
   icon: typeof HelpCircle;
 }
@@ -24,7 +24,6 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 1",
     nonSpoilerLabel: "Listening",
     description: "Unfamiliar with the core concepts. Needs plain, jargon-free analogies.",
-    percentage: 25,
     badgeClass: "bg-[#F43F5E]/15 text-[#F43F5E] border-[#F43F5E]/40",
     icon: HelpCircle,
   },
@@ -33,7 +32,6 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 2",
     nonSpoilerLabel: "Grasping Basics",
     description: "Understands the broad metaphor. Looking for how the pieces connect.",
-    percentage: 50,
     badgeClass: "bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/40",
     icon: Lightbulb,
   },
@@ -42,16 +40,14 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 3",
     nonSpoilerLabel: "Probing Mechanisms",
     description: "Probing causal chains, edge cases, and failure modes under the hood.",
-    percentage: 75,
     badgeClass: "bg-[#18181B] text-[#FAFAFA] border-[#3F3F46]",
     icon: Cpu,
   },
   ready_for_evaluation: {
-    label: "Ready for Evaluation",
+    label: "Ready to Verify",
     shortLabel: "Stage 4",
-    nonSpoilerLabel: "Ready to Evaluate",
-    description: "Concepts are clear and coherent without jargon crutches. Ready for scoring.",
-    percentage: 100,
+    nonSpoilerLabel: "Ready to Verify",
+    description: "Core mechanisms and boundary stress-tests verified. Ready for debrief.",
     badgeClass: "bg-[#10B981]/15 text-[#10B981] border-[#10B981]/40",
     icon: CheckCircle2,
   },
@@ -68,12 +64,13 @@ export function StudentBrainMeter({
   stage,
   coveredPillarsCount = 0,
   totalPillars = 0,
+  readyToVerify = false,
   onEvaluateClick,
 }: StudentBrainMeterProps) {
   const current = STAGE_CONFIG[stage] ?? STAGE_CONFIG.confused;
   const isPillarMode = totalPillars > 0;
-  const isReady =
-    stage === "ready_for_evaluation" || (isPillarMode && coveredPillarsCount >= totalPillars);
+  // Driven strictly by authoritative backend readyToVerify flag
+  const isReady = readyToVerify;
   const IconComponent = isReady ? CheckCircle2 : current.icon;
   const currentIdx = ORDERED_STAGES.indexOf(stage);
 
@@ -82,13 +79,12 @@ export function StudentBrainMeter({
     : current.badgeClass;
   const statusLabel = isPillarMode
     ? isReady
-      ? "Ready to Evaluate"
+      ? "Ready to Verify"
       : current.nonSpoilerLabel
     : current.label;
-  const statusDescription =
-    isPillarMode && isReady
-      ? "Core mechanisms covered in plain language. Ready for scoring."
-      : current.description;
+  const statusDescription = isReady
+    ? "Core mechanisms and stress-tests clear. Ready to lock session and reveal debrief."
+    : current.description;
 
   return (
     <div
@@ -111,12 +107,10 @@ export function StudentBrainMeter({
                   <span className="font-mono font-semibold text-[#FAFAFA]">
                     {coveredPillarsCount} / {totalPillars}
                   </span>{" "}
-                  Core Mechanisms Covered
+                  Core Mechanisms Solid
                 </span>
               ) : (
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[#71717A]">
-                  Student Brain
-                </span>
+                <span className="text-xs font-medium text-[#A1A1AA]">Student Comprehension</span>
               )}
               <span
                 className={`px-2 py-0.5 text-[11px] font-semibold rounded-md border ${statusBadgeClass}`}
@@ -137,12 +131,12 @@ export function StudentBrainMeter({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow transition-all active:scale-[0.98] shrink-0"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Evaluate Session</span>
+            <span>Finish & Verify</span>
           </button>
         )}
       </div>
 
-      {/* Segmented Progress Bar: dynamic pillars if totalPillars > 0, fallback 4-stage otherwise */}
+      {/* Blind Segmented Progress Bar: dynamic pillars if totalPillars > 0, fallback 4-stage otherwise */}
       {isPillarMode ? (
         <div
           className="grid gap-2 pt-0.5"
@@ -173,11 +167,7 @@ export function StudentBrainMeter({
           {ORDERED_STAGES.map((s, idx) => {
             const isCompleted = idx < currentIdx;
             const isCurrent = idx === currentIdx;
-
-            let barColor = "bg-[#27272A]";
-            if (isCompleted || isCurrent) {
-              barColor = "bg-[#10B981]";
-            }
+            const barColor = isCompleted || isCurrent ? "bg-[#10B981]" : "bg-[#27272A]";
 
             return (
               <div key={s} className="space-y-1">

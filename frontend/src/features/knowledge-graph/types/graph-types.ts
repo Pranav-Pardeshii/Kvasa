@@ -1,7 +1,7 @@
-import type { UserProfileResponse } from "../../sessions/api/sessions-api";
+import type { VaultTelemetryResponse } from "../../sessions/api/sessions-api";
 import type { DomainType } from "../../sources/api/sources-api";
 
-export type ConceptNodeStatus = "mastered" | "partial" | "misconception";
+export type ConceptNodeStatus = "misaligned" | "forming" | "grounded" | "synthesized";
 
 export interface ConceptNodeResponse {
   id: string;
@@ -11,9 +11,9 @@ export interface ConceptNodeResponse {
   domain: string;
   status: ConceptNodeStatus;
   summary: string;
-  mastery_score: number;
-  mastered_pillar_indices?: number[];
-  total_pillars?: number;
+  verified_pillar_indices: number[];
+  total_pillars: number;
+  edge_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -32,9 +32,10 @@ export interface ConceptEdgeResponse {
 
 export interface GraphStatsResponse {
   total_nodes: number;
-  mastered_count: number;
-  partial_count: number;
-  misconception_count: number;
+  synthesized_count: number;
+  grounded_count: number;
+  forming_count: number;
+  misaligned_count: number;
   total_edges: number;
 }
 
@@ -42,7 +43,7 @@ export interface KnowledgeGraphResponse {
   nodes: ConceptNodeResponse[];
   edges: ConceptEdgeResponse[];
   stats: GraphStatsResponse;
-  user_profile: UserProfileResponse;
+  vault_telemetry: VaultTelemetryResponse;
 }
 
 export interface ConceptNodeDetailResponse extends ConceptNodeResponse {

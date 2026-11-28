@@ -5,11 +5,11 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  GitMerge,
   Network,
   RotateCcw,
   Sparkles,
   X,
-  Zap,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -20,6 +20,7 @@ import { getKnowledgeGraph } from "../api/graph-api";
 import type { ConceptEdgeResponse, ConceptNodeStatus } from "../types/graph-types";
 
 interface KnowledgeGraphCanvasProps {
+  initialStatusFilter?: ConceptNodeStatus | "all";
   onStartTeachingSource?: (sourceId: string) => void;
   onNavigateCurated?: () => void;
 }
@@ -38,46 +39,55 @@ const DOMAIN_COLORS: Record<string, string> = {
 };
 
 const STATUS_BORDER_COLORS: Record<ConceptNodeStatus, string> = {
-  mastered: "#10B981",
-  partial: "#F59E0B",
-  misconception: "#F43F5E",
+  synthesized: "#10B981",
+  grounded: "#10B981",
+  forming: "#F59E0B",
+  misaligned: "#F43F5E",
 };
 
 const STATUS_GLOW_COLORS: Record<ConceptNodeStatus, string> = {
-  mastered: "rgba(16, 185, 129, 0.35)",
-  partial: "rgba(245, 158, 11, 0.35)",
-  misconception: "rgba(244, 63, 94, 0.35)",
+  synthesized: "rgba(16, 185, 129, 0.45)",
+  grounded: "rgba(16, 185, 129, 0.3)",
+  forming: "rgba(245, 158, 11, 0.3)",
+  misaligned: "rgba(244, 63, 94, 0.35)",
+};
+
+const STATUS_LABELS: Record<ConceptNodeStatus, string> = {
+  synthesized: "Synthesized",
+  grounded: "Grounded",
+  forming: "Forming",
+  misaligned: "Misaligned",
 };
 
 export function KnowledgeGraphCanvas({
+  initialStatusFilter = "all",
   onStartTeachingSource,
   onNavigateCurated,
 }: KnowledgeGraphCanvasProps) {
   const { session } = useAuth();
   const token = session?.access_token ?? "";
 
-  // HUD Filter States
-  const [statusFilter, setStatusFilter] = useState<ConceptNodeStatus | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<ConceptNodeStatus | "all">(initialStatusFilter);
   const [domainFilter, setDomainFilter] = useState<DomainType | "all">("all");
 
-  // Selection states
+  useEffect(() => {
+    setStatusFilter(initialStatusFilter);
+  }, [initialStatusFilter]);
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
-  // Viewport transforms (Pan & Zoom)
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0 });
 
-  // Node Positions and Dragging
   const [nodePositions, setNodePositions] = useState<Record<string, NodePosition>>({});
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
   const dragStartRef = useRef({ mouseX: 0, mouseY: 0, nodeX: 0, nodeY: 0 });
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // TanStack Query for Knowledge Graph
   const graphQuery = useQuery({
     queryKey: ["knowledge_graph", statusFilter, domainFilter],
     queryFn: () =>
@@ -93,14 +103,13 @@ export function KnowledgeGraphCanvas({
   const edges = graphData?.edges ?? [];
   const stats = graphData?.stats ?? {
     total_nodes: 0,
-    mastered_count: 0,
-    partial_count: 0,
-    misconception_count: 0,
+    synthesized_count: 0,
+    grounded_count: 0,
+    forming_count: 0,
+    misaligned_count: 0,
     total_edges: 0,
   };
-  const userProfile = graphData?.user_profile;
 
-  // Initialize radial layout for nodes when data arrives
   useEffect(() => {
     if (nodes.length === 0) return;
 
@@ -130,19 +139,16 @@ export function KnowledgeGraphCanvas({
     });
   }, [nodes]);
 
-  // Selected node details
   const selectedNode = useMemo(
     () => nodes.find((n) => n.id === selectedNodeId) ?? null,
     [nodes, selectedNodeId],
   );
 
-  // Selected edge details
   const selectedEdge = useMemo(
     () => edges.find((e) => e.id === selectedEdgeId) ?? null,
     [edges, selectedEdgeId],
   );
 
-  // Edges connected to selected node
   const connectedEdgesForSelectedNode = useMemo(() => {
     if (!selectedNodeId) return [];
     return edges.filter(
@@ -150,7 +156,6 @@ export function KnowledgeGraphCanvas({
     );
   }, [edges, selectedNodeId]);
 
-  // Pan handlers
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).tagName !== "svg" && (e.target as HTMLElement).id !== "canvas-bg")
       return;
@@ -217,6 +222,8 @@ export function KnowledgeGraphCanvas({
     setPan({ x: 0, y: 0 });
   };
 
+  const totalGrounded = stats.grounded_count + stats.synthesized_count;
+
   return (
     <div
       ref={containerRef}
@@ -224,12 +231,14 @@ export function KnowledgeGraphCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* 1 & 2. Responsive Top HUD: Filters & Telemetry */}
+      {/* 1. Responsive Top HUD: Filters & Real-Time Vault Telemetry */}
       <div className="absolute top-4 left-4 right-4 z-20 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 pointer-events-none">
-        {/* Status & Domain Filters */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-[#121215]/90 backdrop-blur-md p-2 rounded-xl border border-[#27272A] shadow-xl">
-          {/* Status Pills */}
-          <div className="flex items-center space-x-1" role="radiogroup" aria-label="Status filter">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="radiogroup"
+            aria-label="Status filter"
+          >
             <button
               type="button"
               onClick={() => setStatusFilter("all")}
@@ -243,45 +252,56 @@ export function KnowledgeGraphCanvas({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("mastered")}
+              onClick={() => setStatusFilter("synthesized")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-                statusFilter === "mastered"
+                statusFilter === "synthesized"
                   ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
                   : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
               }`}
             >
               <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-              Mastered
+              Synthesized
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("partial")}
+              onClick={() => setStatusFilter("grounded")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-                statusFilter === "partial"
+                statusFilter === "grounded"
+                  ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
+                  : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+              Grounded
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("forming")}
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                statusFilter === "forming"
                   ? "bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/40"
                   : "text-[#A1A1AA] hover:text-[#F59E0B] hover:bg-[#18181B]"
               }`}
             >
               <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
-              Partial
+              Forming
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("misconception")}
+              onClick={() => setStatusFilter("misaligned")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-                statusFilter === "misconception"
+                statusFilter === "misaligned"
                   ? "bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40"
                   : "text-[#A1A1AA] hover:text-[#F43F5E] hover:bg-[#18181B]"
               }`}
             >
               <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
-              Misconception
+              Misaligned
             </button>
           </div>
 
-          <div className="h-4 w-px bg-[#27272A] mx-1" />
+          <div className="h-4 w-px bg-[#27272A] mx-1 hidden sm:block" />
 
-          {/* Domain Selector */}
           <select
             value={domainFilter}
             onChange={(e) => setDomainFilter(e.target.value as DomainType | "all")}
@@ -297,32 +317,26 @@ export function KnowledgeGraphCanvas({
           </select>
         </div>
 
-        {/* Telemetry */}
+        {/* Real-time Vault Telemetry HUD */}
         <div className="pointer-events-auto flex items-center gap-3 bg-[#121215]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#27272A] text-xs shadow-xl self-start sm:self-auto">
-          <span className="text-[#10B981] font-medium flex items-center gap-1">
+          <span className="text-[#10B981] font-medium flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            {stats.mastered_count} Mastered
+            <span className="font-mono">{totalGrounded}</span> Grounded
           </span>
           <span className="text-[#27272A]">•</span>
-          <span className="text-[#FAFAFA] font-medium flex items-center gap-1">
-            <Network className="w-3.5 h-3.5 text-[#10B981]" />
-            {stats.total_edges} Synapses
+          <span className="text-[#F59E0B] font-medium flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5" />
+            <span className="font-mono">{stats.forming_count}</span> Forming
           </span>
-          {userProfile && (
-            <>
-              <span className="text-[#27272A]">•</span>
-              <span className="text-[#A1A1AA] font-mono">LVL {userProfile.student_level}</span>
-              <span className="text-[#27272A]">•</span>
-              <span className="text-[#F59E0B] font-mono font-semibold flex items-center gap-0.5">
-                <Zap className="w-3.5 h-3.5 fill-[#F59E0B]" />
-                {userProfile.xp} XP
-              </span>
-            </>
-          )}
+          <span className="text-[#27272A]">•</span>
+          <span className="text-[#FAFAFA] font-medium flex items-center gap-1.5">
+            <Network className="w-3.5 h-3.5 text-[#10B981]" />
+            <span className="font-mono">{stats.total_edges}</span> Synapses
+          </span>
         </div>
       </div>
 
-      {/* 3. HUD BOTTOM-RIGHT: Camera Controls */}
+      {/* 2. Camera Controls */}
       <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-[#121215]/90 backdrop-blur-md p-1.5 rounded-xl border border-[#27272A] shadow-xl">
         <button
           type="button"
@@ -353,7 +367,7 @@ export function KnowledgeGraphCanvas({
         </button>
       </div>
 
-      {/* 4. Canvas SVG Surface */}
+      {/* 3. Canvas SVG Surface */}
       <div
         className="w-full h-full bg-cognitive-grid cursor-grab active:cursor-grabbing"
         onPointerDown={handleCanvasPointerDown}
@@ -368,7 +382,6 @@ export function KnowledgeGraphCanvas({
           }}
         >
           <defs>
-            {/* Arrow Marker for Directed Edges */}
             <marker
               id="edge-arrow"
               viewBox="0 0 10 10"
@@ -391,17 +404,6 @@ export function KnowledgeGraphCanvas({
             >
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#10B981" />
             </marker>
-            <marker
-              id="edge-arrow-selected"
-              viewBox="0 0 10 10"
-              refX="18"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10B981" />
-            </marker>
           </defs>
 
           <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
@@ -415,7 +417,6 @@ export function KnowledgeGraphCanvas({
               const isConnectedToSelectedNode =
                 selectedNodeId === edge.source_node_id || selectedNodeId === edge.target_node_id;
 
-              // Quadratic bezier curve with slight curvature
               const midX = (srcPos.x + tgtPos.x) / 2;
               const midY = (srcPos.y + tgtPos.y) / 2;
               const dx = tgtPos.x - srcPos.x;
@@ -423,21 +424,16 @@ export function KnowledgeGraphCanvas({
               const curveX = midX - dy * 0.15;
               const curveY = midY + dx * 0.15;
 
-              const strokeColor = isEdgeSelected
-                ? "#10B981"
-                : isConnectedToSelectedNode
-                  ? "#10B981"
-                  : "#3F3F46";
+              const strokeColor =
+                isEdgeSelected || isConnectedToSelectedNode ? "#10B981" : "#3F3F46";
               const strokeWidth = isEdgeSelected ? 2.5 : isConnectedToSelectedNode ? 2.0 : 1.5;
-              const markerId = isEdgeSelected
-                ? "url(#edge-arrow-selected)"
-                : isConnectedToSelectedNode
+              const markerId =
+                isEdgeSelected || isConnectedToSelectedNode
                   ? "url(#edge-arrow-active)"
                   : "url(#edge-arrow)";
 
               return (
                 <g key={edge.id} className="cursor-pointer">
-                  {/* Invisible thick path for easy click hit detection */}
                   <path
                     data-testid={`edge-hit-${edge.id}`}
                     aria-label={`edge ${edge.relation_type}`}
@@ -447,7 +443,6 @@ export function KnowledgeGraphCanvas({
                     strokeWidth={16}
                     onClick={(e) => handleEdgeClick(e, edge)}
                   />
-                  {/* Visible rendered path */}
                   <path
                     d={`M ${srcPos.x} ${srcPos.y} Q ${curveX} ${curveY} ${tgtPos.x} ${tgtPos.y}`}
                     fill="none"
@@ -457,7 +452,6 @@ export function KnowledgeGraphCanvas({
                     strokeDasharray={edge.relation_type === "contrasts_with" ? "4,4" : undefined}
                     onClick={(e) => handleEdgeClick(e, edge)}
                   />
-                  {/* Relation label badge */}
                   {(isEdgeSelected || isConnectedToSelectedNode) && (
                     <text
                       x={curveX}
@@ -480,11 +474,19 @@ export function KnowledgeGraphCanvas({
               const pos = nodePositions[node.id] ?? { x: 450, y: 320 };
               const isSelected = node.id === selectedNodeId;
               const borderColor = STATUS_BORDER_COLORS[node.status] ?? "#F59E0B";
-              const glowColor = STATUS_GLOW_COLORS[node.status] ?? "rgba(245, 158, 11, 0.35)";
+              const glowColor = STATUS_GLOW_COLORS[node.status] ?? "rgba(245, 158, 11, 0.3)";
               const domainColor = DOMAIN_COLORS[node.domain] ?? "#38BDF8";
 
-              // Diameter scales with mastery score (38px to 52px diameter)
-              const radius = 19 + Math.round((node.mastery_score / 100) * 7);
+              // Scale node radius by connection centrality (edge_count)
+              const radius = 20 + Math.min(10, (node.edge_count ?? 0) * 2);
+              const totalPillars = node.total_pillars ?? 0;
+              const verifiedSet = new Set(node.verified_pillar_indices ?? []);
+              const ringRadius = radius + 4;
+              const circumference = 2 * Math.PI * ringRadius;
+              const gap = totalPillars > 1 ? 4 : 0;
+              const segmentLength =
+                totalPillars > 0 ? Math.max(2, circumference / totalPillars - gap) : circumference;
+              const isGroundedOrSynth = node.status === "grounded" || node.status === "synthesized";
 
               return (
                 <g
@@ -493,53 +495,114 @@ export function KnowledgeGraphCanvas({
                   className="cursor-pointer"
                   onPointerDown={(e) => handleNodePointerDown(e, node.id)}
                 >
-                  {/* Outer halo / glow ring */}
-                  <circle
-                    r={radius + (isSelected ? 6 : 3)}
-                    fill="none"
-                    stroke={borderColor}
-                    strokeWidth={isSelected ? 3 : 1.5}
-                    style={{
-                      filter: `drop-shadow(0 0 ${isSelected ? "12px" : "6px"} ${glowColor})`,
-                    }}
-                  />
+                  {/* Outer segmented pillar verification ring */}
+                  {totalPillars > 0 ? (
+                    <g
+                      data-testid={`segmented-ring-${node.id}`}
+                      style={{
+                        filter: isSelected
+                          ? `drop-shadow(0 0 10px ${glowColor})`
+                          : `drop-shadow(0 0 4px ${glowColor})`,
+                      }}
+                    >
+                      {Array.from({ length: totalPillars }, (_, idx) => {
+                        const isVerified = verifiedSet.has(idx);
+                        const angle = -90 + (360 / totalPillars) * idx;
+                        const segColor = isVerified
+                          ? "#10B981"
+                          : node.status === "misaligned"
+                            ? "#F43F5E"
+                            : "#27272A";
+                        return (
+                          <circle
+                            key={idx}
+                            r={ringRadius}
+                            fill="none"
+                            stroke={segColor}
+                            strokeWidth={isSelected ? 3.5 : 2.5}
+                            strokeLinecap="round"
+                            strokeDasharray={`${segmentLength} ${circumference - segmentLength}`}
+                            transform={`rotate(${angle})`}
+                          />
+                        );
+                      })}
+                    </g>
+                  ) : (
+                    <circle
+                      r={ringRadius}
+                      fill="none"
+                      stroke={borderColor}
+                      strokeWidth={isSelected ? 3 : 1.5}
+                      style={{
+                        filter: `drop-shadow(0 0 ${isSelected ? "10px" : "5px"} ${glowColor})`,
+                      }}
+                    />
+                  )}
 
-                  {/* Node solid circle */}
+                  {/* Node solid obsidian body */}
                   <circle
                     r={radius}
                     fill="#121215"
                     stroke={borderColor}
-                    strokeWidth={2}
+                    strokeWidth={1.5}
                     className="transition-transform duration-150 hover:scale-105"
                   />
 
-                  {/* Domain color pip inside node */}
+                  {/* Domain color pip */}
                   <circle
                     cx={0}
-                    cy={-radius + 8}
-                    r={3}
+                    cy={-radius + 7}
+                    r={2.5}
                     fill={domainColor}
                     className="pointer-events-none"
                   />
 
-                  {/* Score badge centered inside node */}
-                  <text
-                    x={0}
-                    y={radius > 22 ? 3 : 2}
-                    fill="#FAFAFA"
-                    fontSize={11}
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                    textAnchor="middle"
-                    className="pointer-events-none select-none"
-                  >
-                    {node.mastery_score}%
-                  </text>
+                  {/* Inside Node Indicator: Check/Link SVG for Grounded/Synthesized, X/N ratio for Forming/Misaligned */}
+                  {isGroundedOrSynth ? (
+                    node.status === "synthesized" ? (
+                      <g
+                        transform="translate(-7, -5)"
+                        stroke="#10B981"
+                        strokeWidth={2}
+                        fill="none"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="pointer-events-none"
+                      >
+                        <circle cx="4" cy="4" r="2.2" />
+                        <circle cx="10" cy="10" r="2.2" />
+                        <path d="M5.6 5.6 L8.4 8.4" />
+                      </g>
+                    ) : (
+                      <path
+                        d="M -5 1 L -1.5 4.5 L 5.5 -3"
+                        fill="none"
+                        stroke="#10B981"
+                        strokeWidth={2.2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="pointer-events-none"
+                      />
+                    )
+                  ) : (
+                    <text
+                      x={0}
+                      y={4}
+                      fill="#FAFAFA"
+                      fontSize={10}
+                      fontFamily="JetBrains Mono, monospace"
+                      fontWeight="600"
+                      textAnchor="middle"
+                      className="pointer-events-none select-none"
+                    >
+                      {verifiedSet.size}/{totalPillars}
+                    </text>
+                  )}
 
-                  {/* Node Title Label beneath node */}
+                  {/* Node Title Label */}
                   <text
                     x={0}
-                    y={radius + 16}
+                    y={radius + 18}
                     fill={isSelected ? "#FAFAFA" : "#A1A1AA"}
                     fontSize={11}
                     fontWeight={isSelected ? "600" : "500"}
@@ -557,7 +620,7 @@ export function KnowledgeGraphCanvas({
         </svg>
       </div>
 
-      {/* 5. EMPTY STATE: When no nodes exist in graph */}
+      {/* 4. Empty State */}
       {nodes.length === 0 && !graphQuery.isPending && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/85 backdrop-blur-sm">
           <div className="p-4 rounded-2xl bg-[#121215] border border-[#27272A] mb-4 text-[#10B981] shadow-xl">
@@ -567,8 +630,8 @@ export function KnowledgeGraphCanvas({
             Personal Knowledge Graph Empty
           </h3>
           <p className="mt-2 text-xs sm:text-sm text-[#A1A1AA] max-w-md leading-relaxed">
-            Mint your first conceptual nodes into this obsidian canvas by explaining any concept
-            from the Curated Feed to the Student AI and achieving mastery.
+            Mint your first conceptual nodes into this obsidian canvas by teaching any concept from
+            the Curated Feed to the Student AI.
           </p>
           {onNavigateCurated && (
             <button
@@ -583,7 +646,7 @@ export function KnowledgeGraphCanvas({
         </div>
       )}
 
-      {/* 6. NODE INSPECTOR SLIDE-OVER PANEL */}
+      {/* 5. Node Inspector Slide-Over Panel */}
       {selectedNode && (
         <aside
           aria-label="Node Inspector"
@@ -592,7 +655,7 @@ export function KnowledgeGraphCanvas({
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-2 border-b border-[#18181B] pb-3">
               <div>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
                   {selectedNode.domain}
                 </span>
                 <h3 className="text-base font-bold text-[#FAFAFA] leading-snug">
@@ -609,57 +672,57 @@ export function KnowledgeGraphCanvas({
               </button>
             </div>
 
-            {/* Status & Score Pills */}
+            {/* Epistemic Status & Mechanisms Verified Pills */}
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
-                  selectedNode.status === "mastered"
+                  selectedNode.status === "synthesized" || selectedNode.status === "grounded"
                     ? "bg-[#10B981]/20 text-[#10B981] border-[#10B981]/40"
-                    : selectedNode.status === "partial"
+                    : selectedNode.status === "forming"
                       ? "bg-[#F59E0B]/20 text-[#F59E0B] border-[#F59E0B]/40"
                       : "bg-[#F43F5E]/20 text-[#F43F5E] border-[#F43F5E]/40"
                 }`}
               >
-                {selectedNode.status === "mastered" ? (
+                {selectedNode.status === "synthesized" ? (
+                  <GitMerge className="w-3.5 h-3.5" />
+                ) : selectedNode.status === "grounded" ? (
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                ) : selectedNode.status === "partial" ? (
+                ) : selectedNode.status === "forming" ? (
                   <Clock className="w-3.5 h-3.5" />
                 ) : (
                   <AlertCircle className="w-3.5 h-3.5" />
                 )}
-                <span className="capitalize">{selectedNode.status}</span>
-              </span>
-
-              <span className="font-mono text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
-                {selectedNode.mastery_score}% Mastery
+                <span>{STATUS_LABELS[selectedNode.status]}</span>
               </span>
 
               {(selectedNode.total_pillars ?? 0) > 0 && (
-                <span className="font-mono text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
-                  {selectedNode.mastered_pillar_indices?.length ?? 0} / {selectedNode.total_pillars}{" "}
-                  Pillars
+                <span className="text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
+                  <span className="font-mono font-semibold">
+                    {selectedNode.verified_pillar_indices?.length ?? 0} /{" "}
+                    {selectedNode.total_pillars}
+                  </span>{" "}
+                  Mechanisms Verified
                 </span>
               )}
             </div>
 
-            {/* Summary */}
-            <div className="space-y-1">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#71717A]">
-                Core Synthesis
-              </span>
+            {/* Core Synthesis */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-[#71717A] block">Core Synthesis</span>
               <p className="text-xs text-[#FAFAFA] leading-relaxed bg-[#18181B] p-3 rounded-xl border border-[#27272A]">
                 {selectedNode.summary}
               </p>
             </div>
 
-            {/* Connected Edges */}
+            {/* Connected Synapses */}
             <div className="space-y-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#71717A]">
-                Semantic Connections ({connectedEdgesForSelectedNode.length})
+              <span className="text-xs font-medium text-[#71717A] block">
+                Connected Synapses (
+                <span className="font-mono">{connectedEdgesForSelectedNode.length}</span>)
               </span>
               {connectedEdgesForSelectedNode.length === 0 ? (
                 <p className="text-xs text-[#71717A] italic">
-                  No semantic synapses linked yet. Master related concepts to synthesize edges.
+                  No semantic synapses linked yet. Ground related concepts to synthesize edges.
                 </p>
               ) : (
                 <ul className="space-y-2 max-h-40 overflow-y-auto pr-1">
@@ -675,7 +738,7 @@ export function KnowledgeGraphCanvas({
                         >
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium text-[#FAFAFA] truncate">{peerName}</span>
-                            <span className="font-mono text-[10px] text-[#10B981]">
+                            <span className="text-[11px] text-[#10B981] shrink-0">
                               {edge.relation_type}
                             </span>
                           </div>
@@ -691,7 +754,7 @@ export function KnowledgeGraphCanvas({
             </div>
           </div>
 
-          {/* Action CTA: Teach / Reinforce Concept */}
+          {/* Action CTA */}
           {selectedNode.source_id && onStartTeachingSource && (
             <div className="pt-4 border-t border-[#18181B]">
               <button
@@ -701,9 +764,9 @@ export function KnowledgeGraphCanvas({
               >
                 <Sparkles className="w-4 h-4" />
                 <span>
-                  {selectedNode.status === "mastered"
+                  {selectedNode.status === "grounded" || selectedNode.status === "synthesized"
                     ? "Reinforce Concept"
-                    : "Continue & Reinforce"}
+                    : "Continue & Ground"}
                 </span>
               </button>
             </div>
@@ -711,7 +774,7 @@ export function KnowledgeGraphCanvas({
         </aside>
       )}
 
-      {/* 7. RELATIONSHIP INSPECTOR CARD (AC-009) */}
+      {/* 6. Relationship Inspector Card */}
       {selectedEdge && (
         <aside
           aria-label="Relationship Inspector"
@@ -734,10 +797,10 @@ export function KnowledgeGraphCanvas({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] px-2 py-0.5 bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-md font-medium uppercase tracking-wider">
+            <span className="text-[11px] px-2 py-0.5 bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-md font-medium">
               {selectedEdge.relation_type}
             </span>
-            <span className="font-mono text-[10px] text-[#A1A1AA]">
+            <span className="font-mono text-[11px] text-[#A1A1AA]">
               Weight: {selectedEdge.weight.toFixed(2)}
             </span>
           </div>
