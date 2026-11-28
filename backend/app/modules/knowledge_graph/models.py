@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -49,17 +48,11 @@ class ConceptNode(Base):
     status: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
-        default="partial",
-        server_default=func.text("'partial'"),
+        default="forming",
+        server_default=func.text("'forming'"),
     )
     summary: Mapped[str] = mapped_column(Text, nullable=False)
-    mastery_score: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=0,
-        server_default=func.text("0"),
-    )
-    mastered_pillar_indices: Mapped[list[int]] = mapped_column(
+    verified_pillar_indices: Mapped[list[int]] = mapped_column(
         JSONB,
         nullable=False,
         default=list,
@@ -70,12 +63,6 @@ class ConceptNode(Base):
         nullable=False,
         default=0,
         server_default=func.text("0"),
-    )
-    embedding: Mapped[list[Any]] = mapped_column(
-        JSONB,
-        nullable=False,
-        default=list,
-        server_default=func.text("'[]'::jsonb"),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

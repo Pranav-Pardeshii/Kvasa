@@ -63,6 +63,13 @@ class SessionRepository:
         statement = select(func.count(SessionTurn.id)).where(SessionTurn.session_id == session_id)
         return (await self.session.scalar(statement)) or 0
 
+    async def count_completed_sessions(self, owner_subject: str) -> int:
+        statement = select(func.count(TeachingSession.id)).where(
+            TeachingSession.owner_subject == owner_subject,
+            TeachingSession.status == "completed",
+        )
+        return int((await self.session.scalar(statement)) or 0)
+
     async def try_begin_evaluation(self, session_id: UUID, owner_subject: str) -> bool:
         statement = (
             update(TeachingSession)

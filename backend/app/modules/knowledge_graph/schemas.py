@@ -4,9 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.sessions.public import UserProfileResponse
+from app.modules.sessions.public import VaultTelemetryResponse
 
-ConceptNodeStatus = Literal["mastered", "partial", "misconception"]
+ConceptNodeStatus = Literal["misaligned", "forming", "grounded", "synthesized"]
 DomainType = Literal["tech", "science", "psychology", "economics", "philosophy"]
 
 
@@ -20,9 +20,9 @@ class ConceptNodeResponse(BaseModel):
     domain: str
     status: ConceptNodeStatus
     summary: str
-    mastery_score: int
-    mastered_pillar_indices: list[int] = Field(default_factory=list[int])
+    verified_pillar_indices: list[int] = Field(default_factory=list[int])
     total_pillars: int = 0
+    edge_count: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -43,9 +43,10 @@ class ConceptEdgeResponse(BaseModel):
 
 class GraphStatsResponse(BaseModel):
     total_nodes: int
-    mastered_count: int
-    partial_count: int
-    misconception_count: int
+    synthesized_count: int
+    grounded_count: int
+    forming_count: int
+    misaligned_count: int
     total_edges: int
 
 
@@ -53,7 +54,7 @@ class KnowledgeGraphResponse(BaseModel):
     nodes: list[ConceptNodeResponse]
     edges: list[ConceptEdgeResponse]
     stats: GraphStatsResponse
-    user_profile: UserProfileResponse
+    vault_telemetry: VaultTelemetryResponse
 
 
 class ConceptNodeDetailResponse(ConceptNodeResponse):

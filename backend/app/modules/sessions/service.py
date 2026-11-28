@@ -1,24 +1,27 @@
-import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
+from app.infrastructure.integrations.ai.rubric_fallback import DirectorTurnPayload
 from app.modules.knowledge_graph.public import (
-    get_node_mastery_progress,
-    list_mastered_concepts_for_owner,
+    determine_node_status,
+    get_graph_counts_for_owner,
+    get_node_verification_progress,
+    list_grounded_catalog_for_owner,
     record_session_evaluation_in_graph,
 )
-from app.modules.sessions.models import SessionTurn, TeachingSession, UserProfile
+from app.modules.sessions.models import SessionTurn, TeachingSession
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
+    NodeEpistemicStatus,
+    NudgeResponse,
     OffsetPagination,
     PillarVerdictResponse,
     SessionDetailResponse,
@@ -27,11 +30,10 @@ from app.modules.sessions.schemas import (
     SessionResponse,
     SessionTurnResponse,
     TurnExchangeResponse,
-    UserProfileResponse,
+    VaultTelemetryResponse,
 )
 from app.modules.sources.public import (
     get_rubric_for_judge,
-    get_rubric_pillars_for_session,
     get_source_for_session,
     get_source_titles_and_domains,
 )
@@ -39,6 +41,22 @@ from app.modules.sources.public import (
 logger = logging.getLogger(__name__)
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
+
+
+def _compute_max_user_turns(total_pillars: int) -> int:
+    return min(8, max(4, 2 * total_pillars))
+
+
+def _compute_missing_topic_hooks(
+    pillar_map: dict[str, str],
+    topic_hooks: list[str],
+    total_pillars: int,
+) -> list[str]:
+    missing: list[str] = []
+    for i in range(total_pillars):
+        if pillar_map.get(str(i), "untouched") in ("untouched", "shaky") and i < len(topic_hooks):
+            missing.append(topic_hooks[i])
+    return missing
 
 
 class SessionService:
@@ -54,6 +72,7 @@ class SessionService:
         self.groq_client = groq_client or GroqClient(
             api_key=resolved_settings.groq_api_key,
             model=resolved_settings.groq_llm_model,
+            director_model=resolved_settings.groq_director_model,
             stt_model=resolved_settings.groq_stt_model,
         )
 
@@ -69,20 +88,22 @@ class SessionService:
                 detail="Source was not found.",
             )
 
-        pillars = await get_rubric_pillars_for_session(self.session, source_id, owner_subject)
+        rubric = await get_rubric_for_judge(self.session, source_id, owner_subject)
+        pillars = rubric.core_concepts if rubric else []
+        topic_hooks = rubric.topic_hooks if rubric else []
         total_pillars = len(pillars)
 
-        node_progress = await get_node_mastery_progress(
+        node_progress = await get_node_verification_progress(
             self.session, owner_subject, source_id, core_concepts=pillars
         )
 
         covered_indices: list[int] = []
-        if not node_progress.is_mastered and node_progress.mastered_pillar_indices:
-            covered_indices = list(node_progress.mastered_pillar_indices)
-            if node_progress.mastered_pillar_names:
+        if not node_progress.is_grounded and node_progress.verified_pillar_indices:
+            covered_indices = list(node_progress.verified_pillar_indices)
+            if node_progress.verified_pillar_names:
                 initial_greeting = (
                     f"Hi! Welcome back to '{source_context.title}'. In our previous sessions, "
-                    f"you already clearly explained {', '.join(node_progress.mastered_pillar_names[:2])}. "
+                    f"you already clearly explained {', '.join(node_progress.verified_pillar_names[:2])}. "
                     "Let's pick up from there—what mechanism or aspect would you like to explain next?"
                 )
             else:
@@ -96,6 +117,42 @@ class SessionService:
                 "but I'm eager to learn. What is this concept about, and how would you explain it to me?"
             )
 
+        initial_pillar_map = {
+            str(i): ("previously_verified" if i in covered_indices else "untouched")
+            for i in range(total_pillars)
+        }
+        pillar_states_blob: dict[str, Any] = {
+            "pillars": initial_pillar_map,
+            "pillar_probe_counts": {},
+            "analogy_asked": False,
+            "flagged_tension": None,
+        }
+
+        catalog_nodes = await list_grounded_catalog_for_owner(
+            self.session,
+            owner_subject,
+            exclude_source_id=source_id,
+            limit=150,
+        )
+
+        # Close read transaction before external Groq call
+        if self.session.in_transaction():
+            await self.session.commit()
+
+        matched_prior_nodes: list[dict[str, Any]] = []
+        if catalog_nodes:
+            try:
+                matched_prior_nodes = await self.groq_client.select_relevant_prior_nodes(
+                    new_title=source_context.title,
+                    new_domain=source_context.domain,
+                    new_context=", ".join(topic_hooks) if topic_hooks else source_context.title,
+                    catalog_nodes=catalog_nodes,
+                    max_results=2,
+                )
+            except Exception as err:
+                logger.warning("Prior node catalog selection failed at session start: %s", err)
+                matched_prior_nodes = []
+
         teaching_session = TeachingSession(
             owner_subject=owner_subject,
             source_id=source_id,
@@ -104,6 +161,9 @@ class SessionService:
             covered_pillar_indices=covered_indices,
             total_pillars=total_pillars,
             pillar_verdicts=[],
+            pillar_states=pillar_states_blob,
+            matched_prior_nodes=matched_prior_nodes,
+            referenced_prior_node_ids=[],
         )
         created_session = await self.repository.create_session(teaching_session)
 
@@ -118,6 +178,9 @@ class SessionService:
         created_turn = await self.repository.create_turn(greeting_turn)
         await self.session.commit()
 
+        max_turns = _compute_max_user_turns(total_pillars)
+        missing_hooks = _compute_missing_topic_hooks(initial_pillar_map, topic_hooks, total_pillars)
+
         return SessionDetailResponse(
             id=created_session.id,
             source_id=source_id,
@@ -128,6 +191,12 @@ class SessionService:
             turns=[SessionTurnResponse.model_validate(created_turn)],
             covered_pillars_count=len(covered_indices),
             total_pillars=total_pillars,
+            ready_to_verify=False,
+            can_continue_in_session=True,
+            missing_topic_hooks=missing_hooks,
+            flagged_tension=None,
+            user_turn_count=0,
+            max_user_turns=max_turns,
             pillar_verdicts=[],
             created_at=created_session.created_at,
             updated_at=created_session.updated_at,
@@ -154,7 +223,37 @@ class SessionService:
                 detail="Source was not found.",
             )
 
+        rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
+        topic_hooks = rubric.topic_hooks if rubric else []
+
         turns = await self.repository.list_turns_for_session(session_id)
+        user_turn_count = sum(1 for t in turns if t.role == "user")
+        max_turns = _compute_max_user_turns(teaching_session.total_pillars)
+
+        state_blob = dict(teaching_session.pillar_states or {})
+        pillar_map = cast(dict[str, str], state_blob.get("pillars", {}))
+        flagged_tension = cast(str | None, state_blob.get("flagged_tension"))
+        missing_hooks = _compute_missing_topic_hooks(
+            pillar_map, topic_hooks, teaching_session.total_pillars
+        )
+
+        node_status: NodeEpistemicStatus | None = None
+        if teaching_session.status == "completed":
+            verdicts = [
+                PillarVerdictResponse.model_validate(v)
+                for v in (teaching_session.pillar_verdicts or [])
+            ]
+            verified_indices = [
+                v.pillar_index for v in verdicts if v.status in ("solid", "previously_verified")
+            ]
+            node_status = determine_node_status(
+                verified_pillar_indices=verified_indices,
+                total_pillars=teaching_session.total_pillars,
+                misconception_caught=teaching_session.misconception_caught,
+                unresolved_jargon=list(teaching_session.unresolved_jargon or []),
+                stress_test_passed=teaching_session.stress_test_passed,
+                has_synthesized_bridge=bool(teaching_session.referenced_prior_node_ids),
+            )
 
         return SessionDetailResponse(
             id=teaching_session.id,
@@ -164,53 +263,142 @@ class SessionService:
             status=teaching_session.status,
             comprehension_stage=teaching_session.comprehension_stage,
             turns=[SessionTurnResponse.model_validate(t) for t in turns],
-            overall_score=teaching_session.overall_score,
-            accuracy_score=teaching_session.accuracy_score,
-            clarity_score=teaching_session.clarity_score,
-            jargon_simplicity_score=teaching_session.jargon_simplicity_score,
-            completeness_score=teaching_session.completeness_score,
-            covered_points=list(teaching_session.covered_points or []),
-            missed_points=list(teaching_session.missed_points or []),
-            feedback_summary=teaching_session.feedback_summary,
-            xp_awarded=teaching_session.xp_awarded,
-            evaluated_at=teaching_session.evaluated_at,
             covered_pillars_count=teaching_session.covered_pillars_count,
             total_pillars=teaching_session.total_pillars,
+            ready_to_verify=teaching_session.ready_to_verify,
+            can_continue_in_session=user_turn_count < max_turns,
+            missing_topic_hooks=missing_hooks,
+            flagged_tension=flagged_tension,
+            user_turn_count=user_turn_count,
+            max_user_turns=max_turns,
+            node_status=node_status,
+            misconception_caught=teaching_session.misconception_caught,
+            unresolved_jargon=list(teaching_session.unresolved_jargon or []),
+            stress_test_passed=teaching_session.stress_test_passed,
+            debrief_summary=teaching_session.feedback_summary,
+            evaluated_at=teaching_session.evaluated_at,
             pillar_verdicts=[
                 PillarVerdictResponse.model_validate(v)
                 for v in (teaching_session.pillar_verdicts or [])
             ],
+            referenced_prior_node_ids=list(teaching_session.referenced_prior_node_ids or []),
             created_at=teaching_session.created_at,
             updated_at=teaching_session.updated_at,
         )
 
-    async def get_user_profile(self, owner_subject: str) -> UserProfileResponse:
-        result = await self.session.execute(
-            select(UserProfile).where(UserProfile.owner_subject == owner_subject)
+    async def get_vault_telemetry(self, owner_subject: str) -> VaultTelemetryResponse:
+        graph_counts = await get_graph_counts_for_owner(self.session, owner_subject)
+        sessions_completed = await self.repository.count_completed_sessions(owner_subject)
+        return VaultTelemetryResponse(
+            owner_subject=owner_subject,
+            grounded_count=graph_counts.get("grounded_count", 0),
+            synthesized_count=graph_counts.get("synthesized_count", 0),
+            forming_count=graph_counts.get("forming_count", 0),
+            misaligned_count=graph_counts.get("misaligned_count", 0),
+            total_synapses=graph_counts.get("total_edges", 0),
+            sessions_completed=sessions_completed,
         )
-        profile = result.scalar_one_or_none()
-        if profile is None:
-            profile = UserProfile(owner_subject=owner_subject)
-            self.session.add(profile)
-            try:
-                await self.session.commit()
-                await self.session.refresh(profile)
-            except IntegrityError:
-                await self.session.rollback()
-                result = await self.session.execute(
-                    select(UserProfile).where(UserProfile.owner_subject == owner_subject)
-                )
-                profile = result.scalar_one()
 
-        xp_to_next_level = 250 - (profile.xp % 250)
-        return UserProfileResponse(
-            owner_subject=profile.owner_subject,
-            xp=profile.xp,
-            student_level=profile.student_level,
-            streak_days=profile.streak_days,
-            sessions_completed=profile.sessions_completed,
-            concepts_mastered=profile.concepts_mastered,
-            xp_to_next_level=xp_to_next_level,
+    async def nudge_session(
+        self,
+        owner_subject: str,
+        session_id: UUID,
+    ) -> NudgeResponse:
+        teaching_session = await self.repository.get_session_for_owner(session_id, owner_subject)
+        if teaching_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Teaching session was not found.",
+            )
+
+        if teaching_session.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Teaching session is no longer active.",
+            )
+
+        turns = await self.repository.list_turns_for_session(session_id)
+        user_turn_count = sum(1 for t in turns if t.role == "user")
+        max_turns = _compute_max_user_turns(teaching_session.total_pillars)
+        if user_turn_count >= max_turns:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Session has reached the maximum turn budget.",
+            )
+
+        source_context = await get_source_for_session(
+            self.session, teaching_session.source_id, owner_subject
+        )
+        if source_context is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Source was not found.",
+            )
+
+        rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
+        pillars = rubric.core_concepts if rubric else []
+        topic_hooks = rubric.topic_hooks if rubric else []
+
+        state_blob = dict(teaching_session.pillar_states or {})
+        pillar_map = cast(dict[str, str], state_blob.get("pillars", {}))
+        flagged_tension = cast(str | None, state_blob.get("flagged_tension"))
+        missing_hooks = _compute_missing_topic_hooks(
+            pillar_map, topic_hooks, teaching_session.total_pillars
+        )
+        chosen_hook = missing_hooks[0] if missing_hooks else (flagged_tension or "edge cases")
+
+        node_progress = await get_node_verification_progress(
+            self.session, owner_subject, teaching_session.source_id, core_concepts=pillars
+        )
+        resumed_pillars = (
+            node_progress.verified_pillar_names
+            if (not node_progress.is_grounded and node_progress.verified_pillar_names)
+            else None
+        )
+        history = [{"role": t.role, "content": t.content} for t in turns]
+
+        # Close read transaction before external Groq call
+        if self.session.in_transaction():
+            await self.session.commit()
+
+        try:
+            student_payload = await self.groq_client.generate_student_turn(
+                source_title=source_context.title,
+                domain=source_context.domain,
+                target_jargon=source_context.target_jargon,
+                history=history,
+                latest_user_explanation="",
+                input_mode="text",
+                resumed_verified_pillars=resumed_pillars,
+                director_directive="NUDGE_MISSING_SCOPE",
+                target_topic_hook=chosen_hook,
+                analogous_prior_node=None,
+            )
+        except GroqServiceError as err:
+            raise HTTPException(
+                status_code=err.status_code,
+                detail=err.message,
+            ) from err
+
+        current_max_order = turns[-1].turn_order if turns else 0
+        student_turn = SessionTurn(
+            session_id=session_id,
+            role="student",
+            content=student_payload.reply,
+            flagged_jargon=student_payload.flagged_jargon,
+            input_mode="text",
+            turn_order=current_max_order + 1,
+        )
+        await self.repository.create_turn(student_turn)
+        await self.session.commit()
+        await self.session.refresh(student_turn)
+
+        return NudgeResponse(
+            student_turn=SessionTurnResponse.model_validate(student_turn),
+            ready_to_verify=teaching_session.ready_to_verify,
+            missing_topic_hooks=missing_hooks,
+            flagged_tension=flagged_tension,
+            can_continue_in_session=user_turn_count < max_turns,
         )
 
     async def evaluate_session(
@@ -231,33 +419,41 @@ class SessionService:
                 detail="At least one teaching explanation turn is required before evaluation.",
             )
 
-        # Idempotency: return existing evaluation without re-awarding XP
-        if teaching_session.status == "completed" and teaching_session.overall_score is not None:
-            profile_resp = await self.get_user_profile(owner_subject)
+        # Idempotency: return existing evaluation without re-calling Judge
+        if teaching_session.status == "completed" and teaching_session.evaluated_at is not None:
+            telemetry_resp = await self.get_vault_telemetry(owner_subject)
             verdicts = [
                 PillarVerdictResponse.model_validate(v)
                 for v in (teaching_session.pillar_verdicts or [])
             ]
+            verified_indices = [
+                v.pillar_index for v in verdicts if v.status in ("solid", "previously_verified")
+            ]
+            node_status = determine_node_status(
+                verified_pillar_indices=verified_indices,
+                total_pillars=teaching_session.total_pillars,
+                misconception_caught=teaching_session.misconception_caught,
+                unresolved_jargon=list(teaching_session.unresolved_jargon or []),
+                stress_test_passed=teaching_session.stress_test_passed,
+                has_synthesized_bridge=bool(teaching_session.referenced_prior_node_ids),
+            )
             return SessionEvaluationResponse(
                 session_id=teaching_session.id,
                 source_id=teaching_session.source_id,
                 status=teaching_session.status,
-                mastered=teaching_session.overall_score >= 70,
-                accuracy_score=teaching_session.accuracy_score or 0,
-                clarity_score=teaching_session.clarity_score or 0,
-                jargon_simplicity_score=teaching_session.jargon_simplicity_score or 0,
-                completeness_score=teaching_session.completeness_score or 0,
-                overall_score=teaching_session.overall_score,
-                covered_points=[str(p) for p in (teaching_session.covered_points or [])],
-                missed_points=[str(p) for p in (teaching_session.missed_points or [])],
-                feedback_summary=teaching_session.feedback_summary or "",
-                xp_awarded=teaching_session.xp_awarded,
-                evaluated_at=teaching_session.evaluated_at or datetime.now(UTC),
+                node_status=node_status,
+                grounded=node_status in ("grounded", "synthesized"),
+                misconception_caught=teaching_session.misconception_caught,
+                unresolved_jargon=list(teaching_session.unresolved_jargon or []),
+                stress_test_passed=teaching_session.stress_test_passed,
+                debrief_summary=teaching_session.feedback_summary or "",
+                evaluated_at=teaching_session.evaluated_at,
                 covered_pillars_count=teaching_session.covered_pillars_count,
                 total_pillars=teaching_session.total_pillars,
-                newly_mastered_pillars_count=0,
+                newly_verified_pillars_count=0,
                 pillar_verdicts=verdicts,
-                user_profile=profile_resp,
+                referenced_prior_node_ids=list(teaching_session.referenced_prior_node_ids or []),
+                vault_telemetry=telemetry_resp,
             )
 
         if teaching_session.status == "evaluating":
@@ -273,14 +469,20 @@ class SessionService:
                 detail="Source rubric was not found.",
             )
 
-        node_progress = await get_node_mastery_progress(
+        node_progress = await get_node_verification_progress(
             self.session,
             owner_subject,
             teaching_session.source_id,
             core_concepts=rubric.core_concepts,
         )
+        prior_verified_indices = (
+            list(node_progress.verified_pillar_indices)
+            if (node_progress and not node_progress.is_grounded)
+            else []
+        )
 
         session_source_id = teaching_session.source_id
+        matched_prior_nodes = list(teaching_session.matched_prior_nodes or [])
 
         acquired = await self.repository.try_begin_evaluation(session_id, owner_subject)
         if not acquired:
@@ -297,7 +499,6 @@ class SessionService:
             for t in turns
         ]
 
-        # Step 2: External LLM Calls and Step 3: Atomic DB Writes
         try:
             evaluation = await self.groq_client.evaluate_session(
                 source_title=rubric.title,
@@ -307,44 +508,30 @@ class SessionService:
                 target_jargon=rubric.target_jargon,
                 common_misconceptions=rubric.common_misconceptions,
                 turns=turns_data,
+                prior_verified_indices=prior_verified_indices,
+                matched_prior_nodes=matched_prior_nodes,
             )
 
-            # Compute newly mastered pillars and anti-farming XP
-            prior_mastered_set: set[int] = (
-                {int(i) for i in node_progress.mastered_pillar_indices} if node_progress else set()
-            )
-            session_mastered_set: set[int] = {
-                int(v.pillar_index) for v in evaluation.pillar_verdicts if v.status == "mastered"
+            prior_set: set[int] = set(prior_verified_indices)
+            session_solid_set: set[int] = {
+                int(v.pillar_index)
+                for v in evaluation.pillar_verdicts
+                if v.status in ("solid", "previously_verified")
             }
-            if not evaluation.pillar_verdicts and evaluation.overall_score >= 70:
-                session_mastered_set = set(range(len(rubric.core_concepts)))
-
-            newly_mastered_set: set[int] = session_mastered_set - prior_mastered_set
-            newly_mastered_count = len(newly_mastered_set)
-
+            newly_verified_set = session_solid_set - prior_set
+            newly_verified_count = len(newly_verified_set)
+            all_verified_set = prior_set | session_solid_set
             total_pillars = len(rubric.core_concepts)
-            all_mastered_set: set[int] = prior_mastered_set | session_mastered_set
-            reached_mastery_now = (
-                total_pillars > 0
-                and len(all_mastered_set) >= total_pillars
-                and not (node_progress and node_progress.is_mastered)
-            ) or (
-                total_pillars == 0
-                and evaluation.overall_score >= 70
-                and not (node_progress and node_progress.is_mastered)
-            )
 
-            if newly_mastered_count > 0:
-                xp_awarded = 35 * newly_mastered_count
-                if reached_mastery_now:
-                    xp_awarded += 50
-            else:
-                xp_awarded = 15
+            verified_points = [
+                v.pillar_name
+                for v in evaluation.pillar_verdicts
+                if v.status in ("solid", "previously_verified")
+            ]
 
             evaluated_at = datetime.now(UTC)
 
-            # Record in personal knowledge graph with semantic edge synthesis
-            mastered_count = await record_session_evaluation_in_graph(
+            node_status = await record_session_evaluation_in_graph(
                 self.session,
                 self.groq_client,
                 owner_subject=owner_subject,
@@ -352,16 +539,16 @@ class SessionService:
                 session_id=session_id,
                 concept_name=rubric.title,
                 domain=rubric.domain,
-                overall_score=evaluation.overall_score,
-                accuracy_score=evaluation.accuracy_score,
-                covered_points=evaluation.covered_points,
-                missed_points=evaluation.missed_points,
-                feedback_summary=evaluation.feedback_summary,
-                mastered_pillar_indices=sorted(list(all_mastered_set)),
+                verified_pillar_indices=sorted(all_verified_set),
                 total_pillars=total_pillars,
+                misconception_caught=evaluation.misconception_caught,
+                unresolved_jargon=evaluation.unresolved_jargon,
+                stress_test_passed=evaluation.stress_test_passed,
+                debrief_summary=evaluation.debrief_summary,
+                verified_points=verified_points,
+                referenced_prior_node_ids=evaluation.referenced_prior_node_ids,
             )
 
-            # Step 3: Atomic DB Writes
             teaching_session = await self.repository.get_session_for_owner(
                 session_id, owner_subject
             )
@@ -372,69 +559,17 @@ class SessionService:
                 )
 
             teaching_session.status = "completed"
-            teaching_session.accuracy_score = evaluation.accuracy_score
-            teaching_session.clarity_score = evaluation.clarity_score
-            teaching_session.jargon_simplicity_score = evaluation.jargon_simplicity_score
-            teaching_session.completeness_score = evaluation.completeness_score
-            teaching_session.overall_score = evaluation.overall_score
-            teaching_session.covered_points = evaluation.covered_points
-            teaching_session.missed_points = evaluation.missed_points
-            teaching_session.feedback_summary = evaluation.feedback_summary
-            teaching_session.xp_awarded = xp_awarded
+            teaching_session.feedback_summary = evaluation.debrief_summary
+            teaching_session.misconception_caught = evaluation.misconception_caught
+            teaching_session.unresolved_jargon = evaluation.unresolved_jargon
+            teaching_session.stress_test_passed = evaluation.stress_test_passed
+            teaching_session.referenced_prior_node_ids = evaluation.referenced_prior_node_ids
             teaching_session.evaluated_at = evaluated_at
             teaching_session.total_pillars = total_pillars
             teaching_session.pillar_verdicts = [v.model_dump() for v in evaluation.pillar_verdicts]
-
-            covered_indices_from_verdicts = {
-                v.pillar_index
-                for v in evaluation.pillar_verdicts
-                if v.status in ("mastered", "partial")
-            }
-            current_covered = set(teaching_session.covered_pillar_indices or [])
-            teaching_session.covered_pillar_indices = sorted(
-                list(current_covered | covered_indices_from_verdicts)
-            )
-
-            # Upsert user profile handling concurrent creation IntegrityError cleanly
-            profile: UserProfile | None = None
-            try:
-                async with self.session.begin_nested():
-                    result = await self.session.execute(
-                        select(UserProfile).where(UserProfile.owner_subject == owner_subject)
-                    )
-                    profile = result.scalar_one_or_none()
-                    if profile is None:
-                        profile = UserProfile(
-                            owner_subject=owner_subject,
-                            xp=0,
-                            student_level=1,
-                            streak_days=1,
-                            sessions_completed=0,
-                            concepts_mastered=0,
-                        )
-                        self.session.add(profile)
-                        await self.session.flush()
-            except IntegrityError:
-                result = await self.session.execute(
-                    select(UserProfile).where(UserProfile.owner_subject == owner_subject)
-                )
-                profile = result.scalar_one()
-
-            assert profile is not None
-            if profile.sessions_completed > 0 and profile.updated_at:
-                days_diff = (evaluated_at.date() - profile.updated_at.astimezone(UTC).date()).days
-                if days_diff == 1:
-                    profile.streak_days += 1
-                elif days_diff > 1:
-                    profile.streak_days = 1
-
-            profile.concepts_mastered = mastered_count
-            profile.xp += xp_awarded
-            profile.sessions_completed += 1
-            profile.student_level = (profile.xp // 250) + 1
+            teaching_session.covered_pillar_indices = sorted(all_verified_set)
 
             await self.session.commit()
-            await self.session.refresh(profile)
 
         except Exception as exc:
             await self.session.rollback()
@@ -464,52 +599,35 @@ class SessionService:
                 detail="Failed to complete session evaluation.",
             ) from exc
 
-        xp_to_next_level = 250 - (profile.xp % 250)
-        profile_resp = UserProfileResponse(
-            owner_subject=profile.owner_subject,
-            xp=profile.xp,
-            student_level=profile.student_level,
-            streak_days=profile.streak_days,
-            sessions_completed=profile.sessions_completed,
-            concepts_mastered=profile.concepts_mastered,
-            xp_to_next_level=xp_to_next_level,
-        )
-
+        telemetry_resp = await self.get_vault_telemetry(owner_subject)
         verdicts_resp = [
             PillarVerdictResponse(
                 pillar_index=v.pillar_index,
                 pillar_name=v.pillar_name,
                 status=v.status,
-                reason=v.reason,
+                evidence_quote=v.evidence_quote,
+                gap_note=v.gap_note,
             )
             for v in evaluation.pillar_verdicts
         ]
-        is_node_mastered = (
-            total_pillars > 0
-            and len(all_mastered_set) >= total_pillars
-            and newly_mastered_count > 0
-        ) or (evaluation.overall_score >= 70)
 
         return SessionEvaluationResponse(
             session_id=teaching_session.id,
             source_id=teaching_session.source_id,
             status="completed",
-            mastered=is_node_mastered,
-            accuracy_score=evaluation.accuracy_score,
-            clarity_score=evaluation.clarity_score,
-            jargon_simplicity_score=evaluation.jargon_simplicity_score,
-            completeness_score=evaluation.completeness_score,
-            overall_score=evaluation.overall_score,
-            covered_points=evaluation.covered_points,
-            missed_points=evaluation.missed_points,
-            feedback_summary=evaluation.feedback_summary,
-            xp_awarded=xp_awarded,
+            node_status=node_status,
+            grounded=node_status in ("grounded", "synthesized"),
+            misconception_caught=evaluation.misconception_caught,
+            unresolved_jargon=evaluation.unresolved_jargon,
+            stress_test_passed=evaluation.stress_test_passed,
+            debrief_summary=evaluation.debrief_summary,
             evaluated_at=evaluated_at,
             covered_pillars_count=len(teaching_session.covered_pillar_indices),
             total_pillars=total_pillars,
-            newly_mastered_pillars_count=newly_mastered_count,
+            newly_verified_pillars_count=newly_verified_count,
             pillar_verdicts=verdicts_resp,
-            user_profile=profile_resp,
+            referenced_prior_node_ids=evaluation.referenced_prior_node_ids,
+            vault_telemetry=telemetry_resp,
         )
 
     async def list_sessions(
@@ -530,23 +648,40 @@ class SessionService:
         source_ids = list({r.source_id for r in page_rows})
         source_map = await get_source_titles_and_domains(self.session, source_ids)
 
-        items = [
-            SessionResponse(
-                id=r.id,
-                source_id=r.source_id,
-                source_title=source_map.get(r.source_id, ("", "tech"))[0],
-                domain=source_map.get(r.source_id, ("", "tech"))[1],
-                status=r.status,
-                comprehension_stage=r.comprehension_stage,
-                overall_score=r.overall_score,
-                xp_awarded=r.xp_awarded,
-                covered_pillars_count=r.covered_pillars_count,
-                total_pillars=r.total_pillars,
-                created_at=r.created_at,
-                updated_at=r.updated_at,
+        items: list[SessionResponse] = []
+        for r in page_rows:
+            node_status: NodeEpistemicStatus | None = None
+            if r.status == "completed":
+                verified_indices = [
+                    int(v["pillar_index"])
+                    for v in (r.pillar_verdicts or [])
+                    if v.get("status") in ("solid", "previously_verified")
+                ]
+                node_status = determine_node_status(
+                    verified_pillar_indices=verified_indices,
+                    total_pillars=r.total_pillars,
+                    misconception_caught=r.misconception_caught,
+                    unresolved_jargon=list(r.unresolved_jargon or []),
+                    stress_test_passed=r.stress_test_passed,
+                    has_synthesized_bridge=bool(r.referenced_prior_node_ids),
+                )
+            items.append(
+                SessionResponse(
+                    id=r.id,
+                    source_id=r.source_id,
+                    source_title=source_map.get(r.source_id, ("", "tech"))[0],
+                    domain=source_map.get(r.source_id, ("", "tech"))[1],
+                    status=r.status,
+                    comprehension_stage=r.comprehension_stage,
+                    node_status=node_status,
+                    covered_pillars_count=r.covered_pillars_count,
+                    total_pillars=r.total_pillars,
+                    ready_to_verify=r.ready_to_verify,
+                    stress_test_passed=r.stress_test_passed,
+                    created_at=r.created_at,
+                    updated_at=r.updated_at,
+                )
             )
-            for r in page_rows
-        ]
 
         return SessionListResponse(
             items=items,
@@ -589,80 +724,213 @@ class SessionService:
                 detail="Source was not found.",
             )
 
-        pillars = await get_rubric_pillars_for_session(
-            self.session, teaching_session.source_id, owner_subject
-        )
+        rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
+        pillars = rubric.core_concepts if rubric else []
+        topic_hooks = rubric.topic_hooks if rubric else []
+        common_misconceptions = rubric.common_misconceptions if rubric else []
         if teaching_session.total_pillars == 0 and pillars:
             teaching_session.total_pillars = len(pillars)
+        total_pillars = len(pillars)
 
-        node_progress = await get_node_mastery_progress(
+        node_progress = await get_node_verification_progress(
             self.session, owner_subject, teaching_session.source_id, core_concepts=pillars
+        )
+        prior_verified_indices = (
+            list(node_progress.verified_pillar_indices)
+            if (node_progress and not node_progress.is_grounded)
+            else []
         )
 
         turns = await self.repository.list_turns_for_session(session_id)
-        history: list[dict[str, Any]] = [{"role": t.role, "content": t.content} for t in turns]
+        history: list[dict[str, str]] = [{"role": t.role, "content": t.content} for t in turns]
+        transcript_so_far: list[dict[str, Any]] = [
+            {"role": t.role, "content": t.content} for t in turns
+        ] + [{"role": "user", "content": clean_content}]
 
-        prior_mastered = await list_mastered_concepts_for_owner(
-            self.session, owner_subject, limit=5
-        )
+        user_turn_count = sum(1 for t in turns if t.role == "user") + 1
+        max_user_turns = _compute_max_user_turns(total_pillars)
+
+        state_blob = dict(teaching_session.pillar_states or {})
+        existing_pillar_map = cast(dict[str, str], dict(state_blob.get("pillars", {})))
+        probe_counts = cast(dict[str, int], dict(state_blob.get("pillar_probe_counts", {})))
+        analogy_asked = bool(state_blob.get("analogy_asked", False))
+        matched_prior_nodes = list(teaching_session.matched_prior_nodes or [])
 
         resumed_pillars = (
-            node_progress.mastered_pillar_names
+            node_progress.verified_pillar_names
             if (
                 node_progress
-                and not node_progress.is_mastered
-                and node_progress.mastered_pillar_names
+                and not node_progress.is_grounded
+                and node_progress.verified_pillar_names
             )
             else None
         )
 
-        # Close read transaction before external Groq call
+        # Close read transaction before external Groq calls
         if self.session.in_transaction():
             await self.session.commit()
 
-        # Epistemic Isolation: Call Groq Student AI and Silent Pillar Check outside DB transaction.
-        # NEVER pass source.content_markdown or rubric.core_concepts/causal_claims to generate_student_turn.
+        # Sequential 2-Step Pipeline:
+        # Step 1: Silent Director (llama-3.1-8b-instant)
         try:
             if pillars:
-                transcript_so_far = [{"role": t.role, "content": t.content} for t in turns] + [
-                    {"role": "user", "content": clean_content}
-                ]
-                student_task = self.groq_client.generate_student_turn(
-                    source_title=source_context.title,
-                    domain=source_context.domain,
-                    target_jargon=source_context.target_jargon,
-                    history=history,
-                    latest_user_explanation=clean_content,
-                    prior_mastered_concepts=prior_mastered,
-                    input_mode=input_mode,
-                    resumed_mastered_pillars=resumed_pillars,
-                )
-                progress_task = self.groq_client.check_pillar_progress(
+                director = await self.groq_client.analyze_turn_director(
                     core_concepts=pillars,
-                    transcript=transcript_so_far,
-                )
-                student_payload, covered_indices = await asyncio.gather(student_task, progress_task)
-            else:
-                student_payload = await self.groq_client.generate_student_turn(
-                    source_title=source_context.title,
-                    domain=source_context.domain,
+                    topic_hooks=topic_hooks,
                     target_jargon=source_context.target_jargon,
-                    history=history,
-                    latest_user_explanation=clean_content,
-                    prior_mastered_concepts=prior_mastered,
+                    common_misconceptions=common_misconceptions,
+                    prior_verified_indices=prior_verified_indices,
+                    existing_pillar_states=existing_pillar_map,
+                    matched_prior_nodes=matched_prior_nodes,
+                    transcript=transcript_so_far,
                     input_mode=input_mode,
-                    resumed_mastered_pillars=resumed_pillars,
+                    user_turn_count=user_turn_count,
+                    max_user_turns=max_user_turns,
                 )
-                covered_indices = []
+            else:
+                director = DirectorTurnPayload()
+
+            # Deterministic Python Guardrails
+            rank = {"untouched": 0, "shaky": 1, "solid": 2, "previously_verified": 3}
+            prior_set = set(prior_verified_indices)
+            merged_pillar_map: dict[str, str] = {}
+            for i in range(total_pillars):
+                key = str(i)
+                if i in prior_set:
+                    merged_pillar_map[key] = "previously_verified"
+                else:
+                    prev_s = existing_pillar_map.get(key, "untouched")
+                    dir_s = director.pillar_states.get(key, "untouched")
+                    if dir_s == "previously_verified":
+                        dir_s = "solid"
+                    merged_pillar_map[key] = (
+                        dir_s if rank.get(dir_s, 0) >= rank.get(prev_s, 0) else prev_s
+                    )
+
+            effective_stress_test_passed = bool(
+                teaching_session.stress_test_passed or director.stress_test_passed
+            )
+
+            next_directive = director.next_directive
+            target_idx = director.target_pillar_index
+            target_hook = director.target_topic_hook
+            analogous_prior_node: dict[str, Any] | None = None
+
+            if (
+                target_idx is not None
+                and 0 <= target_idx < total_pillars
+                and next_directive
+                in ("PROBE_MECHANISM_GAP", "CALL_OUT_JARGON", "NUDGE_MISSING_SCOPE")
+            ):
+                cnt = int(probe_counts.get(str(target_idx), 0))
+                if cnt >= 2 or director.stalled_on_pillar:
+                    alt_idx = next(
+                        (
+                            j
+                            for j in range(total_pillars)
+                            if j != target_idx
+                            and merged_pillar_map.get(str(j), "untouched") in ("untouched", "shaky")
+                            and int(probe_counts.get(str(j), 0)) < 2
+                        ),
+                        None,
+                    )
+                    if alt_idx is not None:
+                        next_directive = "PARK_STALLED_AND_MOVE_ON"
+                        target_idx = alt_idx
+                        target_hook = topic_hooks[alt_idx] if alt_idx < len(topic_hooks) else None
+                        probe_counts[str(alt_idx)] = int(probe_counts.get(str(alt_idx), 0)) + 1
+                    else:
+                        next_directive = "WRAP_UP_FOR_VERIFICATION"
+                        target_idx = None
+                        target_hook = None
+                else:
+                    probe_counts[str(target_idx)] = cnt + 1
+
+            has_solid_or_shaky = any(
+                merged_pillar_map.get(str(i)) in ("solid", "shaky") for i in range(total_pillars)
+            )
+            all_solid = total_pillars > 0 and all(
+                merged_pillar_map.get(str(i)) in ("solid", "previously_verified")
+                for i in range(total_pillars)
+            )
+
+            if next_directive == "ASK_CROSS_CONCEPT_ANALOGY":
+                if not analogy_asked and matched_prior_nodes and has_solid_or_shaky:
+                    analogy_asked = True
+                    matched_by_id = {str(n.get("id")): n for n in matched_prior_nodes}
+                    if director.referenced_prior_node_id in matched_by_id:
+                        analogous_prior_node = matched_by_id[director.referenced_prior_node_id]
+                    else:
+                        analogous_prior_node = matched_prior_nodes[0]
+                else:
+                    next_directive = "ASK_COUNTERFACTUAL" if all_solid else "PROBE_MECHANISM_GAP"
+
+            if all_solid and not effective_stress_test_passed and user_turn_count < max_user_turns:
+                if matched_prior_nodes and not analogy_asked:
+                    next_directive = "ASK_CROSS_CONCEPT_ANALOGY"
+                    analogy_asked = True
+                    analogous_prior_node = matched_prior_nodes[0]
+                else:
+                    next_directive = "ASK_COUNTERFACTUAL"
+
+            ready_to_verify = (all_solid and effective_stress_test_passed) or (
+                user_turn_count >= max_user_turns
+            )
+            if ready_to_verify:
+                next_directive = "WRAP_UP_FOR_VERIFICATION"
+
+            # Strict Epistemic Isolation:
+            # - target_topic_hook ONLY passed when directive == "NUDGE_MISSING_SCOPE"
+            # - analogous_prior_node ONLY passed when directive == "ASK_CROSS_CONCEPT_ANALOGY"
+            student_hook = target_hook if next_directive == "NUDGE_MISSING_SCOPE" else None
+            student_analogy = (
+                analogous_prior_node if next_directive == "ASK_CROSS_CONCEPT_ANALOGY" else None
+            )
+
+            # Step 2: Epistemically Isolated Student AI (llama-3.3-70b-versatile)
+            student_payload = await self.groq_client.generate_student_turn(
+                source_title=source_context.title,
+                domain=source_context.domain,
+                target_jargon=source_context.target_jargon,
+                history=history,
+                latest_user_explanation=clean_content,
+                input_mode=input_mode,
+                resumed_verified_pillars=resumed_pillars,
+                director_directive=next_directive,
+                target_topic_hook=student_hook,
+                analogous_prior_node=student_analogy,
+            )
         except GroqServiceError as err:
             raise HTTPException(
                 status_code=err.status_code,
                 detail=err.message,
             ) from err
 
+        if ready_to_verify:
+            final_stage = "ready_for_evaluation"
+        elif student_payload.comprehension_stage == "ready_for_evaluation":
+            final_stage = "probing_mechanisms" if user_turn_count > 1 else "grasping_basics"
+        else:
+            final_stage = student_payload.comprehension_stage
+
+        combined_jargon = sorted(set(director.flagged_jargon) | set(student_payload.flagged_jargon))
+        missing_hooks = _compute_missing_topic_hooks(merged_pillar_map, topic_hooks, total_pillars)
+
+        if director.suspected_misconception:
+            flagged_tension: str | None = director.suspected_misconception
+        elif combined_jargon:
+            flagged_tension = f"Unexplained terms: {', '.join(combined_jargon)}"
+        else:
+            flagged_tension = None
+
+        covered_indices = [
+            i
+            for i in range(total_pillars)
+            if merged_pillar_map.get(str(i)) in ("solid", "previously_verified")
+        ]
+
         current_max_order = turns[-1].turn_order if turns else 0
 
-        # Persist user turn and student turn inside DB transaction
         user_turn = SessionTurn(
             session_id=session_id,
             role="user",
@@ -677,18 +945,23 @@ class SessionService:
             session_id=session_id,
             role="student",
             content=student_payload.reply,
-            flagged_jargon=student_payload.flagged_jargon,
+            flagged_jargon=combined_jargon,
             input_mode="text",
             turn_order=current_max_order + 2,
         )
         await self.repository.create_turn(student_turn)
 
-        # Merge newly covered indices with teaching_session.covered_pillar_indices (high-water)
-        session_covered = set(teaching_session.covered_pillar_indices or [])
-        merged_covered = sorted(list(session_covered | set(covered_indices)))
-        teaching_session.covered_pillar_indices = merged_covered
+        teaching_session.pillar_states = {
+            "pillars": merged_pillar_map,
+            "pillar_probe_counts": probe_counts,
+            "analogy_asked": analogy_asked,
+            "flagged_tension": flagged_tension,
+        }
+        teaching_session.covered_pillar_indices = covered_indices
+        teaching_session.stress_test_passed = effective_stress_test_passed
+        teaching_session.ready_to_verify = ready_to_verify
+        teaching_session.comprehension_stage = final_stage
 
-        teaching_session.comprehension_stage = student_payload.comprehension_stage
         await self.session.commit()
         await self.session.refresh(user_turn)
         await self.session.refresh(student_turn)
@@ -697,8 +970,15 @@ class SessionService:
             user_turn=SessionTurnResponse.model_validate(user_turn),
             student_turn=SessionTurnResponse.model_validate(student_turn),
             comprehension_stage=teaching_session.comprehension_stage,
-            covered_pillars_count=len(merged_covered),
+            covered_pillars_count=len(covered_indices),
             total_pillars=teaching_session.total_pillars,
+            ready_to_verify=ready_to_verify,
+            missing_topic_hooks=missing_hooks,
+            flagged_tension=flagged_tension,
+            can_continue_in_session=user_turn_count < max_user_turns,
+            user_turn_count=user_turn_count,
+            max_user_turns=max_user_turns,
+            stress_test_passed=effective_stress_test_passed,
         )
 
     async def submit_voice_turn(
@@ -739,7 +1019,6 @@ class SessionService:
         if self.session.in_transaction():
             await self.session.commit()
 
-        # External Whisper STT call outside DB transaction
         try:
             transcript = await self.groq_client.transcribe_audio(
                 audio_bytes=audio_bytes,

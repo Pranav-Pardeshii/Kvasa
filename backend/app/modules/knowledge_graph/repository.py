@@ -1,8 +1,7 @@
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Uuid, and_, case, func, literal, or_, select
+from sqlalchemy import Uuid, and_, case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -47,32 +46,22 @@ class KnowledgeGraphRepository:
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def list_all_nodes_for_owner(self, owner_subject: str) -> list[ConceptNode]:
+    async def list_grounded_catalog(
+        self,
+        owner_subject: str,
+        *,
+        exclude_source_id: UUID | None = None,
+        limit: int = 150,
+    ) -> list[ConceptNode]:
         stmt = (
             select(ConceptNode)
-            .where(ConceptNode.owner_subject == owner_subject)
-            .order_by(ConceptNode.created_at.desc())
-        )
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
-
-    async def list_mastered_concept_names(self, owner_subject: str, limit: int = 5) -> list[str]:
-        stmt = (
-            select(ConceptNode.concept_name)
             .where(
                 ConceptNode.owner_subject == owner_subject,
-                ConceptNode.status == "mastered",
+                ConceptNode.status.in_(("grounded", "synthesized")),
             )
             .order_by(ConceptNode.updated_at.desc())
             .limit(limit)
         )
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
-
-    async def list_candidate_nodes(
-        self, owner_subject: str, exclude_source_id: UUID | None = None
-    ) -> list[ConceptNode]:
-        stmt = select(ConceptNode).where(ConceptNode.owner_subject == owner_subject)
         if exclude_source_id is not None:
             stmt = stmt.where(
                 or_(
@@ -82,6 +71,29 @@ class KnowledgeGraphRepository:
             )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def count_edges_for_node(self, node_id: UUID, owner_subject: str) -> int:
+        stmt = select(func.count(ConceptEdge.id)).where(
+            ConceptEdge.owner_subject == owner_subject,
+            or_(
+                ConceptEdge.source_node_id == node_id,
+                ConceptEdge.target_node_id == node_id,
+            ),
+        )
+        result = await self.session.execute(stmt)
+        return int(result.scalar_one() or 0)
+
+    async def count_edges_by_node_for_owner(self, owner_subject: str) -> dict[UUID, int]:
+        stmt = select(ConceptEdge.source_node_id, ConceptEdge.target_node_id).where(
+            ConceptEdge.owner_subject == owner_subject
+        )
+        result = await self.session.execute(stmt)
+        counts: dict[UUID, int] = {}
+        for src_id, dst_id in result.all():
+            counts[src_id] = counts.get(src_id, 0) + 1
+            if dst_id != src_id:
+                counts[dst_id] = counts.get(dst_id, 0) + 1
+        return counts
 
     async def upsert_node(
         self,
@@ -93,64 +105,40 @@ class KnowledgeGraphRepository:
         domain: str,
         status: str,
         summary: str,
-        mastery_score: int,
-        embedding: list[Any],
-        mastered_pillar_indices: list[int] | None = None,
+        verified_pillar_indices: list[int] | None = None,
         total_pillars: int = 0,
     ) -> ConceptNode:
         existing: ConceptNode | None = None
         if source_id is not None:
             existing = await self.get_node_by_source(source_id, owner_subject)
 
-        new_indices = [int(i) for i in (mastered_pillar_indices or [])]
+        new_indices = sorted({int(i) for i in (verified_pillar_indices or [])})
 
         if existing is not None:
             existing.concept_name = concept_name
             existing.domain = domain
 
-            # High-water union of mastered pillar indices
-            current_indices = set(existing.mastered_pillar_indices or [])
-            merged_indices = sorted(list(current_indices | set(new_indices)))
-            existing.mastered_pillar_indices = merged_indices
+            current_indices = set(existing.verified_pillar_indices or [])
+            merged_indices = sorted(current_indices | set(new_indices))
+            existing.verified_pillar_indices = merged_indices
             if total_pillars > 0:
                 existing.total_pillars = total_pillars
 
-            effective_total = existing.total_pillars or total_pillars
-            if existing.status == "mastered":
-                existing.mastery_score = max(existing.mastery_score, mastery_score)
-            elif mastery_score >= 70:
-                existing.mastery_score = max(existing.mastery_score, mastery_score)
-            elif effective_total > 0:
-                pillar_score = round(len(merged_indices) / effective_total * 100)
-                existing.mastery_score = max(existing.mastery_score, pillar_score)
-            else:
-                existing.mastery_score = max(existing.mastery_score, mastery_score)
-
-            if existing.status == "mastered":
-                existing.status = "mastered"
-                if status == "mastered":
+            if existing.status == "synthesized":
+                existing.status = "synthesized"
+                if status == "synthesized":
                     existing.summary = summary
-                    existing.embedding = embedding
-            elif effective_total > 0 and len(merged_indices) >= effective_total:
-                existing.status = "mastered"
-                existing.summary = summary
-                existing.embedding = embedding
+            elif existing.status == "grounded":
+                existing.status = "synthesized" if status == "synthesized" else "grounded"
+                if status in ("grounded", "synthesized"):
+                    existing.summary = summary
             else:
                 existing.status = status
                 existing.summary = summary
-                existing.embedding = embedding
 
             existing.last_session_id = last_session_id
             existing.updated_at = datetime.now(UTC)
             return existing
-
-        effective_total = total_pillars
-        computed_score = mastery_score
-        if mastery_score >= 70:
-            computed_score = mastery_score
-        elif effective_total > 0:
-            pillar_score = round(len(new_indices) / effective_total * 100)
-            computed_score = max(mastery_score, pillar_score)
 
         new_node = ConceptNode(
             owner_subject=owner_subject,
@@ -160,13 +148,29 @@ class KnowledgeGraphRepository:
             domain=domain,
             status=status,
             summary=summary,
-            mastery_score=computed_score,
-            embedding=embedding,
-            mastered_pillar_indices=new_indices,
+            verified_pillar_indices=new_indices,
             total_pillars=total_pillars,
         )
         self.session.add(new_node)
         return new_node
+
+    async def promote_nodes_to_synthesized(
+        self,
+        owner_subject: str,
+        node_ids: list[UUID],
+    ) -> None:
+        if not node_ids:
+            return
+        stmt = (
+            update(ConceptNode)
+            .where(
+                ConceptNode.owner_subject == owner_subject,
+                ConceptNode.id.in_(node_ids),
+                ConceptNode.status == "grounded",
+            )
+            .values(status="synthesized", updated_at=datetime.now(UTC))
+        )
+        await self.session.execute(stmt)
 
     async def upsert_edge(
         self,
@@ -323,14 +327,6 @@ class KnowledgeGraphRepository:
         rows = result.all()
         return [(row[0], row[1], row[2]) for row in rows]
 
-    async def count_mastered_concepts(self, owner_subject: str) -> int:
-        stmt = select(func.count(ConceptNode.id)).where(
-            ConceptNode.owner_subject == owner_subject,
-            ConceptNode.status == "mastered",
-        )
-        result = await self.session.execute(stmt)
-        return int(result.scalar_one() or 0)
-
     async def get_graph_stats(self, owner_subject: str) -> dict[str, int]:
         nodes_stmt = (
             select(ConceptNode.status, func.count(ConceptNode.id))
@@ -344,17 +340,19 @@ class KnowledgeGraphRepository:
             ConceptEdge.owner_subject == owner_subject
         )
         edges_res = await self.session.execute(edges_stmt)
-        total_edges = edges_res.scalar_one() or 0
+        total_edges = int(edges_res.scalar_one() or 0)
 
-        mastered = counts.get("mastered", 0)
-        partial = counts.get("partial", 0)
-        misconception = counts.get("misconception", 0)
-        total_nodes = mastered + partial + misconception
+        synthesized = int(counts.get("synthesized", 0))
+        grounded = int(counts.get("grounded", 0))
+        forming = int(counts.get("forming", 0))
+        misaligned = int(counts.get("misaligned", 0))
+        total_nodes = synthesized + grounded + forming + misaligned
 
         return {
             "total_nodes": total_nodes,
-            "mastered_count": mastered,
-            "partial_count": partial,
-            "misconception_count": misconception,
+            "synthesized_count": synthesized,
+            "grounded_count": grounded,
+            "forming_count": forming,
+            "misaligned_count": misaligned,
             "total_edges": total_edges,
         }

@@ -13,6 +13,9 @@ ComprehensionStageType = Literal[
     "ready_for_evaluation",
 ]
 
+PillarVerdictStatus = Literal["solid", "shaky", "untouched", "previously_verified"]
+NodeEpistemicStatus = Literal["misaligned", "forming", "grounded", "synthesized"]
+
 
 class SessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -51,8 +54,19 @@ class PillarVerdictResponse(BaseModel):
 
     pillar_index: int
     pillar_name: str
-    status: Literal["mastered", "partial", "missed"]
-    reason: str
+    status: PillarVerdictStatus
+    evidence_quote: str | None = None
+    gap_note: str = ""
+
+
+class VaultTelemetryResponse(BaseModel):
+    owner_subject: str
+    grounded_count: int = 0
+    synthesized_count: int = 0
+    forming_count: int = 0
+    misaligned_count: int = 0
+    total_synapses: int = 0
+    sessions_completed: int = 0
 
 
 class SessionResponse(BaseModel):
@@ -64,10 +78,11 @@ class SessionResponse(BaseModel):
     domain: str = "tech"
     status: str
     comprehension_stage: str
-    overall_score: int | None = None
-    xp_awarded: int = 0
+    node_status: NodeEpistemicStatus | None = None
     covered_pillars_count: int = 0
     total_pillars: int = 0
+    ready_to_verify: bool = False
+    stress_test_passed: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -82,20 +97,23 @@ class SessionDetailResponse(BaseModel):
     status: str
     comprehension_stage: str
     turns: list[SessionTurnResponse] = Field(default_factory=list[SessionTurnResponse])
-    overall_score: int | None = None
-    accuracy_score: int | None = None
-    clarity_score: int | None = None
-    jargon_simplicity_score: int | None = None
-    completeness_score: int | None = None
-    covered_points: list[str] = Field(default_factory=list)
-    missed_points: list[str] = Field(default_factory=list)
-    feedback_summary: str | None = None
-    xp_awarded: int = 0
     covered_pillars_count: int = 0
     total_pillars: int = 0
+    ready_to_verify: bool = False
+    can_continue_in_session: bool = True
+    missing_topic_hooks: list[str] = Field(default_factory=list)
+    flagged_tension: str | None = None
+    user_turn_count: int = 0
+    max_user_turns: int = 4
+    node_status: NodeEpistemicStatus | None = None
+    misconception_caught: str | None = None
+    unresolved_jargon: list[str] = Field(default_factory=list)
+    stress_test_passed: bool = False
+    debrief_summary: str | None = None
     pillar_verdicts: list[PillarVerdictResponse] = Field(
         default_factory=list[PillarVerdictResponse]
     )
+    referenced_prior_node_ids: list[str] = Field(default_factory=list)
     evaluated_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -112,18 +130,21 @@ class TurnExchangeResponse(BaseModel):
     comprehension_stage: str
     covered_pillars_count: int = 0
     total_pillars: int = 0
+    ready_to_verify: bool = False
+    missing_topic_hooks: list[str] = Field(default_factory=list)
+    flagged_tension: str | None = None
+    can_continue_in_session: bool = True
+    user_turn_count: int = 0
+    max_user_turns: int = 4
+    stress_test_passed: bool = False
 
 
-class UserProfileResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    owner_subject: str
-    xp: int
-    student_level: int
-    streak_days: int
-    sessions_completed: int
-    concepts_mastered: int
-    xp_to_next_level: int
+class NudgeResponse(BaseModel):
+    student_turn: SessionTurnResponse
+    ready_to_verify: bool
+    missing_topic_hooks: list[str] = Field(default_factory=list)
+    flagged_tension: str | None = None
+    can_continue_in_session: bool
 
 
 class SessionEvaluationResponse(BaseModel):
@@ -132,29 +153,29 @@ class SessionEvaluationResponse(BaseModel):
     session_id: UUID
     source_id: UUID
     status: str
-    mastered: bool
-    accuracy_score: int
-    clarity_score: int
-    jargon_simplicity_score: int
-    completeness_score: int
-    overall_score: int
-    covered_points: list[str]
-    missed_points: list[str]
-    feedback_summary: str
-    xp_awarded: int
+    node_status: NodeEpistemicStatus
+    grounded: bool
+    misconception_caught: str | None = None
+    unresolved_jargon: list[str] = Field(default_factory=list)
+    stress_test_passed: bool = False
+    debrief_summary: str
     evaluated_at: datetime
     covered_pillars_count: int = 0
     total_pillars: int = 0
-    newly_mastered_pillars_count: int = 0
+    newly_verified_pillars_count: int = 0
     pillar_verdicts: list[PillarVerdictResponse] = Field(
         default_factory=list[PillarVerdictResponse]
     )
-    user_profile: UserProfileResponse
+    referenced_prior_node_ids: list[str] = Field(default_factory=list)
+    vault_telemetry: VaultTelemetryResponse
 
 
 __all__ = [
     "ComprehensionStageType",
+    "NodeEpistemicStatus",
+    "NudgeResponse",
     "PillarVerdictResponse",
+    "PillarVerdictStatus",
     "SessionCreate",
     "SessionDetailResponse",
     "SessionEvaluationResponse",
@@ -163,5 +184,5 @@ __all__ = [
     "SessionTurnCreate",
     "SessionTurnResponse",
     "TurnExchangeResponse",
-    "UserProfileResponse",
+    "VaultTelemetryResponse",
 ]
