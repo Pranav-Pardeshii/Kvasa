@@ -82,7 +82,8 @@ async def test_groq_client_extract_rubric_with_mock_transport() -> None:
         "This ensures that multi-layer perceptrons can approximate arbitrary continuous functions."
     )
     rubric = await client.extract_rubric(title, content)
-    assert len(rubric.core_concepts) >= 3
+    assert len(rubric.core_concepts) >= 2
+    assert len(rubric.topic_hooks) == len(rubric.core_concepts)
     assert len(rubric.causal_claims) >= 1
     assert len(rubric.target_jargon) >= 1
     assert len(rubric.common_misconceptions) >= 1

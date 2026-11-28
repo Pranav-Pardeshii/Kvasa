@@ -83,6 +83,7 @@ async def test_create_source_with_raw_markdown_and_verify_hidden_rubric(
         rubric_row = await session.scalar(select(Rubric).where(Rubric.source_id == source_id))
         assert rubric_row is not None
         assert len(rubric_row.core_concepts) > 0
+        assert len(rubric_row.topic_hooks) == len(rubric_row.core_concepts)
         assert len(rubric_row.causal_claims) > 0
         assert len(rubric_row.target_jargon) > 0
         assert len(rubric_row.common_misconceptions) > 0
