@@ -2,19 +2,19 @@
 
 **Status:** Authoritative Product Specification  
 **Product:** Kvasa (Open-Source Learn-by-Teaching AI Platform)  
-**Version:** 1.0.0  
-**Last Updated:** 2026-11-10  
+**Version:** 2.0.0 (Obsidian + Feynman Epistemic Refactor)  
+**Last Updated:** 2026-11-28  
 
 ---
 
 ## 1. Product Summary
 
 **Working name:** Kvasa (`kvasa`)  
-**One-sentence description:** An open-source learn-by-teaching AI platform that turns passive readers into deep masters through the Feynman Technique, epistemically isolated student dialogue, and an interactive personal Knowledge Graph.  
-**Product type/platform:** Responsive Web Application (FastAPI backend + React/Vite/TypeScript frontend + PostgreSQL JSONB L2-normalized 64-dim feature vectors + Recursive CTE graph traversal + Groq LLM semantic edge synthesis).  
-**Primary outcome for the user:** Transform superficial understanding into verified conceptual mastery by teaching an AI student, receiving objective rubric-based evaluation from a judge agent, and growing a visual Knowledge Graph of interconnected concepts.
+**One-sentence description:** An open-source learn-by-teaching AI platform that turns passive readers into deep masters through the Feynman Technique, epistemically isolated student dialogue, evidence-based epistemic verification, and an interactive personal Knowledge Graph.  
+**Product type/platform:** Responsive Web Application (FastAPI backend + React/Vite/TypeScript frontend + PostgreSQL Recursive CTE graph traversal + Groq Sequential Silent Director / Student AI / Epistemic Judge).  
+**Primary outcome for the user:** Transform superficial understanding into verified conceptual mastery by teaching an AI student, defending boundary stress-tests, receiving evidence-based epistemic verification (zero percentages or XP), and growing a visual Knowledge Graph of interconnected concepts.
 
-Kvasa digitizes the Feynman Technique: the most effective way to learn is to teach someone else in plain, jargon-free language. Users select or ingest reading material, then step into a teaching studio where an epistemically isolated Student AI acts as a curious learner. When the user relies on unexplained jargon or makes logically invalid claims, the Student AI asks naive Socratic questions. After the session, an independent Judge Agent evaluates the dialogue against a hidden Ground-Truth Rubric extracted during ingestion. When mastery is demonstrated (overall score >= 70), the concept and its semantic connections are synthesized into the user's personal Knowledge Graph.
+Kvasa digitizes the Feynman Technique: the most effective way to learn is to teach someone else in plain, jargon-free language. Users select or ingest reading material, then step into a teaching studio where an epistemically isolated Student AI acts as a curious learner guided behind a one-way mirror by a Silent Director (`llama-3.1-8b-instant`). When the user relies on unexplained jargon or skips causal mechanisms, the Student AI probes gently—and a zero-spoiler Pre-Flight Checkpoint lets the user close missing gaps in the same session via `/nudge` before locking the session. After verification, an independent Principal Epistemic Judge grades each mechanism (`solid`, `shaky`, `untouched`, `previously_verified`) and three binary epistemic gates (`misconception_caught`, `unresolved_jargon`, `stress_test_passed`), updating the user's personal Knowledge Graph (`misaligned`, `forming`, `grounded`, `synthesized`).
 
 ---
 
@@ -57,8 +57,8 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 ### Product Goals
 1. **Epistemic Isolation:** Ensure the Student AI never possesses the source text or hidden rubric, forcing the user to supply all foundational knowledge.
 2. **Jargon Detection & Socratic Prompting:** Provide realistic conversational resistance whenever the user uses unexplained technical terms or leaps over causal steps.
-3. **Objective Ground-Truth Evaluation:** Evaluate teaching turns against an extracted hidden rubric using an independent Judge Agent, producing quantitative sub-scores (accuracy, clarity, jargon simplicity, completeness).
-4. **Autonomous Knowledge Synthesis:** Automatically distill mastered concepts into a persistent, user-owned Knowledge Graph in PostgreSQL with vector-computed semantic relationships.
+3. **Objective Epistemic Verification:** Evaluate teaching turns against an extracted hidden rubric using an independent Judge Agent, rendering evidence-quoted per-mechanism verdicts and three binary epistemic gates without arbitrary percentage scores or gamified XP.
+4. **Autonomous Knowledge Synthesis:** Automatically track concepts across `misaligned`, `forming`, `grounded`, and `synthesized` states in PostgreSQL, using semantic catalog selection (`llama-3.1-8b-instant`) and LLM edge synthesis (`llama-3.3-70b-versatile`) with retroactive `"synthesized"` promotion.
 5. **Frictionless Voice & Text Input:** Support natural speech-to-text input via Groq Whisper alongside keyboard input.
 
 ### Explicit Non-Goals
@@ -75,7 +75,7 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 |---|---|---|---|---|---|
 | Ingestion Success Rate | Successful ingestions / Total ingestion attempts | 0% | >= 95% | Application logs | First 30 days |
 | Teaching Session Completion | Evaluated sessions / Initiated sessions | 0% | >= 70% | Database session statuses | First 30 days |
-| Concept Mastery Ratio | Sessions with overall_score >= 70 / Total evaluated | 0% | >= 50% | Database evaluation scores | First 30 days |
+| Concept Grounding Ratio | Sessions reaching grounded or synthesized / Total evaluated | 0% | >= 50% | Database node statuses | First 30 days |
 | Voice Ingestion Reliability | Successful audio transcriptions / Audio submissions | 0% | >= 98% | API telemetry | First 30 days |
 | Per-User Isolation Audit | Unauthorized cross-user data leaks | 0 | 0 (Strict) | Automated security tests | Ongoing |
 
@@ -102,13 +102,12 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 3. **System response:** If audio is sent, the backend transcribes it via Groq Whisper (`whisper-large-v3-turbo`). The Student AI (powered by Groq `llama-3.3-70b-versatile`) evaluates the turn against the conversation context and existing mastered graph nodes. It responds as an inquisitive student, asking for clarification on unexplained jargon or probing causal mechanisms.
 4. **Outcome:** Dialogue continues across multiple turns until the user feels confident and clicks "Evaluate Session".
 
-### Journey 4: Evaluation & Knowledge Graph Update
-1. **Starting condition:** User finishes teaching and submits the session for evaluation.
-2. **User action:** User clicks "Evaluate Session".
-3. **System response:** Judge Agent compares the dialogue turns against the hidden Ground-Truth Rubric. It calculates sub-scores (accuracy, clarity, jargon simplicity, completeness, overall score), highlights covered and missed points, and writes a feedback summary.
-4. **Mastery branch:** If `overall_score >= 70`, the backend generates or updates a `concept_node`, computes embeddings, and discovers semantic `concept_edges` linking to past nodes. The user receives XP and potential Student Level increases.
-5. **Non-mastery branch:** If `overall_score < 70`, feedback shows what points were missed, leaving the concept node as `partial` or `misconception` without linking master edges.
-6. **Outcome:** User inspects the detailed evaluation report and navigates to their updated Knowledge Graph.
+### Journey 4: Pre-Flight Checkpoint, Epistemic Verification & Knowledge Graph Update
+1. **Starting condition:** User clicks "Finish & Verify" in Teaching Studio.
+2. **Pre-Flight Checkpoint:** If mechanisms remain unaddressed and turn budget permits, a zero-spoiler Pre-Flight Checkpoint modal shows `X of N` mechanisms solid and neutral 2–5 word `topic_hooks`, letting the user either click "Keep Teaching" (`POST /nudge`) or "End Session & Reveal Debrief".
+3. **System response:** Judge Agent compares dialogue turns against the hidden Ground-Truth Rubric (marking previously verified pillars `"previously_verified"` without penalty). It produces per-mechanism verdicts with verbatim `evidence_quote` and `gap_note`, three binary gates (`misconception_caught`, `unresolved_jargon`, `stress_test_passed`), and a sharp `debrief_summary`.
+4. **Grounding & Synthesis branch:** When all mechanisms are verified, no misconception exists, no unresolved jargon remains, and the stress-test passed, the concept node becomes `"grounded"` (or `"synthesized"` if semantic edges are synthesized or prior nodes bridged, promoting bridged `"grounded"` prior nodes to `"synthesized"` as well).
+5. **Forming / Misaligned branch:** Incomplete sessions persist verified pillar progress as `"forming"` (or `"misaligned"` if an uncorrected misconception was caught), enabling seamless continuation or source re-reading.
 
 ### Journey 5: Knowledge Graph Exploration
 1. **Starting condition:** User opens the Knowledge Graph tab.
@@ -128,9 +127,9 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 | **FR-004** | Must | Authenticated User | Conduct a Teaching Session where Student AI responds as an epistemically isolated learner with anti-repetition, STT phonetic tolerance, finite closure, and silent blind `X / N` pillar progress tracking. | User is authenticated and owns source. | AC-004 |
 | **FR-005** | Must | Authenticated User | Flag unexplained jargon (`flagged_jargon`) or ask naive Socratic questions when user introduces undefined terms or flawed causal claims, without revealing rubric answers. | Active Teaching Session turn. | AC-005 |
 | **FR-006** | Must | Authenticated User | Submit voice audio (`multipart/form-data`) in a Teaching Session, transcribed via Groq Whisper (`whisper-large-v3-turbo`) and processed as a regular teaching turn. | Active Teaching Session; valid audio file. | AC-006 |
-| **FR-007** | Must | Authenticated User | Evaluate Teaching Session via Judge Agent, providing per-pillar verdicts (`mastered`, `partial`, `missed`), cognitive sub-scores, feedback summary, and anti-farming XP. | Active Teaching Session with at least 1 user turn. | AC-007 |
-| **FR-008** | Must | Authenticated User | Persist incremental `mastered_pillar_indices` on `concept_nodes` across sessions, transitioning node to `mastered` and synthesizing `concept_edges` when all `N / N` pillars are mastered. | Teaching Session evaluated with overall_score >= 70 or all pillars mastered. | AC-008 |
-| **FR-009** | Must | Authenticated User | View and filter interactive Knowledge Graph displaying nodes by status (`mastered`, `partial`, `misconception`), edges with relationship explanations, and Student Level / XP. | User is authenticated. | AC-009 |
+| **FR-007** | Must | Authenticated User | Evaluate Teaching Session via Judge Agent, providing zero-percentage per-mechanism verdicts (`solid`, `shaky`, `untouched`, `previously_verified`), 3 binary epistemic gates (`misconception_caught`, `unresolved_jargon`, `stress_test_passed`), and mentor debrief summary. | Active Teaching Session with at least 1 user turn. | AC-007 |
+| **FR-008** | Must | Authenticated User | Persist incremental `verified_pillar_indices` on `concept_nodes` across sessions via single authoritative `determine_node_status()`, promoting to `grounded`/`synthesized` and synthesizing `concept_edges` when all gates pass. | Teaching Session evaluated. | AC-008 |
+| **FR-009** | Must | Authenticated User | View and filter interactive Knowledge Graph displaying nodes by status (`synthesized`, `grounded`, `forming`, `misaligned`) with segmented pillar rings, connection-scaled radii, semantic edges, and real-time SQL Vault Telemetry. | User is authenticated. | AC-009 |
 | **FR-010** | Must | Authenticated User | Strict per-user data isolation based on verified Supabase JWT `sub`. Cross-user access to any source, rubric, session, or node returns HTTP 404. | Authenticated request. | AC-010 |
 
 ---
@@ -213,12 +212,11 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
 | Entity | Purpose | Owner / Tenant | Important Attributes | Sensitive Data / Retention Rules |
 |---|---|---|---|---|
 | **Source** | Stores curated and user-ingested articles or texts. | User (`owner_subject`) or Global (Curated: `owner_subject = NULL`) | `id`, `owner_subject`, `title`, `url`, `domain`, `content_markdown`, `is_curated`, `created_at` | Content is preserved until user deletion. |
-| **Rubric** | Hidden ground-truth rubric extracted from a source. | Linked to `Source` (shares ownership) | `id`, `source_id`, `core_concepts`, `causal_claims`, `target_jargon`, `common_misconceptions`, `created_at` | **Sensitive:** Must NEVER be returned to client or Student AI during teaching. |
-| **TeachingSession** | State and outcome of an interactive teaching session. | User (`owner_subject`) | `id`, `owner_subject`, `source_id`, `status` (`active`, `evaluating`, `completed`), `overall_score`, `accuracy_score`, `clarity_score`, `jargon_simplicity_score`, `completeness_score`, `feedback_summary`, `created_at`, `updated_at` | Retained for learning history and graph lineage. |
-| **SessionTurn** | An individual dialogue message within a session. | Linked to `TeachingSession` | `id`, `session_id`, `role` (`user`, `student`, `judge`), `content`, `flagged_jargon`, `audio_url`, `turn_order`, `created_at` | Raw audio is processed ephemerally or stored securely. |
-| **ConceptNode** | Mastered or partial concept in the user's personal graph. | User (`owner_subject`) | `id`, `owner_subject`, `concept_name`, `domain`, `status` (`mastered`, `partial`, `misconception`), `summary`, `embedding` (vector), `mastery_score`, `last_session_id`, `created_at`, `updated_at` | Strictly isolated per user. |
+| **Rubric** | Hidden ground-truth rubric extracted from a source. | Linked to `Source` (shares ownership) | `id`, `source_id`, `core_concepts`, `topic_hooks`, `causal_claims`, `target_jargon`, `common_misconceptions`, `created_at` | **Sensitive:** `core_concepts`/`causal_claims`/`common_misconceptions` must NEVER be returned to client or Student AI; neutral `topic_hooks` only for Pre-Flight/nudge. |
+| **TeachingSession** | State and outcome of an interactive teaching session. | User (`owner_subject`) | `id`, `owner_subject`, `source_id`, `status` (`active`, `evaluating`, `completed`), `pillar_states`, `misconception_caught`, `unresolved_jargon`, `stress_test_passed`, `ready_to_verify`, `matched_prior_nodes`, `referenced_prior_node_ids`, `feedback_summary`, `created_at`, `updated_at` | Retained for learning history and graph lineage. |
+| **SessionTurn** | An individual dialogue message within a session. | Linked to `TeachingSession` | `id`, `session_id`, `role` (`user`, `student`, `judge`), `content`, `flagged_jargon`, `input_mode`, `turn_order`, `created_at` | Raw audio is processed ephemerally or stored securely. |
+| **ConceptNode** | Epistemic concept node in the user's personal graph. | User (`owner_subject`) | `id`, `owner_subject`, `concept_name`, `domain`, `status` (`misaligned`, `forming`, `grounded`, `synthesized`), `summary`, `verified_pillar_indices`, `total_pillars`, `last_session_id`, `created_at`, `updated_at` | Strictly isolated per user. |
 | **ConceptEdge** | Semantic directed relationship connecting two concept nodes. | User (`owner_subject`) | `id`, `owner_subject`, `source_node_id`, `target_node_id`, `relation_type`, `explanation`, `weight`, `created_at` | Strictly isolated per user. |
-| **UserProfile** | User learning metadata, experience points, and level. | User (`owner_subject`) | `id`, `owner_subject`, `xp`, `student_level`, `streak_days`, `created_at`, `updated_at` | User metadata linked to Supabase Auth `sub`. |
 
 ---
 
@@ -266,10 +264,11 @@ Decades of cognitive science research demonstrate the Testing Effect and the Pro
                                            [Graph Nodes & Edges]      [Review Feedback]
 ```
 
-### 11.3 Concept Node Mastery States
-- **partial:** Session completed with `overall_score < 70`; core concepts recorded as WIP.
-- **mastered:** Session completed with `overall_score >= 70`; semantic edges synthesized to previous nodes.
-- **misconception:** User asserted a common misconception flagged by the Judge Agent without correcting it.
+### 11.3 Concept Node Epistemic States
+- **misaligned:** Active uncorrected misconception caught before the node reached `grounded`/`synthesized`.
+- **forming:** Partial mechanism coverage or failed plain-language/stress-test gate.
+- **grounded:** All mechanisms verified + no misconception + plain language + stress-test passed.
+- **synthesized:** Grounded concept with synthesized semantic edges or coherently bridged prior nodes.
 
 ---
 

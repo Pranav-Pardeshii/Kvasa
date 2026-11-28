@@ -629,8 +629,8 @@ Create `SourceIngestionService` supporting both URL extraction and raw markdown 
 
 ### ADR-014: PostgreSQL JSONB Feature Vectors, Recursive CTE Graph Traversal & LLM Semantic Edge Synthesis
 
-- **Status:** Accepted
-- **Date:** 2026-11-10 (Updated 2026-11-14)
+- **Status:** Superseded (JSONB SHA-256 feature vectors and percentage `mastery_score` superseded by `ADR-016`; Recursive CTE graph traversal and LLM edge synthesis retained)
+- **Date:** 2026-11-10 (Updated 2026-11-14; Superseded 2026-11-28)
 - **Decision owners:** Project owner
 - **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
 
@@ -670,8 +670,8 @@ Create Alembic migrations defining `concept_nodes` (with `JSONB` `embedding` col
 
 ### ADR-015: Pillar-Based Incremental Mastery & Silent Coverage Tracking
 
-- **Status:** Accepted
-- **Date:** 2026-11-18
+- **Status:** Superseded by `ADR-016` (1-Concept-Node-per-Source and high-water pillar verification retained; parallel blind progress check, percentage grading, and anti-farming XP superseded by `ADR-016`)
+- **Date:** 2026-11-18 (Superseded 2026-11-28)
 - **Decision owners:** Project owner
 - **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
 
@@ -710,6 +710,45 @@ Path B preserves a pristine, high-signal Knowledge Graph while enabling multi-se
 #### Implementation Requirements
 
 Create Alembic migration `0007_pillar_mastery.py`, update `TeachingSession` and `ConceptNode` models, enhance `prompts.py` and `GroqClient`, and update `SessionService` and `KnowledgeGraphService`.
+
+---
+
+### ADR-016: Obsidian + Feynman Epistemic Verification, Silent Director Pipeline & Catalog Concept Selection
+
+- **Status:** Accepted
+- **Date:** 2026-11-28
+- **Decision owners:** Project owner
+- **Related documents:** `PRD.md`, `DATABASE.md`, `ARCHITECTURE.md`
+- **Supersedes:** Percentage scoring, XP/Level/Streak mechanics, parallel `check_pillar_progress`, and SHA-256 JSONB embeddings from `ADR-014` and `ADR-015`
+
+#### Context
+
+Percentage sub-scores (`0-100`), XP/Level/Streak badges, and parallel blind progress checks introduced gamification noise and split-brain mastery logic across modules. Furthermore, 64-dimensional SHA-256 feature hashing (`compute_semantic_embedding`) did not capture genuine conceptual similarity, and resumed sessions risked penalizing learners for pillars already verified earlier.
+
+#### Decision
+
+1. **Zero-Percentage Epistemic Verification:** Eliminate all `0-100` numeric scores, XP, levels, streaks, and the `user_profiles` table. Replace them with per-mechanism verdicts (`solid`, `shaky`, `untouched`, `previously_verified` with verbatim `evidence_quote` and `gap_note`), 3 binary epistemic gates (`misconception_caught`, `unresolved_jargon`, `stress_test_passed`), and real-time SQL-computed `VaultTelemetryResponse`.
+2. **4-Tier Knowledge Graph Lifecycle:** Govern all concept nodes through a single authoritative `determine_node_status()` function (`misaligned` -> `forming` -> `grounded` -> `synthesized`), with retroactive `"synthesized"` promotion when a learner coherently bridges a prior `"grounded"` node.
+3. **Sequential Silent Director -> Student AI Pipeline:** Replace parallel `check_pillar_progress` with a sequential Silent Director (`llama-3.1-8b-instant`) -> Epistemically Isolated Student AI (`llama-3.3-70b-versatile`) pipeline backed by deterministic Python guardrails (turn ceiling, 2-probe stall escape, mandatory stress-test, high-water pillar merge, and neutral `topic_hooks` for zero-spoiler Pre-Flight Checkpoints and `POST /api/v1/sessions/{session_id}/nudge`).
+4. **Semantic Catalog Selection:** Replace SHA-256 feature hashing and `LIMIT 5` recency queries with `select_relevant_prior_nodes()` (`llama-3.1-8b-instant`) over up to 150 `grounded`/`synthesized` node summaries, returning `[]` when no genuine connection exists.
+
+#### Alternatives Considered
+
+1. *Retaining numeric scores alongside verdicts:* Rejected because arbitrary percentages encourage score-chasing rather than causal understanding.
+2. *Installing `pgvector`:* Rejected per `ADR-010` and `ADR-014` portability goals; LLM catalog selection over concise summaries requires zero PostgreSQL C-extensions.
+
+#### Rationale
+
+Separating pedagogical direction from the epistemically isolated Student AI ensures natural Socratic resistance without leaking rubric answers, while binary epistemic gates and evidence quotes provide honest, actionable verification.
+
+#### Consequences
+
+- Migration `0008_epistemic_verification.py` drops `user_profiles`, percentage/XP columns, and `embedding`, and adds `topic_hooks`, `pillar_states`, epistemic gate columns, and `verified_pillar_indices`.
+- All UI surfaces use Obsidian + Feynman semantics (`Grounded`, `Synthesized`, `Forming`, `Misaligned`, `Solid`, segmented SVG rings) with zero percentage gauges or XP bars.
+
+#### Implementation Requirements
+
+Implement `0008_epistemic_verification.py`, update `GroqClient`, `SessionService`, `KnowledgeGraphService`, `sources`, OpenAPI snapshot, and frontend components.
 
 ---
 
