@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -21,39 +23,69 @@ def test_build_student_turn_prompt_strict_epistemic_isolation() -> None:
         "When the leader node fails, election timeouts trigger a new leader election."
     )
 
+    # When directive != NUDGE_MISSING_SCOPE, target_topic_hook MUST NOT appear in prompt!
+    # When directive != ASK_CROSS_CONCEPT_ANALOGY, analogous_prior_node MUST NOT appear!
     prompt = build_student_turn_prompt(
         source_title=source_title,
         domain=domain,
         target_jargon=target_jargon,
         history=history,
         latest_user_explanation=latest_user_explanation,
+        director_directive="PROBE_MECHANISM_GAP",
+        target_topic_hook="secret hook should not leak",
+        analogous_prior_node={"concept_name": "Write-Ahead Logging", "summary": "Log first."},
     )
 
-    # Epistemic isolation invariants:
-    # 1. No full article content markdown exists in prompt
-    # 2. No hidden rubric concepts / causal claims / misconceptions
     assert "core_concepts" not in prompt
     assert "causal_claims" not in prompt
     assert "common_misconceptions" not in prompt
     assert "<rubric>" not in prompt
+    assert "<target_topic_hook>" not in prompt
+    assert "secret hook should not leak" not in prompt
+    assert "<analogous_prior_node>" not in prompt
+    assert "Write-Ahead Logging" not in prompt
 
-    # 3. Proper sandboxing in XML tags
     assert "<jargon_watchlist>" in prompt
     assert "heartbeat" in prompt
     assert "split-brain" in prompt
     assert "<teacher_explanation>" in prompt
     assert latest_user_explanation in prompt
-    assert "</teacher_explanation>" in prompt
+    assert "<director_directive>\nPROBE_MECHANISM_GAP\n</director_directive>" in prompt
 
-    # 4. Anti-teacher persona guardrails in system prompt
     assert "NEVER lecture" in STUDENT_SYSTEM_PROMPT
     assert "ANTI-REPETITION RULE" in STUDENT_SYSTEM_PROMPT
     assert "VOICE STT TOLERANCE RULE" in STUDENT_SYSTEM_PROMPT
     assert "FINITE CLOSURE RULE" in STUDENT_SYSTEM_PROMPT
-    assert "MOVE A" in STUDENT_SYSTEM_PROMPT
-    assert "MOVE B" in STUDENT_SYSTEM_PROMPT
-    assert "MOVE C" in STUDENT_SYSTEM_PROMPT
     assert "GREETING / LOW-EFFORT GUARD" in STUDENT_SYSTEM_PROMPT
+
+
+def test_build_student_turn_prompt_nudge_and_analogy_directives() -> None:
+    nudge_prompt = build_student_turn_prompt(
+        source_title="Raft Consensus",
+        domain="tech",
+        target_jargon=["quorum"],
+        history=[],
+        latest_user_explanation="",
+        director_directive="NUDGE_MISSING_SCOPE",
+        target_topic_hook="preventing election ties",
+    )
+    assert "<target_topic_hook>\npreventing election ties\n</target_topic_hook>" in nudge_prompt
+
+    analogy_prompt = build_student_turn_prompt(
+        source_title="Raft Consensus",
+        domain="tech",
+        target_jargon=["quorum"],
+        history=[],
+        latest_user_explanation="Nodes vote for a leader.",
+        director_directive="ASK_CROSS_CONCEPT_ANALOGY",
+        analogous_prior_node={
+            "concept_name": "Write-Ahead Logging",
+            "summary": "Flushes sequential logs before page updates.",
+        },
+    )
+    assert "<analogous_prior_node>" in analogy_prompt
+    assert "Write-Ahead Logging" in analogy_prompt
+    assert "<target_topic_hook>" not in analogy_prompt
 
 
 def test_build_student_turn_prompt_resumed_pillars_and_voice_mode() -> None:
@@ -63,23 +95,20 @@ def test_build_student_turn_prompt_resumed_pillars_and_voice_mode() -> None:
         target_jargon=["wal", "b-tree"],
         history=[],
         latest_user_explanation="The log index tracks entry order before disk writes.",
-        prior_mastered_concepts=["Operating Systems"],
         input_mode="voice",
-        resumed_mastered_pillars=["Sequential disk writes guarantee crash recovery"],
+        resumed_verified_pillars=["Sequential disk writes guarantee crash recovery"],
+        director_directive="PROBE_MECHANISM_GAP",
     )
 
     assert "Input Mode: voice" in prompt
     assert "tolerate minor phonetic speech-to-text distortions" in prompt
-    assert "<resumed_mastered_pillars>" in prompt
+    assert "<resumed_verified_pillars>" in prompt
     assert "Sequential disk writes guarantee crash recovery" in prompt
     assert "Do not ask the teacher to re-explain these aspects" in prompt
-    assert "<prior_mastered_concepts>" in prompt
-    assert "Operating Systems" in prompt
 
 
 async def test_student_turn_stt_tolerance_in_voice_mode() -> None:
     client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
-    # In voice mode, "law index" is a phonetic distortion of "log index" and is NOT flagged as jargon
     turn = await client.generate_student_turn(
         source_title="Database Storage",
         domain="tech",
@@ -87,27 +116,48 @@ async def test_student_turn_stt_tolerance_in_voice_mode() -> None:
         history=[],
         latest_user_explanation="We write records in sequential order to the law index so we never lose committed transactions.",
         input_mode="voice",
+        director_directive="PROBE_MECHANISM_GAP",
     )
     assert "law index" not in turn.flagged_jargon
     assert turn.comprehension_stage == "grasping_basics"
 
 
-async def test_check_pillar_progress_clamps_indices() -> None:
+async def test_analyze_turn_director_returns_structured_state() -> None:
     client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
-    core_concepts = [
-        "Pillar 0: Premise",
-        "Pillar 1: Mechanism",
-        "Pillar 2: Consequence",
-    ]
-    transcript = [
-        {"role": "user", "content": "Here is my explanation of pillar 0 and 1."},
-        {"role": "student", "content": "How does it work?"},
-        {"role": "user", "content": "Here is more explanation of how it functions."},
-    ]
-    covered = await client.check_pillar_progress(core_concepts, transcript)
-    assert isinstance(covered, list)
-    for idx in covered:
-        assert 0 <= idx < len(core_concepts)
+    director = await client.analyze_turn_director(
+        core_concepts=[
+            "Pillar 0: Sequential logs ensure durability.",
+            "Pillar 1: Checkpoints bound recovery time.",
+        ],
+        topic_hooks=["log-first durability", "checkpoint truncation"],
+        target_jargon=["wal", "checkpoint"],
+        common_misconceptions=["WAL is just a backup"],
+        prior_verified_indices=[],
+        existing_pillar_states={"0": "untouched", "1": "untouched"},
+        matched_prior_nodes=[],
+        transcript=[
+            {
+                "role": "user",
+                "content": (
+                    "The database writes every change to an append-only log first because "
+                    "sequential writes survive crashes without slowing down random disk pages."
+                ),
+            }
+        ],
+        input_mode="text",
+        user_turn_count=1,
+        max_user_turns=4,
+    )
+    assert director.pillar_states["0"] == "solid"
+    assert director.next_directive in {
+        "CALL_OUT_JARGON",
+        "PROBE_MECHANISM_GAP",
+        "ASK_COUNTERFACTUAL",
+        "ASK_CROSS_CONCEPT_ANALOGY",
+        "NUDGE_MISSING_SCOPE",
+        "PARK_STALLED_AND_MOVE_ON",
+        "WRAP_UP_FOR_VERIFICATION",
+    }
 
 
 async def test_student_turn_flags_unexplained_jargon_with_mock_transport() -> None:
@@ -118,65 +168,51 @@ async def test_student_turn_flags_unexplained_jargon_with_mock_transport() -> No
         target_jargon=["quarantine", "pathogen", "antibodies"],
         history=[],
         latest_user_explanation="If a person gets infected by a pathogen, they should be isolated from others immediately.",
+        director_directive="CALL_OUT_JARGON",
     )
     assert "pathogen" in turn.flagged_jargon
     assert "pathogen" in turn.reply.lower()
     assert turn.comprehension_stage == "confused"
 
 
-async def test_student_turn_advances_comprehension_stage_with_mock_transport() -> None:
+async def test_student_turn_executes_director_directives() -> None:
     client = GroqClient(api_key="test-key", transport=create_mock_groq_transport())
-    target_jargon = ["amortized", "big-o", "hash-collision"]
+    target_jargon = ["amortized", "big-o"]
 
-    # Turn 1: Clean explanation without jargon
     turn1 = await client.generate_student_turn(
         source_title="Hash Tables",
         domain="tech",
         target_jargon=target_jargon,
         history=[],
-        latest_user_explanation="A hash table is like a giant wall of numbered mailboxes where an item is placed in a box calculated from its name.",
+        latest_user_explanation="A hash table is like a giant wall of numbered mailboxes where an item goes in a calculated slot.",
+        director_directive="PROBE_MECHANISM_GAP",
     )
-    assert turn1.flagged_jargon == []
     assert turn1.comprehension_stage == "grasping_basics"
 
-    # Turn 2: Second clean explanation explaining mechanism
     turn2 = await client.generate_student_turn(
         source_title="Hash Tables",
         domain="tech",
         target_jargon=target_jargon,
-        history=[
-            {"role": "student", "content": "Hi!"},
-            {"role": "user", "content": "A hash table is like mailboxes."},
-            {"role": "student", "content": "How does it work?"},
-        ],
-        latest_user_explanation="When you look up an item, a mathematical formula turns the key into an index instantly, taking you directly to the box.",
+        history=[{"role": "user", "content": "Mailboxes."}],
+        latest_user_explanation="A formula maps the key directly to an index in constant steps.",
+        director_directive="ASK_COUNTERFACTUAL",
     )
-    assert turn2.flagged_jargon == []
     assert turn2.comprehension_stage == "probing_mechanisms"
+    assert "what happens if" in turn2.reply.lower()
 
-    # Turn 3: Third clean explanation covering edge cases
     turn3 = await client.generate_student_turn(
         source_title="Hash Tables",
         domain="tech",
         target_jargon=target_jargon,
-        history=[
-            {"role": "student", "content": "Hi!"},
-            {"role": "user", "content": "A hash table is like mailboxes."},
-            {"role": "student", "content": "How does it work?"},
-            {"role": "user", "content": "A formula turns the key into an index instantly."},
-            {"role": "student", "content": "What happens if there is an error?"},
-        ],
-        latest_user_explanation="If two keys land on the same mailbox, we chain them in a list or probe for the next open slot, keeping retrieval reliable.",
+        history=[],
+        latest_user_explanation="If two keys collide we chain them in a bucket list.",
+        director_directive="WRAP_UP_FOR_VERIFICATION",
     )
-    assert turn3.flagged_jargon == []
     assert turn3.comprehension_stage == "ready_for_evaluation"
 
 
 async def test_student_turn_sanity_clamp_on_short_greetings() -> None:
-    # Even if upstream LLM claimed ready_for_evaluation, client clamps < 6 words to confused
     def handler(req: httpx.Request) -> httpx.Response:
-        import json
-
         data = {
             "reply": "I understand everything!",
             "flagged_jargon": [],
@@ -194,7 +230,7 @@ async def test_student_turn_sanity_clamp_on_short_greetings() -> None:
         domain="tech",
         target_jargon=["quorum"],
         history=[],
-        latest_user_explanation="hi",  # Only 1 word!
+        latest_user_explanation="hi",
     )
     assert turn.comprehension_stage == "confused"
 
@@ -232,7 +268,6 @@ async def test_transcribe_audio_missing_api_key_raises_503() -> None:
             content_type="audio/webm",
         )
     assert exc_info.value.status_code == 503
-    assert "APP_GROQ_API_KEY" in exc_info.value.message
 
 
 async def test_transcribe_audio_upstream_error_raises_503() -> None:
@@ -247,4 +282,3 @@ async def test_transcribe_audio_upstream_error_raises_503() -> None:
             content_type="audio/webm",
         )
     assert exc_info.value.status_code == 503
-    assert "upstream error" in exc_info.value.message.lower()

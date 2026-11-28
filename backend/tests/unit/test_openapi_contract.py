@@ -13,6 +13,7 @@ EXPECTED_PATHS = [
     "/api/v1/sessions",
     "/api/v1/sessions/profile",
     "/api/v1/sessions/{session_id}",
+    "/api/v1/sessions/{session_id}/nudge",
     "/api/v1/sessions/{session_id}/turns",
     "/api/v1/sessions/{session_id}/voice-turns",
     "/api/v1/sessions/{session_id}/evaluate",

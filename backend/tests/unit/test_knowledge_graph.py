@@ -1,106 +1,126 @@
-import math
+import json
 from typing import Any
 
-import pytest
+import httpx
 
 from app.infrastructure.integrations.ai.groq_client import GroqClient
 from app.infrastructure.integrations.ai.prompts import (
+    build_catalog_selector_prompt,
     build_graph_synthesis_prompt,
-    build_student_turn_prompt,
 )
-from app.modules.knowledge_graph.domain import (
-    compute_semantic_embedding,
-    cosine_similarity,
-    determine_node_status,
-)
+from app.modules.knowledge_graph.domain import determine_node_status
 
 
-def test_semantic_embedding_determinism_and_normalization() -> None:
-    text = "Write-ahead logging guarantees durability by appending log entries to disk before mutating memory pages."
-    domain = "tech"
-
-    vec1 = compute_semantic_embedding(text, domain, dimensions=64)
-    vec2 = compute_semantic_embedding(text, domain, dimensions=64)
-
-    assert len(vec1) == 64
-    assert vec1 == vec2
-
-    norm = math.sqrt(sum(x * x for x in vec1))
-    assert math.isclose(norm, 1.0, rel_tol=1e-3)
-
-
-def test_cosine_similarity_bounds_and_semantics() -> None:
-    text_wal = "Write-ahead logging guarantees durability by appending sequential log entries."
-    text_btree = "B-Tree indexes maintain sorted balanced nodes for fast logarithmic key lookups."
-    text_philosophy = (
-        "Utilitarianism holds that actions are morally right if they promote overall happiness."
+def test_determine_node_status_authoritative_rules() -> None:
+    # 1. Misconception caught -> misaligned (unless already grounded/synthesized)
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught="Reversed cause and effect.",
+            unresolved_jargon=[],
+            stress_test_passed=True,
+        )
+        == "misaligned"
+    )
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught="Minor confusion on retry.",
+            existing_status="grounded",
+        )
+        == "grounded"
     )
 
-    vec_wal = compute_semantic_embedding(text_wal, "tech")
-    vec_btree = compute_semantic_embedding(text_btree, "tech")
-    vec_philo = compute_semantic_embedding(text_philosophy, "philosophy")
-
-    # Identical vectors yield 1.0
-    sim_self = cosine_similarity(vec_wal, vec_wal)
-    assert math.isclose(sim_self, 1.0, rel_tol=1e-4)
-
-    # Cross-domain has lower similarity than same-domain database concepts
-    sim_tech = cosine_similarity(vec_wal, vec_btree)
-    assert 0.0 <= sim_tech <= 1.0
-
-    # Zero or empty vectors return 0.0
-    assert cosine_similarity([], vec_wal) == 0.0
-    assert cosine_similarity([0.0] * 64, vec_wal) == 0.0
-    assert cosine_similarity(vec_wal, [0.0] * 64) == 0.0
-    assert cosine_similarity(vec_wal, vec_philo) >= 0.0
-
-
-def test_determine_node_status() -> None:
-    # 1. Mastered: overall >= 70
-    assert determine_node_status(overall_score=70, accuracy_score=70) == "mastered"
-    assert determine_node_status(overall_score=85, accuracy_score=40) == "mastered"
-    assert determine_node_status(overall_score=100, accuracy_score=95) == "mastered"
-
-    # 2. Misconception: overall < 70 and accuracy < 50
-    assert determine_node_status(overall_score=69, accuracy_score=49) == "misconception"
-    assert determine_node_status(overall_score=45, accuracy_score=30) == "misconception"
-
-    # 3. Partial: overall < 70 and accuracy >= 50
-    assert determine_node_status(overall_score=69, accuracy_score=50) == "partial"
-    assert determine_node_status(overall_score=55, accuracy_score=75) == "partial"
-
-
-def test_build_student_turn_prompt_with_prior_mastered_concepts() -> None:
-    prompt_with_priors = build_student_turn_prompt(
-        source_title="Raft Consensus Protocol",
-        domain="tech",
-        target_jargon=["quorum", "heartbeat"],
-        history=[],
-        latest_user_explanation="Raft elects a leader by majority vote.",
-        prior_mastered_concepts=["Paxos Algorithm", "Two-Phase Commit"],
+    # 2. Existing synthesized always remains synthesized
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0],
+            total_pillars=4,
+            existing_status="synthesized",
+        )
+        == "synthesized"
     )
 
-    assert "<prior_mastered_concepts>" in prompt_with_priors
-    assert "Paxos Algorithm" in prompt_with_priors
-    assert "Two-Phase Commit" in prompt_with_priors
-    assert "<jargon_watchlist>" in prompt_with_priors
-    assert "Raft Consensus Protocol" in prompt_with_priors
-
-
-def test_build_student_turn_prompt_without_prior_mastered_concepts() -> None:
-    prompt_no_priors = build_student_turn_prompt(
-        source_title="Raft Consensus Protocol",
-        domain="tech",
-        target_jargon=["quorum"],
-        history=[],
-        latest_user_explanation="Raft elects a leader.",
-        prior_mastered_concepts=None,
+    # 3. Existing grounded promotes to synthesized only when bridged
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0],
+            total_pillars=4,
+            existing_status="grounded",
+            has_synthesized_bridge=False,
+        )
+        == "grounded"
+    )
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0],
+            total_pillars=4,
+            existing_status="grounded",
+            has_synthesized_bridge=True,
+        )
+        == "synthesized"
     )
 
-    assert "<prior_mastered_concepts>" not in prompt_no_priors
+    # 4. Dual-gate grounding: ALL pillars + NO misconception + NO jargon + stress_test_passed
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=True,
+            has_synthesized_bridge=False,
+        )
+        == "grounded"
+    )
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=True,
+            has_synthesized_bridge=True,
+        )
+        == "synthesized"
+    )
+
+    # 5. Dual-gate failures stay forming even with all pillars verified
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught=None,
+            unresolved_jargon=["quorum"],
+            stress_test_passed=True,
+        )
+        == "forming"
+    )
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1, 2],
+            total_pillars=3,
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=False,
+        )
+        == "forming"
+    )
+    assert (
+        determine_node_status(
+            verified_pillar_indices=[0, 1],
+            total_pillars=3,
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=True,
+        )
+        == "forming"
+    )
 
 
-def test_build_graph_synthesis_prompt() -> None:
+def test_build_catalog_selector_and_synthesis_prompts() -> None:
     candidates: list[dict[str, Any]] = [
         {
             "id": "11111111-1111-1111-1111-111111111111",
@@ -109,22 +129,55 @@ def test_build_graph_synthesis_prompt() -> None:
             "summary": "WAL guarantees durability by persisting sequential entries first.",
         }
     ]
+    cat_prompt = build_catalog_selector_prompt(
+        new_title="Raft Consensus",
+        new_domain="tech",
+        new_context="leader election, log replication",
+        catalog_nodes=candidates,
+        max_results=2,
+    )
+    assert "<catalog_nodes>" in cat_prompt
+    assert "Write-Ahead Logging" in cat_prompt
+    assert "Maximum Selections: 2" in cat_prompt
 
-    prompt = build_graph_synthesis_prompt(
+    synth_prompt = build_graph_synthesis_prompt(
         new_concept_title="Two-Phase Locking",
         new_concept_domain="tech",
-        feedback_summary="Strong explanation of shared and exclusive lock phases.",
-        covered_points=["Acquiring locks before mutating data", "Releasing locks upon commit"],
+        debrief_summary="Strong explanation of shared and exclusive lock phases.",
+        verified_points=["Acquiring locks before mutating data", "Releasing locks upon commit"],
         candidate_past_nodes=candidates,
     )
-
-    assert "Newly Mastered Concept: Two-Phase Locking" in prompt
-    assert "Domain: tech" in prompt
-    assert "Write-Ahead Logging" in prompt
-    assert "11111111-1111-1111-1111-111111111111" in prompt
+    assert "Newly Grounded Concept: Two-Phase Locking" in synth_prompt
+    assert "Write-Ahead Logging" in synth_prompt
+    assert "11111111-1111-1111-1111-111111111111" in synth_prompt
 
 
-@pytest.mark.asyncio
+async def test_select_relevant_prior_nodes_returns_empty_when_unrelated() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps({"selected_node_ids": []})}}]},
+            request=req,
+        )
+
+    client = GroqClient(api_key="test-key", transport=httpx.MockTransport(handler))
+    selected = await client.select_relevant_prior_nodes(
+        new_title="CRISPR-Cas9",
+        new_domain="science",
+        new_context="DNA cleavage trigger",
+        catalog_nodes=[
+            {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "concept_name": "Comparative Advantage",
+                "domain": "economics",
+                "summary": "Opportunity cost specialization.",
+            }
+        ],
+        max_results=2,
+    )
+    assert selected == []
+
+
 async def test_groq_client_synthesize_graph_connections() -> None:
     client = GroqClient(api_key="test-key")
     candidates = [
@@ -139,8 +192,8 @@ async def test_groq_client_synthesize_graph_connections() -> None:
     result = await client.synthesize_graph_connections(
         new_concept_title="Serializability",
         new_concept_domain="tech",
-        feedback_summary="Explained conflict serializability and schedule graphs clearly.",
-        covered_points=["Precedence graph cycle detection", "Isolation levels"],
+        debrief_summary="Explained conflict serializability and schedule graphs clearly.",
+        verified_points=["Precedence graph cycle detection", "Isolation levels"],
         candidate_past_nodes=candidates,
     )
 

@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.infrastructure.database.session import get_db_session
 from app.main import create_app
+from app.modules.sessions.schemas import NudgeResponse, SessionTurnResponse
 from app.modules.sources.schemas import SourceResponse
 
 
@@ -205,3 +206,54 @@ async def test_endpoint_rate_limit_enforcement_returns_429_problem_details() -> 
             active_principal = principal_b
             resp_b = await client.post("/api/v1/sources", json=payload)
             assert resp_b.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_nudge_endpoint_enforces_rate_limit_429() -> None:
+    settings = Settings(
+        _env_file=None,
+        project_name="rate-limit-nudge-test",
+        environment="test",
+        database_url=None,
+        cors_origins=["http://localhost:5173"],
+        supabase_url=None,
+        ai_rate_limit_requests=1,
+        ai_rate_limit_window_seconds=60,
+    )
+    application = create_app(settings)
+    principal = AuthenticatedPrincipal(subject="nudge-user")
+    application.dependency_overrides[get_current_principal] = lambda: principal
+    application.dependency_overrides[get_db_session] = lambda: AsyncMock()
+
+    now = datetime.now(timezone.utc)
+    session_id = uuid4()
+    mock_nudge = NudgeResponse(
+        student_turn=SessionTurnResponse(
+            id=uuid4(),
+            role="student",
+            content="Can you explain that missing mechanism?",
+            flagged_jargon=[],
+            input_mode="text",
+            turn_order=2,
+            created_at=now,
+        ),
+        ready_to_verify=False,
+        missing_topic_hooks=["preventing election ties"],
+        flagged_tension=None,
+        can_continue_in_session=True,
+    )
+
+    with patch(
+        "app.modules.sessions.router.SessionService.nudge_session",
+        new_callable=AsyncMock,
+        return_value=mock_nudge,
+    ):
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+        ) as client:
+            r1 = await client.post(f"/api/v1/sessions/{session_id}/nudge")
+            assert r1.status_code == 200
+            r2 = await client.post(f"/api/v1/sessions/{session_id}/nudge")
+            assert r2.status_code == 429
+            assert r2.headers["content-type"].startswith("application/problem+json")
