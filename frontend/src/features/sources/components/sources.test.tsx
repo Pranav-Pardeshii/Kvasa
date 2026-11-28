@@ -38,14 +38,14 @@ vi.mock("../../sessions/api/sessions-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../sessions/api/sessions-api")>();
   return {
     ...actual,
-    getUserProfile: vi.fn().mockResolvedValue({
+    getVaultTelemetry: vi.fn().mockResolvedValue({
       owner_subject: "user-123",
-      xp: 100,
-      student_level: 1,
-      streak_days: 1,
-      sessions_completed: 0,
-      concepts_mastered: 0,
-      xp_to_next_level: 250,
+      grounded_count: 2,
+      synthesized_count: 1,
+      forming_count: 1,
+      misaligned_count: 0,
+      total_synapses: 3,
+      sessions_completed: 4,
     }),
   };
 });
@@ -259,5 +259,20 @@ describe("SourcesPage", () => {
 
     await user.click(toggleButton);
     expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("displays calm Vault Telemetry without XP or Level text", async () => {
+    mockAuth.session = {
+      access_token: "mock-token",
+      user: { id: "user-123", email: "user@example.com" },
+    };
+
+    renderWithClient(<SourcesPage />);
+
+    expect(await screen.findByLabelText("Vault Telemetry")).toBeInTheDocument();
+    expect(screen.getByText(/Forming/i)).toBeInTheDocument();
+    expect(screen.getByText(/Synapses/i)).toBeInTheDocument();
+    expect(screen.queryByText(/XP/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/LVL/i)).not.toBeInTheDocument();
   });
 });

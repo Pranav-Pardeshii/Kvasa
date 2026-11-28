@@ -27,11 +27,11 @@ const MOCK_GRAPH_DATA: KnowledgeGraphResponse = {
       last_session_id: "sess-1",
       concept_name: "Raft Consensus Protocol",
       domain: "tech",
-      status: "mastered",
+      status: "synthesized",
       summary: "Decomposes distributed consensus into leader election and log replication.",
-      mastery_score: 85,
-      mastered_pillar_indices: [0, 1, 2, 3],
+      verified_pillar_indices: [0, 1, 2, 3],
       total_pillars: 4,
+      edge_count: 1,
       created_at: "2026-11-13T10:00:00Z",
       updated_at: "2026-11-13T10:00:00Z",
     },
@@ -39,13 +39,13 @@ const MOCK_GRAPH_DATA: KnowledgeGraphResponse = {
       id: "node-2",
       source_id: "src-2",
       last_session_id: "sess-2",
-      concept_name: "Paxos Consensus Protocol",
+      concept_name: "Write-Ahead Logging",
       domain: "tech",
-      status: "partial",
-      summary: "Achieves distributed agreement across network partitions via dual rounds.",
-      mastery_score: 60,
-      mastered_pillar_indices: [0, 1],
+      status: "forming",
+      summary: "Flushes sequential logs before mutating pages.",
+      verified_pillar_indices: [0, 1],
       total_pillars: 3,
+      edge_count: 1,
       created_at: "2026-11-13T10:05:00Z",
       updated_at: "2026-11-13T10:05:00Z",
     },
@@ -55,30 +55,31 @@ const MOCK_GRAPH_DATA: KnowledgeGraphResponse = {
       id: "edge-1",
       source_node_id: "node-2",
       target_node_id: "node-1",
-      source_concept_name: "Paxos Consensus Protocol",
+      source_concept_name: "Write-Ahead Logging",
       target_concept_name: "Raft Consensus Protocol",
       relation_type: "extends",
       explanation:
-        "Raft was formally designed to offer equivalent safety guarantees to Paxos with higher pedagogical understandability.",
+        "Raft replicates state-machine logs using sequential durability guarantees analogous to WAL.",
       weight: 0.9,
       created_at: "2026-11-13T10:06:00Z",
     },
   ],
   stats: {
     total_nodes: 2,
-    mastered_count: 1,
-    partial_count: 1,
-    misconception_count: 0,
+    synthesized_count: 1,
+    grounded_count: 0,
+    forming_count: 1,
+    misaligned_count: 0,
     total_edges: 1,
   },
-  user_profile: {
+  vault_telemetry: {
     owner_subject: "user-123",
-    xp: 350,
-    student_level: 2,
-    streak_days: 3,
-    sessions_completed: 4,
-    concepts_mastered: 1,
-    xp_to_next_level: 150,
+    grounded_count: 0,
+    synthesized_count: 1,
+    forming_count: 1,
+    misaligned_count: 0,
+    total_synapses: 1,
+    sessions_completed: 2,
   },
 };
 
@@ -98,27 +99,32 @@ describe("KnowledgeGraphCanvas Component", () => {
     vi.clearAllMocks();
   });
 
-  it("renders HUD telemetry and nodes on the canvas", async () => {
+  it("renders honest HUD telemetry, segmented SVG rings, and X/N ratios without percentages or XP", async () => {
     vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
 
     renderWithClient(<KnowledgeGraphCanvas />);
 
-    // Check Telemetry Pill
     await waitFor(() => {
-      expect(screen.getByText(/1 Mastered/i)).toBeInTheDocument();
-      expect(screen.getByText(/1 Synapses/i)).toBeInTheDocument();
-      expect(screen.getByText(/LVL 2/i)).toBeInTheDocument();
-      expect(screen.getByText(/350 XP/i)).toBeInTheDocument();
+      expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
+      expect(screen.getByText(/Synapses/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Grounded/i).length).toBeGreaterThanOrEqual(2);
     });
 
-    // Check Node labels
+    // Zero LVL / XP / % badges
+    expect(screen.queryByText(/LVL/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/XP/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+
+    // Check Nodes & segmented SVG rings
     expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
-    expect(screen.getByText("Paxos Consensus Protocol")).toBeInTheDocument();
-    expect(screen.getByText("85%")).toBeInTheDocument();
-    expect(screen.getByText("60%")).toBeInTheDocument();
+    expect(screen.getByText("Write-Ahead Logging")).toBeInTheDocument();
+    expect(screen.getByTestId("segmented-ring-node-1")).toBeInTheDocument();
+    expect(screen.getByTestId("segmented-ring-node-2")).toBeInTheDocument();
+    // Forming node renders 2/3 ratio inside SVG
+    expect(screen.getByText("2/3")).toBeInTheDocument();
   });
 
-  it("opens Node Inspector Panel when clicking a node", async () => {
+  it("opens Node Inspector with Mechanisms Verified and adaptive CTAs", async () => {
     vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
     const onStartTeaching = vi.fn();
 
@@ -128,50 +134,30 @@ describe("KnowledgeGraphCanvas Component", () => {
       expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
     });
 
-    // Click the node text / circle
     fireEvent.pointerDown(screen.getByText("Raft Consensus Protocol"));
 
-    // Verify Inspector opens
     await waitFor(() => {
-      expect(screen.getByRole("complementary", { name: /node inspector/i })).toBeInTheDocument();
+      const inspector = screen.getByRole("complementary", { name: /node inspector/i });
+      expect(inspector).toBeInTheDocument();
+      expect(within(inspector).getByText("Synthesized")).toBeInTheDocument();
+      expect(within(inspector).getByText("4 / 4")).toBeInTheDocument();
+      expect(within(inspector).getByText(/Mechanisms Verified/i)).toBeInTheDocument();
       expect(
-        screen.getByText(
-          "Decomposes distributed consensus into leader election and log replication.",
-        ),
+        within(inspector).getByRole("button", { name: /reinforce concept/i }),
       ).toBeInTheDocument();
-      expect(screen.getByText("85% Mastery")).toBeInTheDocument();
-      expect(screen.getByText("4 / 4 Pillars")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /reinforce concept/i })).toBeInTheDocument();
     });
 
-    // Click Reinforce Concept CTA
     await userEvent.click(screen.getByRole("button", { name: /reinforce concept/i }));
     expect(onStartTeaching).toHaveBeenCalledWith("src-1");
+
+    // Inspect forming node -> Continue & Ground CTA
+    fireEvent.pointerDown(screen.getAllByText("Write-Ahead Logging")[0]);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /continue & ground/i })).toBeInTheDocument();
+    });
   });
 
-  it("renders X / N Pillars badge and Continue & Reinforce CTA for partial node", async () => {
-    vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
-    const onStartTeaching = vi.fn();
-
-    renderWithClient(<KnowledgeGraphCanvas onStartTeachingSource={onStartTeaching} />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Paxos Consensus Protocol")).toBeInTheDocument();
-    });
-
-    fireEvent.pointerDown(screen.getByText("Paxos Consensus Protocol"));
-
-    await waitFor(() => {
-      expect(screen.getByRole("complementary", { name: /node inspector/i })).toBeInTheDocument();
-      expect(screen.getByText("2 / 3 Pillars")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /continue & reinforce/i })).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: /continue & reinforce/i }));
-    expect(onStartTeaching).toHaveBeenCalledWith("src-2");
-  });
-
-  it("opens Relationship Inspector Card when clicking an edge (AC-009)", async () => {
+  it("opens Relationship Inspector Card when clicking an edge", async () => {
     vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
 
     renderWithClient(<KnowledgeGraphCanvas />);
@@ -180,24 +166,17 @@ describe("KnowledgeGraphCanvas Component", () => {
       expect(screen.getByTestId("edge-hit-edge-1")).toBeInTheDocument();
     });
 
-    // Click the edge hit target
     fireEvent.click(screen.getByTestId("edge-hit-edge-1"));
 
-    // Verify Relationship Inspector opens with explanation and relation type
     await waitFor(() => {
       const inspector = screen.getByRole("complementary", { name: /relationship inspector/i });
       expect(inspector).toBeInTheDocument();
       expect(within(inspector).getByText("extends")).toBeInTheDocument();
-      expect(
-        within(inspector).getByText(
-          /Raft was formally designed to offer equivalent safety guarantees to Paxos with higher pedagogical understandability./i,
-        ),
-      ).toBeInTheDocument();
       expect(within(inspector).getByText("Weight: 0.90")).toBeInTheDocument();
     });
   });
 
-  it("filters graph by status and domain via HUD controls", async () => {
+  it("filters graph by epistemic status (Synthesized, Grounded, Forming, Misaligned) and domain", async () => {
     const getGraphSpy = vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
 
     renderWithClient(<KnowledgeGraphCanvas />);
@@ -206,44 +185,41 @@ describe("KnowledgeGraphCanvas Component", () => {
       expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
     });
 
-    // Click Mastered filter pill
-    const masteredBtn = screen.getByRole("button", { name: /mastered/i });
-    await userEvent.click(masteredBtn);
-
+    const groundedBtn = screen.getByRole("button", { name: /^Grounded$/i });
+    await userEvent.click(groundedBtn);
     expect(getGraphSpy).toHaveBeenCalledWith("mock-test-jwt-token", {
-      status: "mastered",
+      status: "grounded",
       domain: undefined,
     });
 
-    // Change Domain Selector
     const domainSelect = screen.getByRole("combobox", { name: /filter by domain/i });
     await userEvent.selectOptions(domainSelect, "tech");
-
     expect(getGraphSpy).toHaveBeenCalledWith("mock-test-jwt-token", {
-      status: "mastered",
+      status: "grounded",
       domain: "tech",
     });
   });
 
-  it("renders purposeful empty state when graph contains no nodes", async () => {
+  it("renders empty state when graph contains no nodes", async () => {
     const emptyData: KnowledgeGraphResponse = {
       nodes: [],
       edges: [],
       stats: {
         total_nodes: 0,
-        mastered_count: 0,
-        partial_count: 0,
-        misconception_count: 0,
+        synthesized_count: 0,
+        grounded_count: 0,
+        forming_count: 0,
+        misaligned_count: 0,
         total_edges: 0,
       },
-      user_profile: {
+      vault_telemetry: {
         owner_subject: "user-123",
-        xp: 0,
-        student_level: 1,
-        streak_days: 1,
+        grounded_count: 0,
+        synthesized_count: 0,
+        forming_count: 0,
+        misaligned_count: 0,
+        total_synapses: 0,
         sessions_completed: 0,
-        concepts_mastered: 0,
-        xp_to_next_level: 250,
       },
     };
     vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(emptyData);
@@ -253,9 +229,6 @@ describe("KnowledgeGraphCanvas Component", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Personal Knowledge Graph Empty")).toBeInTheDocument();
-      expect(
-        screen.getByText(/Mint your first conceptual nodes into this obsidian canvas/i),
-      ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /explore curated feed/i })).toBeInTheDocument();
     });
 

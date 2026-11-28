@@ -86,6 +86,11 @@
             "title": "Domain",
             "type": "string"
           },
+          "edge_count": {
+            "default": 0,
+            "title": "Edge Count",
+            "type": "integer"
+          },
           "edges": {
             "items": {
               "$ref": "#/components/schemas/ConceptEdgeResponse"
@@ -110,17 +115,6 @@
             ],
             "title": "Last Session Id"
           },
-          "mastered_pillar_indices": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Mastered Pillar Indices",
-            "type": "array"
-          },
-          "mastery_score": {
-            "title": "Mastery Score",
-            "type": "integer"
-          },
           "source_id": {
             "anyOf": [
               {
@@ -134,7 +128,7 @@
             "title": "Source Id"
           },
           "status": {
-            "enum": ["mastered", "partial", "misconception"],
+            "enum": ["misaligned", "forming", "grounded", "synthesized"],
             "title": "Status",
             "type": "string"
           },
@@ -151,6 +145,13 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "verified_pillar_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Verified Pillar Indices",
+            "type": "array"
           }
         },
         "required": [
@@ -159,7 +160,6 @@
           "domain",
           "status",
           "summary",
-          "mastery_score",
           "created_at",
           "updated_at"
         ],
@@ -181,6 +181,11 @@
             "title": "Domain",
             "type": "string"
           },
+          "edge_count": {
+            "default": 0,
+            "title": "Edge Count",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -198,17 +203,6 @@
             ],
             "title": "Last Session Id"
           },
-          "mastered_pillar_indices": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Mastered Pillar Indices",
-            "type": "array"
-          },
-          "mastery_score": {
-            "title": "Mastery Score",
-            "type": "integer"
-          },
           "source_id": {
             "anyOf": [
               {
@@ -222,7 +216,7 @@
             "title": "Source Id"
           },
           "status": {
-            "enum": ["mastered", "partial", "misconception"],
+            "enum": ["misaligned", "forming", "grounded", "synthesized"],
             "title": "Status",
             "type": "string"
           },
@@ -239,6 +233,13 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "verified_pillar_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Verified Pillar Indices",
+            "type": "array"
           }
         },
         "required": [
@@ -247,7 +248,6 @@
           "domain",
           "status",
           "summary",
-          "mastery_score",
           "created_at",
           "updated_at"
         ],
@@ -308,16 +308,20 @@
       },
       "GraphStatsResponse": {
         "properties": {
-          "mastered_count": {
-            "title": "Mastered Count",
+          "forming_count": {
+            "title": "Forming Count",
             "type": "integer"
           },
-          "misconception_count": {
-            "title": "Misconception Count",
+          "grounded_count": {
+            "title": "Grounded Count",
             "type": "integer"
           },
-          "partial_count": {
-            "title": "Partial Count",
+          "misaligned_count": {
+            "title": "Misaligned Count",
+            "type": "integer"
+          },
+          "synthesized_count": {
+            "title": "Synthesized Count",
             "type": "integer"
           },
           "total_edges": {
@@ -331,9 +335,10 @@
         },
         "required": [
           "total_nodes",
-          "mastered_count",
-          "partial_count",
-          "misconception_count",
+          "synthesized_count",
+          "grounded_count",
+          "forming_count",
+          "misaligned_count",
           "total_edges"
         ],
         "title": "GraphStatsResponse",
@@ -358,12 +363,48 @@
           "stats": {
             "$ref": "#/components/schemas/GraphStatsResponse"
           },
-          "user_profile": {
-            "$ref": "#/components/schemas/UserProfileResponse"
+          "vault_telemetry": {
+            "$ref": "#/components/schemas/VaultTelemetryResponse"
           }
         },
-        "required": ["nodes", "edges", "stats", "user_profile"],
+        "required": ["nodes", "edges", "stats", "vault_telemetry"],
         "title": "KnowledgeGraphResponse",
+        "type": "object"
+      },
+      "NudgeResponse": {
+        "properties": {
+          "can_continue_in_session": {
+            "title": "Can Continue In Session",
+            "type": "boolean"
+          },
+          "flagged_tension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flagged Tension"
+          },
+          "missing_topic_hooks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Topic Hooks",
+            "type": "array"
+          },
+          "ready_to_verify": {
+            "title": "Ready To Verify",
+            "type": "boolean"
+          },
+          "student_turn": {
+            "$ref": "#/components/schemas/SessionTurnResponse"
+          }
+        },
+        "required": ["student_turn", "ready_to_verify", "can_continue_in_session"],
+        "title": "NudgeResponse",
         "type": "object"
       },
       "OffsetPagination": {
@@ -387,6 +428,22 @@
       },
       "PillarVerdictResponse": {
         "properties": {
+          "evidence_quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Quote"
+          },
+          "gap_note": {
+            "default": "",
+            "title": "Gap Note",
+            "type": "string"
+          },
           "pillar_index": {
             "title": "Pillar Index",
             "type": "integer"
@@ -395,17 +452,13 @@
             "title": "Pillar Name",
             "type": "string"
           },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
           "status": {
-            "enum": ["mastered", "partial", "missed"],
+            "enum": ["solid", "shaky", "untouched", "previously_verified"],
             "title": "Status",
             "type": "string"
           }
         },
-        "required": ["pillar_index", "pillar_name", "status", "reason"],
+        "required": ["pillar_index", "pillar_name", "status"],
         "title": "PillarVerdictResponse",
         "type": "object"
       },
@@ -489,38 +542,10 @@
       },
       "SessionDetailResponse": {
         "properties": {
-          "accuracy_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accuracy Score"
-          },
-          "clarity_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Clarity Score"
-          },
-          "completeness_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completeness Score"
+          "can_continue_in_session": {
+            "default": true,
+            "title": "Can Continue In Session",
+            "type": "boolean"
           },
           "comprehension_stage": {
             "title": "Comprehension Stage",
@@ -531,17 +556,21 @@
             "title": "Covered Pillars Count",
             "type": "integer"
           },
-          "covered_points": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Covered Points",
-            "type": "array"
-          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "debrief_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debrief Summary"
           },
           "domain": {
             "title": "Domain",
@@ -559,7 +588,7 @@
             ],
             "title": "Evaluated At"
           },
-          "feedback_summary": {
+          "flagged_tension": {
             "anyOf": [
               {
                 "type": "string"
@@ -568,47 +597,65 @@
                 "type": "null"
               }
             ],
-            "title": "Feedback Summary"
+            "title": "Flagged Tension"
           },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
-          "jargon_simplicity_score": {
+          "max_user_turns": {
+            "default": 4,
+            "title": "Max User Turns",
+            "type": "integer"
+          },
+          "misconception_caught": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Jargon Simplicity Score"
+            "title": "Misconception Caught"
           },
-          "missed_points": {
+          "missing_topic_hooks": {
             "items": {
               "type": "string"
             },
-            "title": "Missed Points",
+            "title": "Missing Topic Hooks",
             "type": "array"
           },
-          "overall_score": {
+          "node_status": {
             "anyOf": [
               {
-                "type": "integer"
+                "enum": ["misaligned", "forming", "grounded", "synthesized"],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Overall Score"
+            "title": "Node Status"
           },
           "pillar_verdicts": {
             "items": {
               "$ref": "#/components/schemas/PillarVerdictResponse"
             },
             "title": "Pillar Verdicts",
+            "type": "array"
+          },
+          "ready_to_verify": {
+            "default": false,
+            "title": "Ready To Verify",
+            "type": "boolean"
+          },
+          "referenced_prior_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Referenced Prior Node Ids",
             "type": "array"
           },
           "source_id": {
@@ -624,6 +671,11 @@
             "title": "Status",
             "type": "string"
           },
+          "stress_test_passed": {
+            "default": false,
+            "title": "Stress Test Passed",
+            "type": "boolean"
+          },
           "total_pillars": {
             "default": 0,
             "title": "Total Pillars",
@@ -636,14 +688,21 @@
             "title": "Turns",
             "type": "array"
           },
+          "unresolved_jargon": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unresolved Jargon",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
           },
-          "xp_awarded": {
+          "user_turn_count": {
             "default": 0,
-            "title": "Xp Awarded",
+            "title": "User Turn Count",
             "type": "integer"
           }
         },
@@ -662,68 +721,57 @@
       },
       "SessionEvaluationResponse": {
         "properties": {
-          "accuracy_score": {
-            "title": "Accuracy Score",
-            "type": "integer"
-          },
-          "clarity_score": {
-            "title": "Clarity Score",
-            "type": "integer"
-          },
-          "completeness_score": {
-            "title": "Completeness Score",
-            "type": "integer"
-          },
           "covered_pillars_count": {
             "default": 0,
             "title": "Covered Pillars Count",
             "type": "integer"
           },
-          "covered_points": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Covered Points",
-            "type": "array"
+          "debrief_summary": {
+            "title": "Debrief Summary",
+            "type": "string"
           },
           "evaluated_at": {
             "format": "date-time",
             "title": "Evaluated At",
             "type": "string"
           },
-          "feedback_summary": {
-            "title": "Feedback Summary",
-            "type": "string"
-          },
-          "jargon_simplicity_score": {
-            "title": "Jargon Simplicity Score",
-            "type": "integer"
-          },
-          "mastered": {
-            "title": "Mastered",
+          "grounded": {
+            "title": "Grounded",
             "type": "boolean"
           },
-          "missed_points": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Missed Points",
-            "type": "array"
+          "misconception_caught": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Misconception Caught"
           },
-          "newly_mastered_pillars_count": {
+          "newly_verified_pillars_count": {
             "default": 0,
-            "title": "Newly Mastered Pillars Count",
+            "title": "Newly Verified Pillars Count",
             "type": "integer"
           },
-          "overall_score": {
-            "title": "Overall Score",
-            "type": "integer"
+          "node_status": {
+            "enum": ["misaligned", "forming", "grounded", "synthesized"],
+            "title": "Node Status",
+            "type": "string"
           },
           "pillar_verdicts": {
             "items": {
               "$ref": "#/components/schemas/PillarVerdictResponse"
             },
             "title": "Pillar Verdicts",
+            "type": "array"
+          },
+          "referenced_prior_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Referenced Prior Node Ids",
             "type": "array"
           },
           "session_id": {
@@ -740,35 +788,36 @@
             "title": "Status",
             "type": "string"
           },
+          "stress_test_passed": {
+            "default": false,
+            "title": "Stress Test Passed",
+            "type": "boolean"
+          },
           "total_pillars": {
             "default": 0,
             "title": "Total Pillars",
             "type": "integer"
           },
-          "user_profile": {
-            "$ref": "#/components/schemas/UserProfileResponse"
+          "unresolved_jargon": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unresolved Jargon",
+            "type": "array"
           },
-          "xp_awarded": {
-            "title": "Xp Awarded",
-            "type": "integer"
+          "vault_telemetry": {
+            "$ref": "#/components/schemas/VaultTelemetryResponse"
           }
         },
         "required": [
           "session_id",
           "source_id",
           "status",
-          "mastered",
-          "accuracy_score",
-          "clarity_score",
-          "jargon_simplicity_score",
-          "completeness_score",
-          "overall_score",
-          "covered_points",
-          "missed_points",
-          "feedback_summary",
-          "xp_awarded",
+          "node_status",
+          "grounded",
+          "debrief_summary",
           "evaluated_at",
-          "user_profile"
+          "vault_telemetry"
         ],
         "title": "SessionEvaluationResponse",
         "type": "object"
@@ -816,16 +865,22 @@
             "title": "Id",
             "type": "string"
           },
-          "overall_score": {
+          "node_status": {
             "anyOf": [
               {
-                "type": "integer"
+                "enum": ["misaligned", "forming", "grounded", "synthesized"],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Overall Score"
+            "title": "Node Status"
+          },
+          "ready_to_verify": {
+            "default": false,
+            "title": "Ready To Verify",
+            "type": "boolean"
           },
           "source_id": {
             "format": "uuid",
@@ -841,6 +896,11 @@
             "title": "Status",
             "type": "string"
           },
+          "stress_test_passed": {
+            "default": false,
+            "title": "Stress Test Passed",
+            "type": "boolean"
+          },
           "total_pillars": {
             "default": 0,
             "title": "Total Pillars",
@@ -850,11 +910,6 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
-          },
-          "xp_awarded": {
-            "default": 0,
-            "title": "Xp Awarded",
-            "type": "integer"
           }
         },
         "required": [
@@ -1094,6 +1149,11 @@
       },
       "TurnExchangeResponse": {
         "properties": {
+          "can_continue_in_session": {
+            "default": true,
+            "title": "Can Continue In Session",
+            "type": "boolean"
+          },
           "comprehension_stage": {
             "title": "Comprehension Stage",
             "type": "string"
@@ -1102,6 +1162,39 @@
             "default": 0,
             "title": "Covered Pillars Count",
             "type": "integer"
+          },
+          "flagged_tension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flagged Tension"
+          },
+          "max_user_turns": {
+            "default": 4,
+            "title": "Max User Turns",
+            "type": "integer"
+          },
+          "missing_topic_hooks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Topic Hooks",
+            "type": "array"
+          },
+          "ready_to_verify": {
+            "default": false,
+            "title": "Ready To Verify",
+            "type": "boolean"
+          },
+          "stress_test_passed": {
+            "default": false,
+            "title": "Stress Test Passed",
+            "type": "boolean"
           },
           "student_turn": {
             "$ref": "#/components/schemas/SessionTurnResponse"
@@ -1113,53 +1206,15 @@
           },
           "user_turn": {
             "$ref": "#/components/schemas/SessionTurnResponse"
+          },
+          "user_turn_count": {
+            "default": 0,
+            "title": "User Turn Count",
+            "type": "integer"
           }
         },
         "required": ["user_turn", "student_turn", "comprehension_stage"],
         "title": "TurnExchangeResponse",
-        "type": "object"
-      },
-      "UserProfileResponse": {
-        "properties": {
-          "concepts_mastered": {
-            "title": "Concepts Mastered",
-            "type": "integer"
-          },
-          "owner_subject": {
-            "title": "Owner Subject",
-            "type": "string"
-          },
-          "sessions_completed": {
-            "title": "Sessions Completed",
-            "type": "integer"
-          },
-          "streak_days": {
-            "title": "Streak Days",
-            "type": "integer"
-          },
-          "student_level": {
-            "title": "Student Level",
-            "type": "integer"
-          },
-          "xp": {
-            "title": "Xp",
-            "type": "integer"
-          },
-          "xp_to_next_level": {
-            "title": "Xp To Next Level",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "owner_subject",
-          "xp",
-          "student_level",
-          "streak_days",
-          "sessions_completed",
-          "concepts_mastered",
-          "xp_to_next_level"
-        ],
-        "title": "UserProfileResponse",
         "type": "object"
       },
       "ValidationIssue": {
@@ -1190,6 +1245,47 @@
         "required": ["loc", "code", "message"],
         "title": "ValidationIssue",
         "type": "object"
+      },
+      "VaultTelemetryResponse": {
+        "properties": {
+          "forming_count": {
+            "default": 0,
+            "title": "Forming Count",
+            "type": "integer"
+          },
+          "grounded_count": {
+            "default": 0,
+            "title": "Grounded Count",
+            "type": "integer"
+          },
+          "misaligned_count": {
+            "default": 0,
+            "title": "Misaligned Count",
+            "type": "integer"
+          },
+          "owner_subject": {
+            "title": "Owner Subject",
+            "type": "string"
+          },
+          "sessions_completed": {
+            "default": 0,
+            "title": "Sessions Completed",
+            "type": "integer"
+          },
+          "synthesized_count": {
+            "default": 0,
+            "title": "Synthesized Count",
+            "type": "integer"
+          },
+          "total_synapses": {
+            "default": 0,
+            "title": "Total Synapses",
+            "type": "integer"
+          }
+        },
+        "required": ["owner_subject"],
+        "title": "VaultTelemetryResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1208,7 +1304,7 @@
   "paths": {
     "/api/v1/graph": {
       "get": {
-        "description": "Retrieve personal knowledge graph containing nodes, synthesized edges, stats, and user profile.",
+        "description": "Retrieve personal knowledge graph containing nodes, synthesized edges, stats, and vault telemetry.",
         "operationId": "get_knowledge_graph_api_v1_graph_get",
         "parameters": [
           {
@@ -1218,7 +1314,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": ["mastered", "partial", "misconception"],
+                  "enum": ["misaligned", "forming", "grounded", "synthesized"],
                   "type": "string"
                 },
                 {
@@ -1690,13 +1786,13 @@
     },
     "/api/v1/sessions/profile": {
       "get": {
-        "operationId": "get_user_profile_api_v1_sessions_profile_get",
+        "operationId": "get_vault_telemetry_api_v1_sessions_profile_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserProfileResponse"
+                  "$ref": "#/components/schemas/VaultTelemetryResponse"
                 }
               }
             },
@@ -1788,7 +1884,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Get User Profile",
+        "summary": "Get Vault Telemetry",
         "tags": ["sessions"]
       }
     },
@@ -2021,6 +2117,122 @@
           }
         ],
         "summary": "Evaluate Session",
+        "tags": ["sessions"]
+      }
+    },
+    "/api/v1/sessions/{session_id}/nudge": {
+      "post": {
+        "operationId": "nudge_session_api_v1_sessions__session_id__nudge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Malformed request or inactive session."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session or source not found or access denied."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Session evaluation already in progress."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Rate limit exceeded."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Upstream AI service returned an invalid response."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Database or external service unavailable."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Nudge Session",
         "tags": ["sessions"]
       }
     },

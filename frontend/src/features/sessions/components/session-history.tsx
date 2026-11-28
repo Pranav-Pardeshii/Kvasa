@@ -7,10 +7,10 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  GitMerge,
   HelpCircle,
   Loader2,
-  Scale,
-  Zap,
+  ShieldAlert,
 } from "lucide-react";
 
 import { useAuth } from "../../auth/auth-provider";
@@ -116,19 +116,61 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
             Teaching Session History
           </h2>
           <p className="text-xs text-[#A1A1AA] mt-0.5">
-            Review past Socratic dialogues, inspection scorecards, and resume in-progress sessions.
+            Review past Socratic dialogues, epistemic debriefs, and resume in-progress sessions.
           </p>
         </div>
         <div className="font-sans text-xs text-[#A1A1AA] bg-[#121215] border border-[#27272A] px-3 py-1.5 rounded-lg">
-          {sessions.length} session{sessions.length === 1 ? "" : "s"} listed
+          <span className="font-mono">{sessions.length}</span> session
+          {sessions.length === 1 ? "" : "s"} listed
         </div>
       </header>
 
       <div className="grid gap-4" role="feed" aria-label="Teaching Sessions List">
         {sessions.map((session) => {
           const isCompleted = session.status === "completed";
-          const score = session.overall_score ?? 0;
-          const isMastered = isCompleted && score >= 70;
+          const nodeStatus = session.node_status;
+
+          const statusPill = (() => {
+            if (!isCompleted) {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
+                  <HelpCircle className="w-3 h-3" />
+                  <span>In Progress</span>
+                </span>
+              );
+            }
+            switch (nodeStatus) {
+              case "synthesized":
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
+                    <GitMerge className="w-3 h-3" />
+                    <span>Synthesized</span>
+                  </span>
+                );
+              case "grounded":
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Grounded</span>
+                  </span>
+                );
+              case "misaligned":
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#F43F5E] rounded-full">
+                    <ShieldAlert className="w-3 h-3" />
+                    <span>Misaligned</span>
+                  </span>
+                );
+              case "forming":
+              default:
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
+                    <Clock className="w-3 h-3" />
+                    <span>Forming</span>
+                  </span>
+                );
+            }
+          })();
 
           return (
             <article
@@ -141,37 +183,14 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
                     {session.domain ?? "tech"}
                   </span>
 
-                  {isCompleted ? (
-                    isMastered ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>Mastered • {score}/100</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
-                        <Scale className="w-3 h-3" />
-                        <span>Evaluated • {score}/100</span>
-                      </span>
-                    )
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
-                      <HelpCircle className="w-3 h-3" />
-                      <span>In Progress • {session.comprehension_stage.replace(/_/g, " ")}</span>
-                    </span>
-                  )}
+                  {statusPill}
 
                   {(session.total_pillars ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#A1A1AA] bg-[#18181B] border border-[#27272A] px-2 py-0.5 rounded">
-                      <span>
-                        {session.covered_pillars_count ?? 0}/{session.total_pillars} Pillars
-                      </span>
-                    </span>
-                  )}
-
-                  {(session.xp_awarded ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#F59E0B]">
-                      <Zap className="w-3 h-3 fill-current" />
-                      <span>+{session.xp_awarded} XP</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#A1A1AA] bg-[#18181B] border border-[#27272A] px-2 py-0.5 rounded">
+                      <span className="font-mono text-[#FAFAFA]">
+                        {session.covered_pillars_count ?? 0}/{session.total_pillars}
+                      </span>{" "}
+                      <span>Solid</span>
                     </span>
                   )}
                 </div>
@@ -195,7 +214,7 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
                     onClick={() => onSelectSession(session)}
                     className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] hover:border-[#3F3F46] text-[#FAFAFA] rounded-xl text-xs font-semibold shadow transition-colors active:scale-[0.98]"
                   >
-                    <span>View Evaluation</span>
+                    <span>View Debrief</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 ) : (
@@ -226,7 +245,7 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
             Previous
           </button>
           <span className="text-xs font-sans text-[#71717A]">
-            Page {Math.floor(offset / pageSize) + 1}
+            Page <span className="font-mono">{Math.floor(offset / pageSize) + 1}</span>
           </span>
           <button
             type="button"
