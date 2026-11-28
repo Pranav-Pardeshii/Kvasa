@@ -28,6 +28,7 @@ class JudgeRubricContext:
     title: str
     domain: str
     core_concepts: list[str]
+    topic_hooks: list[str]
     causal_claims: list[str]
     target_jargon: list[str]
     common_misconceptions: list[str]

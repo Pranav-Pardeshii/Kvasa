@@ -1,26 +1,31 @@
 import json
 import logging
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import httpx
 
 from app.infrastructure.integrations.ai.prompts import (
+    CATALOG_SELECTOR_SYSTEM_PROMPT,
+    DIRECTOR_SYSTEM_PROMPT,
     GRAPH_SYNTHESIS_SYSTEM_PROMPT,
     JUDGE_SYSTEM_PROMPT,
-    PILLAR_PROGRESS_SYSTEM_PROMPT,
     RUBRIC_SYSTEM_PROMPT,
     STUDENT_SYSTEM_PROMPT,
+    build_catalog_selector_prompt,
+    build_director_turn_prompt,
     build_graph_synthesis_prompt,
     build_judge_evaluation_prompt,
-    build_pillar_progress_prompt,
     build_rubric_user_prompt,
     build_student_turn_prompt,
 )
 from app.infrastructure.integrations.ai.rubric_fallback import (
     ComprehensionStage,
     ConceptEdgeDraft,
+    DirectorDirective,
+    DirectorTurnPayload,
     GraphSynthesisPayload,
     JudgeEvaluationPayload,
+    PillarStateValue,
     PillarVerdict,
     RubricPayload,
     StudentTurnPayload,
@@ -43,6 +48,7 @@ class GroqClient:
         self,
         api_key: str | None = None,
         model: str = "llama-3.3-70b-versatile",
+        director_model: str = "llama-3.1-8b-instant",
         stt_model: str = "whisper-large-v3-turbo",
         base_url: str = "https://api.groq.com/openai/v1",
         timeout: float = 30.0,
@@ -50,6 +56,7 @@ class GroqClient:
     ) -> None:
         self.api_key = api_key
         self.model = model
+        self.director_model = director_model
         self.stt_model = stt_model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -90,6 +97,7 @@ class GroqClient:
         system_prompt: str,
         user_prompt: str,
         temperature: float = 0.2,
+        model: str | None = None,
     ) -> dict[str, Any]:
         """Reusable JSON completion helper using Groq's OpenAI-compatible endpoint."""
         if not self.api_key or not self.api_key.strip():
@@ -105,7 +113,7 @@ class GroqClient:
             "Content-Type": "application/json",
         }
         body = {
-            "model": self.model,
+            "model": model or self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -160,7 +168,7 @@ class GroqClient:
             ) from err
 
     async def extract_rubric(self, title: str, content_markdown: str) -> RubricPayload:
-        """Extract Feynman Rubric from source article using Groq LLM."""
+        """Extract Feynman Rubric (with aligned topic_hooks) from source article using Groq LLM."""
         user_prompt = build_rubric_user_prompt(title, content_markdown)
         parsed = await self.complete_json(
             system_prompt=RUBRIC_SYSTEM_PROMPT,
@@ -170,6 +178,7 @@ class GroqClient:
 
         try:
             concepts = [str(c).strip() for c in parsed.get("core_concepts", []) if str(c).strip()]
+            raw_hooks = [str(h).strip() for h in parsed.get("topic_hooks", []) if str(h).strip()]
             claims = [str(c).strip() for c in parsed.get("causal_claims", []) if str(c).strip()]
             jargon = [
                 str(j).strip().lower() for j in parsed.get("target_jargon", []) if str(j).strip()
@@ -189,8 +198,17 @@ class GroqClient:
                     status_code=502,
                 )
 
+            # Enforce 1:1 alignment between topic_hooks and core_concepts without leaking core_concepts
+            aligned_hooks: list[str] = []
+            for i in range(len(concepts)):
+                if i < len(raw_hooks):
+                    aligned_hooks.append(raw_hooks[i][:80])
+                else:
+                    aligned_hooks.append(f"core mechanism {i + 1}")
+
             return RubricPayload(
                 core_concepts=concepts,
+                topic_hooks=aligned_hooks,
                 causal_claims=claims,
                 target_jargon=jargon,
                 common_misconceptions=misconceptions,
@@ -204,6 +222,133 @@ class GroqClient:
                 status_code=502,
             ) from err
 
+    async def analyze_turn_director(
+        self,
+        *,
+        core_concepts: list[str],
+        topic_hooks: list[str],
+        target_jargon: list[str],
+        common_misconceptions: list[str],
+        prior_verified_indices: list[int],
+        existing_pillar_states: dict[str, str],
+        matched_prior_nodes: list[dict[str, Any]],
+        transcript: list[dict[str, Any]],
+        input_mode: str,
+        user_turn_count: int,
+        max_user_turns: int,
+    ) -> DirectorTurnPayload:
+        """Analyze turn progress behind the one-way mirror using fast director model."""
+        prompt = build_director_turn_prompt(
+            core_concepts=core_concepts,
+            topic_hooks=topic_hooks,
+            target_jargon=target_jargon,
+            common_misconceptions=common_misconceptions,
+            prior_verified_indices=prior_verified_indices,
+            existing_pillar_states=existing_pillar_states,
+            matched_prior_nodes=matched_prior_nodes,
+            transcript=transcript,
+            input_mode=input_mode,
+            user_turn_count=user_turn_count,
+            max_user_turns=max_user_turns,
+        )
+        parsed = await self.complete_json(
+            system_prompt=DIRECTOR_SYSTEM_PROMPT,
+            user_prompt=prompt,
+            temperature=0.1,
+            model=self.director_model,
+        )
+
+        valid_states: set[PillarStateValue] = {
+            "solid",
+            "shaky",
+            "untouched",
+            "previously_verified",
+        }
+        valid_directives: set[DirectorDirective] = {
+            "CALL_OUT_JARGON",
+            "PROBE_MECHANISM_GAP",
+            "ASK_COUNTERFACTUAL",
+            "ASK_CROSS_CONCEPT_ANALOGY",
+            "NUDGE_MISSING_SCOPE",
+            "PARK_STALLED_AND_MOVE_ON",
+            "WRAP_UP_FOR_VERIFICATION",
+        }
+
+        raw_states = parsed.get("pillar_states", {})
+        pillar_states: dict[str, PillarStateValue] = {}
+        num_pillars = len(core_concepts)
+        if isinstance(raw_states, dict):
+            raw_dict = cast(dict[str, Any], raw_states)
+            for k, v in raw_dict.items():
+                try:
+                    idx = int(str(k))
+                except (ValueError, TypeError):
+                    continue
+                if 0 <= idx < num_pillars:
+                    val_str = str(v).strip().lower()
+                    state_val: PillarStateValue = (
+                        val_str if val_str in valid_states else "untouched"  # type: ignore[assignment]
+                    )
+                    pillar_states[str(idx)] = state_val
+
+        for i in range(num_pillars):
+            key = str(i)
+            if i in prior_verified_indices:
+                if pillar_states.get(key) not in ("shaky", "solid"):
+                    pillar_states[key] = "previously_verified"
+            elif key not in pillar_states:
+                pillar_states[key] = "untouched"
+
+        flagged_jargon = [
+            str(j).strip().lower() for j in parsed.get("flagged_jargon", []) if str(j).strip()
+        ]
+        raw_misconception = parsed.get("suspected_misconception")
+        suspected_misconception = (
+            str(raw_misconception).strip()
+            if isinstance(raw_misconception, str) and raw_misconception.strip()
+            else None
+        )
+
+        raw_directive = str(parsed.get("next_directive", "PROBE_MECHANISM_GAP")).strip().upper()
+        next_directive: DirectorDirective = (
+            raw_directive if raw_directive in valid_directives else "PROBE_MECHANISM_GAP"  # type: ignore[assignment]
+        )
+
+        target_pillar_index: int | None = None
+        raw_target_idx = parsed.get("target_pillar_index")
+        if raw_target_idx is not None:
+            try:
+                idx_val = int(str(raw_target_idx))
+                if 0 <= idx_val < num_pillars:
+                    target_pillar_index = idx_val
+            except (ValueError, TypeError):
+                target_pillar_index = None
+
+        target_topic_hook: str | None = None
+        if target_pillar_index is not None and target_pillar_index < len(topic_hooks):
+            target_topic_hook = topic_hooks[target_pillar_index]
+        elif (
+            isinstance(parsed.get("target_topic_hook"), str) and parsed["target_topic_hook"].strip()
+        ):
+            target_topic_hook = str(parsed["target_topic_hook"]).strip()
+
+        raw_ref_id = parsed.get("referenced_prior_node_id")
+        ref_id = (
+            str(raw_ref_id).strip() if isinstance(raw_ref_id, str) and raw_ref_id.strip() else None
+        )
+
+        return DirectorTurnPayload(
+            pillar_states=pillar_states,
+            flagged_jargon=flagged_jargon,
+            suspected_misconception=suspected_misconception,
+            stress_test_passed=bool(parsed.get("stress_test_passed", False)),
+            stalled_on_pillar=bool(parsed.get("stalled_on_pillar", False)),
+            next_directive=next_directive,
+            target_pillar_index=target_pillar_index,
+            target_topic_hook=target_topic_hook,
+            referenced_prior_node_id=ref_id,
+        )
+
     async def generate_student_turn(
         self,
         source_title: str,
@@ -211,9 +356,11 @@ class GroqClient:
         target_jargon: list[str],
         history: list[dict[str, str]],
         latest_user_explanation: str,
-        prior_mastered_concepts: list[str] | None = None,
         input_mode: str = "text",
-        resumed_mastered_pillars: list[str] | None = None,
+        resumed_verified_pillars: list[str] | None = None,
+        director_directive: str = "PROBE_MECHANISM_GAP",
+        target_topic_hook: str | None = None,
+        analogous_prior_node: dict[str, Any] | None = None,
     ) -> StudentTurnPayload:
         """Generate epistemically isolated Student AI dialogue turn."""
         user_prompt = build_student_turn_prompt(
@@ -222,9 +369,11 @@ class GroqClient:
             target_jargon=target_jargon,
             history=history,
             latest_user_explanation=latest_user_explanation,
-            prior_mastered_concepts=prior_mastered_concepts,
             input_mode=input_mode,
-            resumed_mastered_pillars=resumed_mastered_pillars,
+            resumed_verified_pillars=resumed_verified_pillars,
+            director_directive=director_directive,
+            target_topic_hook=target_topic_hook,
+            analogous_prior_node=analogous_prior_node,
         )
 
         parsed = await self.complete_json(
@@ -245,12 +394,18 @@ class GroqClient:
                 "probing_mechanisms",
                 "ready_for_evaluation",
             }
-            stage: ComprehensionStage = raw_stage if raw_stage in valid_stages else "confused"
+            stage: ComprehensionStage = (
+                raw_stage if raw_stage in valid_stages else "confused"  # type: ignore[assignment]
+            )
 
-            # Sanity clamp: if the latest user explanation has fewer than 6 words,
+            # Sanity clamp: if the latest user explanation has fewer than 6 words (unless explicit nudge),
             # never allow comprehension_stage to advance to probing_mechanisms or ready_for_evaluation
             word_count = len(latest_user_explanation.strip().split())
-            if word_count < 6 and stage in ("probing_mechanisms", "ready_for_evaluation"):
+            if (
+                director_directive != "NUDGE_MISSING_SCOPE"
+                and word_count < 6
+                and stage in ("probing_mechanisms", "ready_for_evaluation")
+            ):
                 stage = "confused"
 
             return StudentTurnPayload(
@@ -269,41 +424,6 @@ class GroqClient:
                 status_code=502,
             ) from err
 
-    async def check_pillar_progress(
-        self,
-        core_concepts: list[str],
-        transcript: list[dict[str, Any]],
-    ) -> list[int]:
-        """Silently check which core concept pillars have been covered in transcript."""
-        if not core_concepts:
-            return []
-        prompt = build_pillar_progress_prompt(core_concepts, transcript)
-        try:
-            parsed = await self.complete_json(
-                system_prompt=PILLAR_PROGRESS_SYSTEM_PROMPT,
-                user_prompt=prompt,
-                temperature=0.1,
-            )
-            raw_indices: list[object] = (
-                parsed.get("covered_indices", [])
-                if isinstance(parsed.get("covered_indices"), list)
-                else []
-            )
-            valid_indices: list[int] = []
-            num_pillars = len(core_concepts)
-            for item in raw_indices:
-                try:
-                    idx = int(str(item))
-                    if 0 <= idx < num_pillars and idx not in valid_indices:
-                        valid_indices.append(idx)
-                except (ValueError, TypeError):
-                    continue
-            valid_indices.sort()
-            return valid_indices
-        except Exception as err:
-            logger.warning("Silent pillar progress check failed: %s", err)
-            return []
-
     async def evaluate_session(
         self,
         source_title: str,
@@ -313,8 +433,10 @@ class GroqClient:
         target_jargon: list[str],
         common_misconceptions: list[str],
         turns: list[dict[str, Any]],
+        prior_verified_indices: list[int] | None = None,
+        matched_prior_nodes: list[dict[str, Any]] | None = None,
     ) -> JudgeEvaluationPayload:
-        """Evaluate a teaching session against the hidden Ground-Truth Rubric using Groq LLM."""
+        """Evaluate a teaching session against the hidden Ground-Truth Rubric (zero percentages)."""
         user_prompt = build_judge_evaluation_prompt(
             source_title=source_title,
             domain=domain,
@@ -323,6 +445,8 @@ class GroqClient:
             target_jargon=target_jargon,
             common_misconceptions=common_misconceptions,
             turns=turns,
+            prior_verified_indices=prior_verified_indices,
+            matched_prior_nodes=matched_prior_nodes,
         )
 
         parsed = await self.complete_json(
@@ -332,24 +456,13 @@ class GroqClient:
         )
 
         try:
-
-            def clamp(val: Any) -> int:
-                try:
-                    return max(0, min(100, int(val)))
-                except (ValueError, TypeError):
-                    return 0
-
-            accuracy = clamp(parsed.get("accuracy_score", 0))
-            clarity = clamp(parsed.get("clarity_score", 0))
-            jargon_simplicity = clamp(parsed.get("jargon_simplicity_score", 0))
-            completeness = clamp(parsed.get("completeness_score", 0))
-            overall = clamp(parsed.get("overall_score", 0))
-
-            covered = [str(p).strip() for p in parsed.get("covered_points", []) if str(p).strip()]
-            missed = [str(p).strip() for p in parsed.get("missed_points", []) if str(p).strip()]
-            feedback = str(parsed.get("feedback_summary", "")).strip()
-
-            # Parse and clamp pillar verdicts
+            prior_set = set(prior_verified_indices or [])
+            valid_statuses: set[PillarStateValue] = {
+                "solid",
+                "shaky",
+                "untouched",
+                "previously_verified",
+            }
             num_pillars = len(core_concepts)
             raw_verdicts: list[object] = (
                 parsed.get("pillar_verdicts", [])
@@ -369,21 +482,30 @@ class GroqClient:
                     p_idx = int(str(idx_val))
                     if not (0 <= p_idx < num_pillars):
                         continue
-                    raw_status = str(item_dict.get("status", "missed")).strip().lower()
-                    status_literal: Literal["mastered", "partial", "missed"]
-                    if raw_status in ("mastered", "partial", "missed"):
-                        status_literal = raw_status
-                    else:
-                        status_literal = "missed"
+                    raw_status = str(item_dict.get("status", "untouched")).strip().lower()
+                    status_literal: PillarStateValue = (
+                        raw_status if raw_status in valid_statuses else "untouched"  # type: ignore[assignment]
+                    )
+                    if p_idx in prior_set and status_literal == "untouched":
+                        status_literal = "previously_verified"
+
                     name = str(item_dict.get("pillar_name", "")).strip() or core_concepts[p_idx]
-                    reason = (
-                        str(item_dict.get("reason", "")).strip() or "Evaluated against transcript."
+                    raw_quote = item_dict.get("evidence_quote")
+                    quote = (
+                        str(raw_quote).strip()
+                        if isinstance(raw_quote, str) and raw_quote.strip()
+                        else None
+                    )
+                    gap_note = (
+                        str(item_dict.get("gap_note", "")).strip()
+                        or "Evaluated against teaching transcript."
                     )
                     pillar_verdicts_map[p_idx] = PillarVerdict(
                         pillar_index=p_idx,
                         pillar_name=name,
                         status=status_literal,
-                        reason=reason,
+                        evidence_quote=quote,
+                        gap_note=gap_note,
                     )
                 except (ValueError, TypeError):
                     continue
@@ -392,32 +514,62 @@ class GroqClient:
             for i, concept in enumerate(core_concepts):
                 if i in pillar_verdicts_map:
                     pillar_verdicts.append(pillar_verdicts_map[i])
-                else:
-                    default_status: Literal["mastered", "partial", "missed"] = "missed"
-                    if not raw_verdicts and overall >= 70:
-                        default_status = "mastered"
-                    elif not raw_verdicts and overall >= 50:
-                        default_status = "partial"
+                elif i in prior_set:
                     pillar_verdicts.append(
                         PillarVerdict(
                             pillar_index=i,
                             pillar_name=concept,
-                            status=default_status,
-                            reason="Evaluated from session dialogue.",
+                            status="previously_verified",
+                            evidence_quote=None,
+                            gap_note="Verified in an earlier teaching session.",
+                        )
+                    )
+                else:
+                    pillar_verdicts.append(
+                        PillarVerdict(
+                            pillar_index=i,
+                            pillar_name=concept,
+                            status="untouched",
+                            evidence_quote=None,
+                            gap_note="Not yet covered in this session.",
                         )
                     )
 
+            raw_misconception = parsed.get("misconception_caught")
+            misconception_caught = (
+                str(raw_misconception).strip()
+                if isinstance(raw_misconception, str) and raw_misconception.strip()
+                else None
+            )
+            unresolved_jargon = [
+                str(j).strip().lower()
+                for j in parsed.get("unresolved_jargon", [])
+                if str(j).strip()
+            ]
+            stress_test_passed = bool(parsed.get("stress_test_passed", False))
+            debrief_summary = (
+                str(parsed.get("debrief_summary", "")).strip()
+                or "Verification completed against the Ground-Truth Rubric."
+            )
+
+            allowed_prior_ids = {
+                str(n.get("id")) for n in (matched_prior_nodes or []) if n.get("id")
+            }
+            raw_ref_ids = parsed.get("referenced_prior_node_ids", [])
+            referenced_prior_node_ids: list[str] = []
+            if isinstance(raw_ref_ids, list):
+                for rid in cast(list[object], raw_ref_ids):
+                    rid_str = str(rid).strip()
+                    if rid_str in allowed_prior_ids and rid_str not in referenced_prior_node_ids:
+                        referenced_prior_node_ids.append(rid_str)
+
             return JudgeEvaluationPayload(
-                accuracy_score=accuracy,
-                clarity_score=clarity,
-                jargon_simplicity_score=jargon_simplicity,
-                completeness_score=completeness,
-                overall_score=overall,
-                covered_points=covered,
-                missed_points=missed,
-                feedback_summary=feedback
-                or "Evaluation completed against the Ground-Truth Rubric.",
                 pillar_verdicts=pillar_verdicts,
+                misconception_caught=misconception_caught,
+                unresolved_jargon=unresolved_jargon,
+                stress_test_passed=stress_test_passed,
+                debrief_summary=debrief_summary,
+                referenced_prior_node_ids=referenced_prior_node_ids,
             )
         except Exception as err:
             logger.error(
@@ -430,20 +582,63 @@ class GroqClient:
                 status_code=502,
             ) from err
 
+    async def select_relevant_prior_nodes(
+        self,
+        *,
+        new_title: str,
+        new_domain: str,
+        new_context: str,
+        catalog_nodes: list[dict[str, Any]],
+        max_results: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Select 0 to max_results genuinely related prior nodes using fast director model."""
+        if not catalog_nodes:
+            return []
+
+        prompt = build_catalog_selector_prompt(
+            new_title=new_title,
+            new_domain=new_domain,
+            new_context=new_context,
+            catalog_nodes=catalog_nodes,
+            max_results=max_results,
+        )
+        parsed = await self.complete_json(
+            system_prompt=CATALOG_SELECTOR_SYSTEM_PROMPT,
+            user_prompt=prompt,
+            temperature=0.1,
+            model=self.director_model,
+        )
+
+        raw_ids = parsed.get("selected_node_ids", [])
+        if not isinstance(raw_ids, list):
+            return []
+
+        catalog_by_id = {str(n.get("id")): n for n in catalog_nodes if n.get("id")}
+        selected: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in cast(list[object], raw_ids):
+            nid = str(item).strip()
+            if nid in catalog_by_id and nid not in seen:
+                seen.add(nid)
+                selected.append(catalog_by_id[nid])
+                if len(selected) >= max_results:
+                    break
+        return selected
+
     async def synthesize_graph_connections(
         self,
         new_concept_title: str,
         new_concept_domain: str,
-        feedback_summary: str,
-        covered_points: list[str],
+        debrief_summary: str,
+        verified_points: list[str],
         candidate_past_nodes: list[dict[str, Any]],
     ) -> GraphSynthesisPayload:
         """Synthesize node summary and semantic edges between new concept and candidate past nodes."""
         user_prompt = build_graph_synthesis_prompt(
             new_concept_title=new_concept_title,
             new_concept_domain=new_concept_domain,
-            feedback_summary=feedback_summary,
-            covered_points=covered_points,
+            debrief_summary=debrief_summary,
+            verified_points=verified_points,
             candidate_past_nodes=candidate_past_nodes,
         )
 
@@ -457,7 +652,7 @@ class GroqClient:
             node_summary = str(parsed.get("node_summary", "")).strip()
             if not node_summary:
                 node_summary = (
-                    feedback_summary.strip() or f"{new_concept_title} core mechanisms mastered."
+                    debrief_summary.strip() or f"{new_concept_title} core mechanisms grounded."
                 )
 
             raw_edges: list[object] = cast(list[object], parsed.get("edges", []))
@@ -579,10 +774,12 @@ class GroqClient:
 __all__ = [
     "ComprehensionStage",
     "ConceptEdgeDraft",
+    "DirectorTurnPayload",
     "GraphSynthesisPayload",
     "GroqClient",
     "GroqServiceError",
     "JudgeEvaluationPayload",
+    "PillarVerdict",
     "RubricPayload",
     "StudentTurnPayload",
 ]

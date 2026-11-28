@@ -64,6 +64,9 @@ class Rubric(Base):
         unique=True,
     )
     core_concepts: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    topic_hooks: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
+    )
     causal_claims: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
     target_jargon: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
     common_misconceptions: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
