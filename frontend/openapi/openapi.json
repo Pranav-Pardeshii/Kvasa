@@ -530,6 +530,11 @@
       "SessionCreate": {
         "additionalProperties": false,
         "properties": {
+          "resume_active": {
+            "default": false,
+            "title": "Resume Active",
+            "type": "boolean"
+          },
           "source_id": {
             "format": "uuid",
             "title": "Source Id",
@@ -1684,6 +1689,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailResponse"
+                }
+              }
+            },
+            "description": "Existing active teaching session resumed."
+          },
           "201": {
             "content": {
               "application/json": {

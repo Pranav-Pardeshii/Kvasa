@@ -21,6 +21,7 @@ class SessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_id: UUID
+    resume_active: bool = False
 
 
 class SessionTurnCreate(BaseModel):

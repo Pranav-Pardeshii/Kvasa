@@ -40,7 +40,13 @@ SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses=SESSION_ERRORS,
+    responses={
+        200: {
+            "model": SessionDetailResponse,
+            "description": "Existing active teaching session resumed.",
+        },
+        **SESSION_ERRORS,
+    },
 )
 async def create_session(
     data: SessionCreate,
@@ -48,9 +54,13 @@ async def create_session(
     session: DbSession,
     response: Response,
 ) -> SessionDetailResponse:
-    teaching_session = await SessionService(session).create_session(
-        principal.subject, data.source_id
+    teaching_session, created = await SessionService(session).create_session(
+        principal.subject,
+        data.source_id,
+        resume_active=data.resume_active,
     )
+    if not created:
+        response.status_code = status.HTTP_200_OK
     response.headers["Location"] = f"/api/v1/sessions/{teaching_session.id}"
     return teaching_session
 
