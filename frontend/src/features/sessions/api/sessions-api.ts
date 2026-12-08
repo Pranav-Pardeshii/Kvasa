@@ -123,10 +123,17 @@ export interface SessionEvaluationResponse {
   vault_telemetry: VaultTelemetryResponse;
 }
 
-export function createSession(token: string, sourceId: string): Promise<TeachingSessionDetail> {
+export function createSession(
+  token: string,
+  sourceId: string,
+  options?: { resumeActive?: boolean },
+): Promise<TeachingSessionDetail> {
   return apiRequest<TeachingSessionDetail>(token, "/sessions", {
     method: "POST",
-    body: JSON.stringify({ source_id: sourceId }),
+    body: JSON.stringify({
+      source_id: sourceId,
+      resume_active: Boolean(options?.resumeActive),
+    }),
   });
 }
 

@@ -44,11 +44,12 @@ export function StudioInput({ busy = false, onSendText, onSendVoice }: StudioInp
     if (!trimmed || busy || isRecording) {
       return;
     }
+    setText("");
     try {
       await onSendText(trimmed);
-      setText("");
     } catch {
       // Preserve user's text on failed requests
+      setText(trimmed);
     }
   };
 

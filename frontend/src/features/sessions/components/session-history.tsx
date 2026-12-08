@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -6,6 +6,8 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   GitMerge,
   HelpCircle,
@@ -21,11 +23,83 @@ interface SessionHistoryProps {
   onBrowseFeed: () => void;
 }
 
+interface TopicSessionGroup {
+  sourceId: string;
+  primary: TeachingSession;
+  older: TeachingSession[];
+}
+
+function groupSessionsByTopic(sessions: TeachingSession[]): TopicSessionGroup[] {
+  const bySource = new Map<string, TeachingSession[]>();
+  for (const session of sessions) {
+    const bucket = bySource.get(session.source_id);
+    if (bucket) {
+      bucket.push(session);
+    } else {
+      bySource.set(session.source_id, [session]);
+    }
+  }
+
+  const groups: TopicSessionGroup[] = [];
+  for (const [sourceId, items] of bySource.entries()) {
+    const sorted = [...items].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    );
+    const primary = sorted.find((s) => s.status === "active") ?? sorted[0];
+    const older = sorted.filter((s) => s.id !== primary.id);
+    groups.push({ sourceId, primary, older });
+  }
+  return groups;
+}
+
+function renderStatusPill(session: TeachingSession) {
+  if (session.status !== "completed") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
+        <HelpCircle className="w-3 h-3" />
+        <span>In Progress</span>
+      </span>
+    );
+  }
+  switch (session.node_status) {
+    case "synthesized":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
+          <GitMerge className="w-3 h-3" />
+          <span>Synthesized</span>
+        </span>
+      );
+    case "grounded":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
+          <CheckCircle2 className="w-3 h-3" />
+          <span>Grounded</span>
+        </span>
+      );
+    case "misaligned":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#F43F5E] rounded-full">
+          <ShieldAlert className="w-3 h-3" />
+          <span>Misaligned</span>
+        </span>
+      );
+    case "forming":
+    default:
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
+          <Clock className="w-3 h-3" />
+          <span>Forming</span>
+        </span>
+      );
+  }
+}
+
 export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistoryProps) {
   const { session: authSession } = useAuth();
   const token = authSession?.access_token ?? "";
   const [offset, setOffset] = useState(0);
-  const pageSize = 20;
+  const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
+  const pageSize = 100;
 
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["teaching_sessions", authSession?.user.id, offset],
@@ -33,7 +107,8 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
     enabled: Boolean(token),
   });
 
-  const sessions = data?.items ?? [];
+  const sessions = useMemo(() => data?.items ?? [], [data?.items]);
+  const topicGroups = useMemo(() => groupSessionsByTopic(sessions), [sessions]);
   const hasMore = data?.pagination.has_more ?? false;
 
   const formatDate = (isoString: string): string => {
@@ -120,114 +195,136 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
           </p>
         </div>
         <div className="font-sans text-xs text-[#A1A1AA] bg-[#121215] border border-[#27272A] px-3 py-1.5 rounded-lg">
+          <span className="font-mono">{topicGroups.length}</span> topic
+          {topicGroups.length === 1 ? "" : "s"} (
           <span className="font-mono">{sessions.length}</span> session
-          {sessions.length === 1 ? "" : "s"} listed
+          {sessions.length === 1 ? "" : "s"})
         </div>
       </header>
 
       <div className="grid gap-4" role="feed" aria-label="Teaching Sessions List">
-        {sessions.map((session) => {
+        {topicGroups.map((group) => {
+          const session = group.primary;
           const isCompleted = session.status === "completed";
-          const nodeStatus = session.node_status;
-
-          const statusPill = (() => {
-            if (!isCompleted) {
-              return (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-full">
-                  <HelpCircle className="w-3 h-3" />
-                  <span>In Progress</span>
-                </span>
-              );
-            }
-            switch (nodeStatus) {
-              case "synthesized":
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
-                    <GitMerge className="w-3 h-3" />
-                    <span>Synthesized</span>
-                  </span>
-                );
-              case "grounded":
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] rounded-full">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Grounded</span>
-                  </span>
-                );
-              case "misaligned":
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#F43F5E] rounded-full">
-                    <ShieldAlert className="w-3 h-3" />
-                    <span>Misaligned</span>
-                  </span>
-                );
-              case "forming":
-              default:
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-sans bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] rounded-full">
-                    <Clock className="w-3 h-3" />
-                    <span>Forming</span>
-                  </span>
-                );
-            }
-          })();
+          const isExpanded = Boolean(expandedTopics[group.sourceId]);
 
           return (
             <article
               key={session.id}
-              className="p-5 bg-[#121215] border border-[#27272A] hover:border-[#3F3F46] rounded-2xl shadow-lg transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+              className="p-5 bg-[#121215] border border-[#27272A] hover:border-[#3F3F46] rounded-2xl shadow-lg transition-all"
             >
-              <div className="space-y-2 flex-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider bg-[#18181B] text-[#A1A1AA] border border-[#27272A] rounded">
-                    {session.domain ?? "tech"}
-                  </span>
-
-                  {statusPill}
-
-                  {(session.total_pillars ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#A1A1AA] bg-[#18181B] border border-[#27272A] px-2 py-0.5 rounded">
-                      <span className="font-mono text-[#FAFAFA]">
-                        {session.covered_pillars_count ?? 0}/{session.total_pillars}
-                      </span>{" "}
-                      <span>Solid</span>
+              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="space-y-2 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider bg-[#18181B] text-[#A1A1AA] border border-[#27272A] rounded">
+                      {session.domain ?? "tech"}
                     </span>
+
+                    {renderStatusPill(session)}
+
+                    {(session.total_pillars ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#A1A1AA] bg-[#18181B] border border-[#27272A] px-2 py-0.5 rounded">
+                        <span className="font-mono text-[#FAFAFA]">
+                          {session.covered_pillars_count ?? 0}/{session.total_pillars}
+                        </span>{" "}
+                        <span>Solid</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="font-sans text-lg font-bold text-[#FAFAFA] tracking-tight truncate">
+                    {session.source_title && session.source_title.trim()
+                      ? session.source_title
+                      : `Teaching Session ${session.id.slice(0, 8)}`}
+                  </h3>
+
+                  <div className="flex items-center gap-2 text-xs font-mono text-[#71717A]">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>{formatDate(session.created_at)}</span>
+                  </div>
+                </div>
+
+                <div className="shrink-0 w-full md:w-auto">
+                  {isCompleted ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectSession(session)}
+                      className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] hover:border-[#3F3F46] text-[#FAFAFA] rounded-xl text-xs font-semibold shadow transition-colors active:scale-[0.98]"
+                    >
+                      <span>View Debrief</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSelectSession(session)}
+                      className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-md transition-colors active:scale-[0.98]"
+                    >
+                      <span>Resume Session</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
+              </div>
 
-                <h3 className="font-sans text-lg font-bold text-[#FAFAFA] tracking-tight truncate">
-                  {session.source_title && session.source_title.trim()
-                    ? session.source_title
-                    : `Teaching Session ${session.id.slice(0, 8)}`}
-                </h3>
+              {group.older.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-[#27272A]/70">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedTopics((prev) => ({
+                        ...prev,
+                        [group.sourceId]: !prev[group.sourceId],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors"
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {group.older.length} earlier attempt{group.older.length === 1 ? "" : "s"}
+                    </span>
+                  </button>
 
-                <div className="flex items-center gap-2 text-xs font-mono text-[#71717A]">
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>{formatDate(session.created_at)}</span>
+                  {isExpanded && (
+                    <ul className="mt-2.5 space-y-2">
+                      {group.older.map((attempt) => {
+                        const attemptCompleted = attempt.status === "completed";
+                        return (
+                          <li
+                            key={attempt.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#18181B] border border-[#27272A] rounded-xl text-xs"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              {renderStatusPill(attempt)}
+                              {(attempt.total_pillars ?? 0) > 0 && (
+                                <span className="font-mono text-[11px] text-[#A1A1AA]">
+                                  {attempt.covered_pillars_count ?? 0}/{attempt.total_pillars} Solid
+                                </span>
+                              )}
+                              <span className="font-mono text-[11px] text-[#71717A]">
+                                {formatDate(attempt.created_at)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onSelectSession(attempt)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#121215] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-lg text-[11px] font-medium transition-colors"
+                            >
+                              <span>{attemptCompleted ? "View Debrief" : "Resume"}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
-              </div>
-
-              <div className="shrink-0 w-full md:w-auto">
-                {isCompleted ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectSession(session)}
-                    className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] hover:border-[#3F3F46] text-[#FAFAFA] rounded-xl text-xs font-semibold shadow transition-colors active:scale-[0.98]"
-                  >
-                    <span>View Debrief</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onSelectSession(session)}
-                    className="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-md transition-colors active:scale-[0.98]"
-                  >
-                    <span>Resume Session</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              )}
             </article>
           );
         })}
