@@ -115,16 +115,16 @@ describe("KnowledgeGraphCanvas Component", () => {
     expect(screen.queryByText(/XP/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
 
-    // Check Nodes & segmented SVG rings
+    // Check Nodes & segmented SVG rings (without X/N text inside SVG circles)
     expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
     expect(screen.getByText("Write-Ahead Logging")).toBeInTheDocument();
     expect(screen.getByTestId("segmented-ring-node-1")).toBeInTheDocument();
     expect(screen.getByTestId("segmented-ring-node-2")).toBeInTheDocument();
-    // Forming node renders 2/3 ratio inside SVG
-    expect(screen.getByText("2/3")).toBeInTheDocument();
+    expect(screen.queryByText("2/3")).not.toBeInTheDocument();
   });
 
-  it("opens Node Inspector with Mechanisms Verified and adaptive CTAs", async () => {
+  it("opens Node Inspector with Mechanisms Verified and adaptive CTAs and keeps it open after click", async () => {
+    const user = userEvent.setup();
     vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
     const onStartTeaching = vi.fn();
 
@@ -134,27 +134,32 @@ describe("KnowledgeGraphCanvas Component", () => {
       expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
     });
 
-    fireEvent.pointerDown(screen.getByText("Raft Consensus Protocol"));
+    await user.click(screen.getByText("Raft Consensus Protocol"));
 
-    await waitFor(() => {
-      const inspector = screen.getByRole("complementary", { name: /node inspector/i });
-      expect(inspector).toBeInTheDocument();
-      expect(within(inspector).getByText("Synthesized")).toBeInTheDocument();
-      expect(within(inspector).getByText("4 / 4")).toBeInTheDocument();
-      expect(within(inspector).getByText(/Mechanisms Verified/i)).toBeInTheDocument();
-      expect(
-        within(inspector).getByRole("button", { name: /reinforce concept/i }),
-      ).toBeInTheDocument();
-    });
+    const inspector = await screen.findByRole("complementary", { name: /node inspector/i });
+    expect(inspector).toBeInTheDocument();
+    expect(within(inspector).getByText("Synthesized")).toBeInTheDocument();
+    expect(within(inspector).getByText("4 / 4")).toBeInTheDocument();
+    expect(within(inspector).getByText(/Mechanisms Verified/i)).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole("button", { name: /reinforce concept/i }),
+    ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /reinforce concept/i }));
+    await user.click(screen.getByRole("button", { name: /reinforce concept/i }));
     expect(onStartTeaching).toHaveBeenCalledWith("src-1");
 
-    // Inspect forming node -> Continue & Ground CTA
-    fireEvent.pointerDown(screen.getAllByText("Write-Ahead Logging")[0]);
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /continue & ground/i })).toBeInTheDocument();
+    // Inspect forming node -> inspector stays open with 2 / 3 Mechanisms Verified and Continue & Ground CTA
+    await user.click(screen.getAllByText("Write-Ahead Logging")[0]);
+    const formingInspector = await screen.findByRole("complementary", { name: /node inspector/i });
+    expect(within(formingInspector).getByText("2 / 3")).toBeInTheDocument();
+    expect(within(formingInspector).getByText(/Mechanisms Verified/i)).toBeInTheDocument();
+    const continueBtn = within(formingInspector).getByRole("button", {
+      name: /continue & ground/i,
     });
+    expect(continueBtn).toBeInTheDocument();
+
+    await user.click(continueBtn);
+    expect(onStartTeaching).toHaveBeenCalledWith("src-2");
   });
 
   it("opens Relationship Inspector Card when clicking an edge", async () => {
@@ -234,5 +239,28 @@ describe("KnowledgeGraphCanvas Component", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /explore curated feed/i }));
     expect(onNavCurated).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders explicit error panel with retry button when graph query fails", async () => {
+    const user = userEvent.setup();
+    const getGraphSpy = vi
+      .spyOn(graphApi, "getKnowledgeGraph")
+      .mockRejectedValueOnce(new Error("Network error loading graph"))
+      .mockResolvedValueOnce(MOCK_GRAPH_DATA);
+
+    renderWithClient(<KnowledgeGraphCanvas />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeInTheDocument();
+    expect(within(alert).getByText("Failed to Load Knowledge Graph")).toBeInTheDocument();
+    expect(within(alert).getByText("Network error loading graph")).toBeInTheDocument();
+    expect(screen.queryByText("Personal Knowledge Graph Empty")).not.toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: /retry/i }));
+
+    await waitFor(() => {
+      expect(getGraphSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
+    });
   });
 });
