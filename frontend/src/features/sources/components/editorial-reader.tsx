@@ -105,16 +105,6 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
               </>
             )}
           </button>
-
-          {/* Teach this Concept CTA */}
-          <button
-            type="button"
-            onClick={() => onStartTeaching?.(article)}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow-md transition-colors active:scale-[0.98]"
-          >
-            <GraduationCap className="w-3.5 h-3.5" />
-            <span>Teach this Concept</span>
-          </button>
         </div>
       </header>
 

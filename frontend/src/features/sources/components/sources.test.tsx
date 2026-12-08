@@ -206,9 +206,9 @@ describe("EditorialReader", () => {
     await user.click(screen.getByRole("button", { name: /Back to Feed/i }));
     expect(onBack).toHaveBeenCalled();
 
-    // Click teach button
+    // Click single bottom teach button
     const teachButtons = screen.getAllByRole("button", { name: /Teach this Concept/i });
-    expect(teachButtons.length).toBeGreaterThanOrEqual(1);
+    expect(teachButtons).toHaveLength(1);
     await user.click(teachButtons[0]);
     expect(onStartTeaching).toHaveBeenCalledWith(MOCK_ARTICLE);
   });
