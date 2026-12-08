@@ -33,6 +33,21 @@ class SessionRepository:
         )
         return await self.session.scalar(statement)
 
+    async def get_latest_active_session_for_source(
+        self, owner_subject: str, source_id: UUID
+    ) -> TeachingSession | None:
+        statement = (
+            select(TeachingSession)
+            .where(
+                TeachingSession.owner_subject == owner_subject,
+                TeachingSession.source_id == source_id,
+                TeachingSession.status == "active",
+            )
+            .order_by(TeachingSession.created_at.desc(), TeachingSession.id.desc())
+            .limit(1)
+        )
+        return await self.session.scalar(statement)
+
     async def list_sessions_for_owner(
         self,
         owner_subject: str,

@@ -698,3 +698,184 @@ async def test_evaluate_session_rollback_and_recovery_on_persistence_failure(
     eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
     assert eval_res.status_code == 500
     assert (await client.get(f"/api/v1/sessions/{session_id}")).json()["status"] == "active"
+
+
+async def test_resume_active_session_returns_existing_without_duplicate(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    # First call with resume_active=True creates a new active session (201)
+    first_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": True},
+    )
+    assert first_res.status_code == 201
+    first_data = first_res.json()
+    session_id = first_data["id"]
+    assert first_res.headers["Location"] == f"/api/v1/sessions/{session_id}"
+
+    # Add a turn so we verify existing turns are returned on resume
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the first part of the concept clearly."},
+    )
+
+    async def fail_if_called(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        raise AssertionError("select_relevant_prior_nodes must not be called when resuming")
+
+    monkeypatch.setattr(GroqClient, "select_relevant_prior_nodes", fail_if_called)
+
+    # Second call with resume_active=True resumes existing active session (200)
+    second_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": True},
+    )
+    assert second_res.status_code == 200
+    second_data = second_res.json()
+    assert second_data["id"] == session_id
+    assert second_res.headers["Location"] == f"/api/v1/sessions/{session_id}"
+    assert len(second_data["turns"]) == 3
+
+
+async def test_resume_active_false_creates_new_and_subsequent_resume_picks_newest(
+    source_context: Any,
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    s1_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": False},
+    )
+    assert s1_res.status_code == 201
+    s1_id = s1_res.json()["id"]
+
+    # Explicitly creating another session with resume_active=False creates a fresh session
+    s2_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": False},
+    )
+    assert s2_res.status_code == 201
+    s2_id = s2_res.json()["id"]
+    assert s2_id != s1_id
+
+    # Resuming picks the newest active session (s2)
+    resumed_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": True},
+    )
+    assert resumed_res.status_code == 200
+    assert resumed_res.json()["id"] == s2_id
+
+
+async def test_resume_active_creates_new_session_after_previous_completed(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    s1_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": True},
+    )
+    assert s1_res.status_code == 201
+    s1_id = s1_res.json()["id"]
+
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Explaining the first pillar in plain words."},
+    )
+
+    async def mock_partial_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        return JudgeEvaluationPayload(
+            pillar_verdicts=[
+                PillarVerdict(
+                    pillar_index=0,
+                    pillar_name="Pillar 0",
+                    status="solid",
+                    evidence_quote="Explaining the first pillar",
+                    gap_note="Verified.",
+                ),
+                PillarVerdict(
+                    pillar_index=1,
+                    pillar_name="Pillar 1",
+                    status="untouched",
+                    gap_note="Not yet covered.",
+                ),
+                PillarVerdict(
+                    pillar_index=2,
+                    pillar_name="Pillar 2",
+                    status="untouched",
+                    gap_note="Not yet covered.",
+                ),
+                PillarVerdict(
+                    pillar_index=3,
+                    pillar_name="Pillar 3",
+                    status="untouched",
+                    gap_note="Not yet covered.",
+                ),
+            ],
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=False,
+            debrief_summary="First pillar verified; three remain.",
+            referenced_prior_node_ids=[],
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "evaluate_session", mock_partial_eval)
+        eval_res = await client.post(f"/api/v1/sessions/{s1_id}/evaluate")
+    assert eval_res.status_code == 200
+
+    # Previous session is completed -> resume_active=True creates a brand-new active session
+    # with prior verified pillars seeded
+    s2_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": article["id"], "resume_active": True},
+    )
+    assert s2_res.status_code == 201
+    s2_data = s2_res.json()
+    assert s2_data["id"] != s1_id
+    assert s2_data["status"] == "active"
+    assert s2_data["covered_pillars_count"] == 1
+
+
+async def test_resume_active_cross_user_isolation_returns_404(source_context: Any) -> None:
+    client = source_context.client
+    app = source_context.application
+
+    # User A ingests a private source and starts a session
+    ingest_res = await client.post(
+        "/api/v1/sources",
+        json={
+            "title": "User A Private Concept",
+            "domain": "tech",
+            "content_markdown": (
+                "# Private Concept\n\n"
+                "Detailed causal explanation of a private distributed systems protocol that exceeds fifty chars."
+            ),
+        },
+    )
+    assert ingest_res.status_code == 201
+    private_source_id = ingest_res.json()["id"]
+
+    create_res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": private_source_id, "resume_active": True},
+    )
+    assert create_res.status_code == 201
+
+    # Switch to User B -> must receive 404 even with resume_active=True
+    user_b_subject = str(uuid4())
+    source_context.subjects.add(user_b_subject)
+    app.dependency_overrides[get_current_principal] = lambda: AuthenticatedPrincipal(
+        subject=user_b_subject
+    )
+
+    res = await client.post(
+        "/api/v1/sessions",
+        json={"source_id": private_source_id, "resume_active": True},
+    )
+    assert res.status_code == 404

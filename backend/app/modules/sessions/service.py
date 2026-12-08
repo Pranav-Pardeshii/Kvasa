@@ -80,13 +80,21 @@ class SessionService:
         self,
         owner_subject: str,
         source_id: UUID,
-    ) -> SessionDetailResponse:
+        resume_active: bool = False,
+    ) -> tuple[SessionDetailResponse, bool]:
         source_context = await get_source_for_session(self.session, source_id, owner_subject)
         if source_context is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Source was not found.",
             )
+
+        if resume_active:
+            existing = await self.repository.get_latest_active_session_for_source(
+                owner_subject, source_id
+            )
+            if existing is not None:
+                return await self.get_session(owner_subject, existing.id), False
 
         rubric = await get_rubric_for_judge(self.session, source_id, owner_subject)
         pillars = rubric.core_concepts if rubric else []
@@ -181,25 +189,28 @@ class SessionService:
         max_turns = _compute_max_user_turns(total_pillars)
         missing_hooks = _compute_missing_topic_hooks(initial_pillar_map, topic_hooks, total_pillars)
 
-        return SessionDetailResponse(
-            id=created_session.id,
-            source_id=source_id,
-            source_title=source_context.title,
-            domain=source_context.domain,
-            status=created_session.status,
-            comprehension_stage=created_session.comprehension_stage,
-            turns=[SessionTurnResponse.model_validate(created_turn)],
-            covered_pillars_count=len(covered_indices),
-            total_pillars=total_pillars,
-            ready_to_verify=False,
-            can_continue_in_session=True,
-            missing_topic_hooks=missing_hooks,
-            flagged_tension=None,
-            user_turn_count=0,
-            max_user_turns=max_turns,
-            pillar_verdicts=[],
-            created_at=created_session.created_at,
-            updated_at=created_session.updated_at,
+        return (
+            SessionDetailResponse(
+                id=created_session.id,
+                source_id=source_id,
+                source_title=source_context.title,
+                domain=source_context.domain,
+                status=created_session.status,
+                comprehension_stage=created_session.comprehension_stage,
+                turns=[SessionTurnResponse.model_validate(created_turn)],
+                covered_pillars_count=len(covered_indices),
+                total_pillars=total_pillars,
+                ready_to_verify=False,
+                can_continue_in_session=True,
+                missing_topic_hooks=missing_hooks,
+                flagged_tension=None,
+                user_turn_count=0,
+                max_user_turns=max_turns,
+                pillar_verdicts=[],
+                created_at=created_session.created_at,
+                updated_at=created_session.updated_at,
+            ),
+            True,
         )
 
     async def get_session(
