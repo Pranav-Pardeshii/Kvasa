@@ -81,6 +81,8 @@ export function KnowledgeGraphCanvas({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0 });
+  const panPointerStartRef = useRef({ mouseX: 0, mouseY: 0 });
+  const didMoveRef = useRef(false);
 
   const [nodePositions, setNodePositions] = useState<Record<string, NodePosition>>({});
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
@@ -139,6 +141,20 @@ export function KnowledgeGraphCanvas({
     });
   }, [nodes]);
 
+  useEffect(() => {
+    if (!selectedNodeId && !selectedEdgeId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedNodeId, selectedEdgeId]);
+
+  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
   const selectedNode = useMemo(
     () => nodes.find((n) => n.id === selectedNodeId) ?? null,
     [nodes, selectedNodeId],
@@ -161,8 +177,10 @@ export function KnowledgeGraphCanvas({
       return;
     const clientX = typeof e.clientX === "number" && !isNaN(e.clientX) ? e.clientX : 0;
     const clientY = typeof e.clientY === "number" && !isNaN(e.clientY) ? e.clientY : 0;
+    didMoveRef.current = false;
     setIsPanning(true);
     panStartRef.current = { x: clientX - pan.x, y: clientY - pan.y };
+    panPointerStartRef.current = { mouseX: clientX, mouseY: clientY };
   };
 
   const handlePointerMove = useCallback(
@@ -170,8 +188,13 @@ export function KnowledgeGraphCanvas({
       const clientX = typeof e.clientX === "number" && !isNaN(e.clientX) ? e.clientX : 0;
       const clientY = typeof e.clientY === "number" && !isNaN(e.clientY) ? e.clientY : 0;
       if (draggedNodeId) {
-        const dx = (clientX - dragStartRef.current.mouseX) / (zoom || 1);
-        const dy = (clientY - dragStartRef.current.mouseY) / (zoom || 1);
+        const rawDx = clientX - dragStartRef.current.mouseX;
+        const rawDy = clientY - dragStartRef.current.mouseY;
+        if (Math.hypot(rawDx, rawDy) > 4) {
+          didMoveRef.current = true;
+        }
+        const dx = rawDx / (zoom || 1);
+        const dy = rawDy / (zoom || 1);
         if (!isNaN(dx) && !isNaN(dy)) {
           setNodePositions((prev) => ({
             ...prev,
@@ -182,6 +205,11 @@ export function KnowledgeGraphCanvas({
           }));
         }
       } else if (isPanning) {
+        const rawDx = clientX - panPointerStartRef.current.mouseX;
+        const rawDy = clientY - panPointerStartRef.current.mouseY;
+        if (Math.hypot(rawDx, rawDy) > 4) {
+          didMoveRef.current = true;
+        }
         setPan({
           x: Math.round(clientX - panStartRef.current.x),
           y: Math.round(clientY - panStartRef.current.y),
@@ -198,6 +226,7 @@ export function KnowledgeGraphCanvas({
 
   const handleNodePointerDown = (e: React.PointerEvent, nodeId: string) => {
     e.stopPropagation();
+    didMoveRef.current = false;
     setSelectedNodeId(nodeId);
     setSelectedEdgeId(null);
     setDraggedNodeId(nodeId);
@@ -377,15 +406,18 @@ export function KnowledgeGraphCanvas({
           className="w-full h-full"
           style={{ width: "100%", height: "100%" }}
           onClick={() => {
-            setSelectedNodeId(null);
-            setSelectedEdgeId(null);
+            if (!didMoveRef.current) {
+              setSelectedNodeId(null);
+              setSelectedEdgeId(null);
+            }
+            didMoveRef.current = false;
           }}
         >
           <defs>
             <marker
               id="edge-arrow"
               viewBox="0 0 10 10"
-              refX="18"
+              refX="10"
               refY="5"
               markerWidth="6"
               markerHeight="6"
@@ -396,7 +428,7 @@ export function KnowledgeGraphCanvas({
             <marker
               id="edge-arrow-active"
               viewBox="0 0 10 10"
-              refX="18"
+              refX="10"
               refY="5"
               markerWidth="6"
               markerHeight="6"
@@ -413,6 +445,13 @@ export function KnowledgeGraphCanvas({
               const tgtPos = nodePositions[edge.target_node_id];
               if (!srcPos || !tgtPos) return null;
 
+              const srcNode = nodeMap.get(edge.source_node_id);
+              const tgtNode = nodeMap.get(edge.target_node_id);
+              const srcRingRadius = 20 + Math.min(10, (srcNode?.edge_count ?? 0) * 2) + 4;
+              const tgtRingRadius = 20 + Math.min(10, (tgtNode?.edge_count ?? 0) * 2) + 4;
+              const srcOuterOffset = srcRingRadius + 4;
+              const tgtOuterOffset = tgtRingRadius + 4;
+
               const isEdgeSelected = edge.id === selectedEdgeId;
               const isConnectedToSelectedNode =
                 selectedNodeId === edge.source_node_id || selectedNodeId === edge.target_node_id;
@@ -423,6 +462,22 @@ export function KnowledgeGraphCanvas({
               const dy = tgtPos.y - srcPos.y;
               const curveX = midX - dy * 0.15;
               const curveY = midY + dx * 0.15;
+
+              const dxStart = curveX - srcPos.x;
+              const dyStart = curveY - srcPos.y;
+              const lenStart = Math.hypot(dxStart, dyStart);
+              const startDist = lenStart > srcOuterOffset ? srcOuterOffset : lenStart * 0.4;
+              const startX = lenStart > 0 ? srcPos.x + (dxStart / lenStart) * startDist : srcPos.x;
+              const startY = lenStart > 0 ? srcPos.y + (dyStart / lenStart) * startDist : srcPos.y;
+
+              const dxEnd = tgtPos.x - curveX;
+              const dyEnd = tgtPos.y - curveY;
+              const lenEnd = Math.hypot(dxEnd, dyEnd);
+              const endDist = lenEnd > tgtOuterOffset ? tgtOuterOffset : lenEnd * 0.4;
+              const endX = lenEnd > 0 ? tgtPos.x - (dxEnd / lenEnd) * endDist : tgtPos.x;
+              const endY = lenEnd > 0 ? tgtPos.y - (dyEnd / lenEnd) * endDist : tgtPos.y;
+
+              const pathD = `M ${startX} ${startY} Q ${curveX} ${curveY} ${endX} ${endY}`;
 
               const strokeColor =
                 isEdgeSelected || isConnectedToSelectedNode ? "#10B981" : "#3F3F46";
@@ -437,14 +492,14 @@ export function KnowledgeGraphCanvas({
                   <path
                     data-testid={`edge-hit-${edge.id}`}
                     aria-label={`edge ${edge.relation_type}`}
-                    d={`M ${srcPos.x} ${srcPos.y} Q ${curveX} ${curveY} ${tgtPos.x} ${tgtPos.y}`}
+                    d={pathD}
                     fill="none"
                     stroke="transparent"
                     strokeWidth={16}
                     onClick={(e) => handleEdgeClick(e, edge)}
                   />
                   <path
-                    d={`M ${srcPos.x} ${srcPos.y} Q ${curveX} ${curveY} ${tgtPos.x} ${tgtPos.y}`}
+                    d={pathD}
                     fill="none"
                     stroke={strokeColor}
                     strokeWidth={strokeWidth}
@@ -494,6 +549,14 @@ export function KnowledgeGraphCanvas({
                   transform={`translate(${pos.x}, ${pos.y})`}
                   className="cursor-pointer"
                   onPointerDown={(e) => handleNodePointerDown(e, node.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!didMoveRef.current) {
+                      setSelectedNodeId(node.id);
+                      setSelectedEdgeId(null);
+                    }
+                    didMoveRef.current = false;
+                  }}
                 >
                   {/* Outer segmented pillar verification ring */}
                   {totalPillars > 0 ? (
@@ -557,7 +620,7 @@ export function KnowledgeGraphCanvas({
                     className="pointer-events-none"
                   />
 
-                  {/* Inside Node Indicator: Check/Link SVG for Grounded/Synthesized, X/N ratio for Forming/Misaligned */}
+                  {/* Inside Node Indicator: Minimal geometric SVG glyph per epistemic state */}
                   {isGroundedOrSynth ? (
                     node.status === "synthesized" ? (
                       <g
@@ -584,19 +647,25 @@ export function KnowledgeGraphCanvas({
                         className="pointer-events-none"
                       />
                     )
+                  ) : node.status === "misaligned" ? (
+                    <path
+                      d="M -4 -3 L 4 5 M 4 -3 L -4 5"
+                      fill="none"
+                      stroke="#F43F5E"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      className="pointer-events-none"
+                    />
                   ) : (
-                    <text
-                      x={0}
-                      y={4}
-                      fill="#FAFAFA"
-                      fontSize={10}
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight="600"
-                      textAnchor="middle"
-                      className="pointer-events-none select-none"
-                    >
-                      {verifiedSet.size}/{totalPillars}
-                    </text>
+                    <circle
+                      cx={0}
+                      cy={1}
+                      r={5}
+                      fill="none"
+                      stroke="#F59E0B"
+                      strokeWidth={2}
+                      className="pointer-events-none"
+                    />
                   )}
 
                   {/* Node Title Label */}
@@ -620,8 +689,36 @@ export function KnowledgeGraphCanvas({
         </svg>
       </div>
 
-      {/* 4. Empty State */}
-      {nodes.length === 0 && !graphQuery.isPending && (
+      {/* 4. Error State */}
+      {graphQuery.isError && (
+        <div
+          role="alert"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/90 backdrop-blur-sm"
+        >
+          <div className="p-4 rounded-2xl bg-[#121215] border border-rose-900/60 mb-4 text-[#F43F5E] shadow-xl">
+            <AlertCircle className="w-10 h-10" />
+          </div>
+          <h3 className="text-lg font-bold text-[#FAFAFA] tracking-tight">
+            Failed to Load Knowledge Graph
+          </h3>
+          <p className="mt-2 text-xs sm:text-sm text-[#A1A1AA] max-w-md leading-relaxed">
+            {graphQuery.error instanceof Error
+              ? graphQuery.error.message
+              : "An unexpected error occurred while loading your graph."}
+          </p>
+          <button
+            type="button"
+            onClick={() => void graphQuery.refetch()}
+            className="mt-6 flex items-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      {/* 5. Empty State */}
+      {nodes.length === 0 && !graphQuery.isPending && !graphQuery.isError && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/85 backdrop-blur-sm">
           <div className="p-4 rounded-2xl bg-[#121215] border border-[#27272A] mb-4 text-[#10B981] shadow-xl">
             <Network className="w-10 h-10" />
