@@ -1,10 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Clock,
   GraduationCap,
-  Import,
   Library,
   Loader2,
   LogOut,
@@ -49,8 +48,9 @@ export function SourcesPage() {
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<
-    "curated" | "my-sources" | "ingest" | "knowledge-graph" | "session-history"
+    "curated" | "my-sources" | "knowledge-graph" | "session-history"
   >("curated");
+  const [showIngestModal, setShowIngestModal] = useState(false);
   const [graphStatusFilter, setGraphStatusFilter] = useState<ConceptNodeStatus | "all">("all");
   const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
   const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
@@ -86,6 +86,7 @@ export function SourcesPage() {
   const ingestMutation = useMutation({
     mutationFn: (input: SourceIngestInput) => ingestSource(token, input),
     onSuccess: async (createdSource) => {
+      setShowIngestModal(false);
       await queryClient.invalidateQueries({ queryKey: ["my_sources", userId] });
       try {
         const detail = await getSourceDetail(token, createdSource.id);
@@ -96,6 +97,17 @@ export function SourcesPage() {
     },
   });
 
+  useEffect(() => {
+    if (!showIngestModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !ingestMutation.isPending) {
+        setShowIngestModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showIngestModal, ingestMutation.isPending]);
+
   const deleteMutation = useMutation({
     mutationFn: (sourceId: string) => deleteSource(token, sourceId),
     onSuccess: async () => {
@@ -105,6 +117,7 @@ export function SourcesPage() {
 
   const handleOpenSourceDetail = async (source: Source | CuratedSource) => {
     setReadingLoading(true);
+    setTeachingError(null);
     try {
       if ("content_markdown" in source) {
         setReadingArticle(source);
@@ -112,6 +125,8 @@ export function SourcesPage() {
         const detail = await getSourceDetail(token, source.id);
         setReadingArticle(detail);
       }
+    } catch (err: unknown) {
+      setTeachingError(err instanceof Error ? err.message : "Failed to open source reader.");
     } finally {
       setReadingLoading(false);
     }
@@ -131,12 +146,12 @@ export function SourcesPage() {
     }
   };
 
-  const handleStartTeaching = async (article: CuratedSource | SourceDetail) => {
+  const handleStartTeachingSourceId = async (sourceId: string) => {
     if (!token) return;
     setTeachingLoading(true);
     setTeachingError(null);
     try {
-      const sessionDetail = await createSession(token, article.id);
+      const sessionDetail = await createSession(token, sourceId, { resumeActive: true });
       void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
       setActiveSession(sessionDetail);
     } catch (err: unknown) {
@@ -147,21 +162,8 @@ export function SourcesPage() {
     }
   };
 
-  const handleStartTeachingSourceId = async (sourceId: string) => {
-    if (!token) return;
-    setTeachingLoading(true);
-    setTeachingError(null);
-    try {
-      const sessionDetail = await createSession(token, sourceId);
-      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-      setActiveSession(sessionDetail);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
-      setTeachingError(msg);
-    } finally {
-      setTeachingLoading(false);
-    }
-  };
+  const handleStartTeaching = (article: CuratedSource | SourceDetail) =>
+    handleStartTeachingSourceId(article.id);
 
   if (!configured) {
     return (
@@ -279,7 +281,7 @@ export function SourcesPage() {
 
       {/* Left Sidebar */}
       <aside
-        className={`lg:w-64 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#121215] p-5 flex flex-col justify-between ${
+        className={`lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#121215] p-5 flex flex-col justify-between ${
           mobileNavOpen ? "flex" : "hidden lg:flex"
         }`}
       >
@@ -325,22 +327,6 @@ export function SourcesPage() {
             >
               <Library className="w-4 h-4 shrink-0" />
               <span>My Sources</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("ingest");
-                setMobileNavOpen(false);
-              }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all ${
-                activeTab === "ingest"
-                  ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 font-semibold"
-                  : "text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] border border-transparent"
-              }`}
-            >
-              <Import className="w-4 h-4 shrink-0" />
-              <span>Ingest Source</span>
             </button>
 
             <button
@@ -472,20 +458,13 @@ export function SourcesPage() {
             onDeleteSource={async (sourceId) => {
               await deleteMutation.mutateAsync(sourceId);
             }}
-            onNavigateIngest={() => setActiveTab("ingest")}
+            onNavigateIngest={() => {
+              ingestMutation.reset();
+              setShowIngestModal(true);
+            }}
             offset={offset}
             onOffsetChange={setOffset}
             pageSize={PAGE_SIZE}
-          />
-        )}
-
-        {activeTab === "ingest" && (
-          <SourceIngestForm
-            busy={ingestMutation.isPending}
-            error={ingestMutation.error?.message}
-            onSubmit={async (input) => {
-              await ingestMutation.mutateAsync(input);
-            }}
           />
         )}
 
@@ -516,7 +495,41 @@ export function SourcesPage() {
             onBrowseFeed={() => setActiveTab("curated")}
           />
         )}
+        {/* Main Content Area */}
       </main>
+
+      {showIngestModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090B]/80 backdrop-blur-sm overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ingest Source"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !ingestMutation.isPending) {
+              setShowIngestModal(false);
+            }
+          }}
+        >
+          <div className="relative w-full max-w-2xl my-auto">
+            <button
+              type="button"
+              disabled={ingestMutation.isPending}
+              onClick={() => setShowIngestModal(false)}
+              aria-label="Close ingest modal"
+              className="absolute top-5 right-5 z-10 p-1.5 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <SourceIngestForm
+              busy={ingestMutation.isPending}
+              error={ingestMutation.error?.message}
+              onSubmit={async (input) => {
+                await ingestMutation.mutateAsync(input);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
