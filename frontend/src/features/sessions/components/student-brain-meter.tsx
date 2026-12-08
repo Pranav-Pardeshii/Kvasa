@@ -24,7 +24,7 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 1",
     nonSpoilerLabel: "Listening",
     description: "Unfamiliar with the core concepts. Needs plain, jargon-free analogies.",
-    badgeClass: "bg-[#F43F5E]/15 text-[#F43F5E] border-[#F43F5E]/40",
+    badgeClass: "bg-[#18181B] text-[#A1A1AA] border-[#27272A]",
     icon: HelpCircle,
   },
   grasping_basics: {
@@ -145,20 +145,12 @@ export function StudentBrainMeter({
           {Array.from({ length: totalPillars }, (_, idx) => {
             const isCovered = idx < coveredPillarsCount;
             return (
-              <div key={idx} className="space-y-1">
-                <div
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    isCovered ? "bg-[#10B981]" : "bg-[#27272A]"
-                  }`}
-                />
-                <span
-                  className={`block text-[10px] font-mono text-center truncate ${
-                    isCovered ? "text-[#FAFAFA] font-semibold" : "text-[#71717A]"
-                  }`}
-                >
-                  {idx + 1}
-                </span>
-              </div>
+              <div
+                key={idx}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  isCovered ? "bg-[#10B981]" : "bg-[#27272A]"
+                }`}
+              />
             );
           })}
         </div>

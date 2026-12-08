@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Loader2,
+  Plus,
   Scale,
-  ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
@@ -119,16 +119,20 @@ export function TeachingStudio({
   const [evaluation, setEvaluation] = useState<SessionEvaluationResponse | null>(initialCompleted);
   const [showScorecard, setShowScorecard] = useState<boolean>(Boolean(initialCompleted));
 
+  const applySessionDetail = useCallback((nextSession: TeachingSessionDetail) => {
+    setSessionData(nextSession);
+    setTurns(nextSession.turns ?? []);
+    setStage(nextSession.comprehension_stage ?? "confused");
+    setCoveredPillarsCount(nextSession.covered_pillars_count ?? 0);
+    setTotalPillars(nextSession.total_pillars ?? 0);
+    setReadyToVerify(nextSession.ready_to_verify ?? false);
+    setCanContinueInSession(nextSession.can_continue_in_session ?? true);
+    setMissingTopicHooks(nextSession.missing_topic_hooks ?? []);
+    setFlaggedTension(nextSession.flagged_tension ?? null);
+  }, []);
+
   useEffect(() => {
-    setSessionData(initialSession);
-    setTurns(initialSession.turns ?? []);
-    setStage(initialSession.comprehension_stage ?? "confused");
-    setCoveredPillarsCount(initialSession.covered_pillars_count ?? 0);
-    setTotalPillars(initialSession.total_pillars ?? 0);
-    setReadyToVerify(initialSession.ready_to_verify ?? false);
-    setCanContinueInSession(initialSession.can_continue_in_session ?? true);
-    setMissingTopicHooks(initialSession.missing_topic_hooks ?? []);
-    setFlaggedTension(initialSession.flagged_tension ?? null);
+    applySessionDetail(initialSession);
     setIsGenerating(false);
     setIsEvaluating(false);
     setIsNudging(false);
@@ -138,41 +142,87 @@ export function TeachingStudio({
     const completed = toCompletedEvaluation(initialSession, vaultTelemetry);
     setEvaluation(completed);
     setShowScorecard(Boolean(completed));
-  }, [initialSession, vaultTelemetry]);
+    // Only reset studio state when switching to a different session ID;
+    // vaultTelemetry updates are synced separately below without wiping live turns.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSession.id, applySessionDetail]);
 
-  const userTurnCount = turns.filter((t) => t.role === "user").length;
+  useEffect(() => {
+    if (!vaultTelemetry) return;
+    setEvaluation((prev) => (prev ? { ...prev, vault_telemetry: vaultTelemetry } : prev));
+  }, [vaultTelemetry]);
+
+  useEffect(() => {
+    if (!showPreFlightModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowPreFlightModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showPreFlightModal]);
+
+  const userTurnCount = turns.filter(
+    (t) => t.role === "user" && !t.id.startsWith("optimistic-"),
+  ).length;
+
+  const applyExchange = (
+    exchange: Awaited<ReturnType<typeof submitTurn>>,
+    optimisticId: string,
+  ) => {
+    setTurns((prev) => [
+      ...prev.filter((t) => t.id !== optimisticId),
+      exchange.user_turn,
+      exchange.student_turn,
+    ]);
+    setStage(exchange.comprehension_stage);
+    setCoveredPillarsCount(exchange.covered_pillars_count);
+    setTotalPillars(exchange.total_pillars);
+    setReadyToVerify(exchange.ready_to_verify);
+    setCanContinueInSession(exchange.can_continue_in_session);
+    setMissingTopicHooks(exchange.missing_topic_hooks ?? []);
+    setFlaggedTension(exchange.flagged_tension ?? null);
+    setSessionData((prev) => ({
+      ...prev,
+      comprehension_stage: exchange.comprehension_stage,
+      covered_pillars_count: exchange.covered_pillars_count,
+      total_pillars: exchange.total_pillars,
+      ready_to_verify: exchange.ready_to_verify,
+      can_continue_in_session: exchange.can_continue_in_session,
+      missing_topic_hooks: exchange.missing_topic_hooks ?? [],
+      flagged_tension: exchange.flagged_tension ?? null,
+    }));
+  };
 
   const handleSendText = async (content: string) => {
     if (!token) {
-      setTurnError("You must be logged in to teach.");
-      return;
+      const msg = "You must be logged in to teach.";
+      setTurnError(msg);
+      throw new Error(msg);
     }
+    const optimisticId = `optimistic-user-${Date.now()}`;
+    const optimisticTurn: SessionTurn = {
+      id: optimisticId,
+      role: "user",
+      content,
+      flagged_jargon: [],
+      input_mode: "text",
+      turn_order: turns.length + 1,
+      created_at: new Date().toISOString(),
+    };
     setTurnError(null);
+    setTurns((prev) => [...prev, optimisticTurn]);
     setIsGenerating(true);
 
     try {
       const exchange = await submitTurn(token, sessionData.id, content);
-      setTurns((prev) => [...prev, exchange.user_turn, exchange.student_turn]);
-      setStage(exchange.comprehension_stage);
-      setCoveredPillarsCount(exchange.covered_pillars_count);
-      setTotalPillars(exchange.total_pillars);
-      setReadyToVerify(exchange.ready_to_verify);
-      setCanContinueInSession(exchange.can_continue_in_session);
-      setMissingTopicHooks(exchange.missing_topic_hooks ?? []);
-      setFlaggedTension(exchange.flagged_tension ?? null);
-      setSessionData((prev) => ({
-        ...prev,
-        comprehension_stage: exchange.comprehension_stage,
-        covered_pillars_count: exchange.covered_pillars_count,
-        total_pillars: exchange.total_pillars,
-        ready_to_verify: exchange.ready_to_verify,
-        can_continue_in_session: exchange.can_continue_in_session,
-        missing_topic_hooks: exchange.missing_topic_hooks ?? [],
-        flagged_tension: exchange.flagged_tension ?? null,
-      }));
+      applyExchange(exchange, optimisticId);
     } catch (err: unknown) {
+      setTurns((prev) => prev.filter((t) => t.id !== optimisticId));
       const msg = err instanceof Error ? err.message : "Failed to submit explanation.";
       setTurnError(msg);
+      throw err;
     } finally {
       setIsGenerating(false);
     }
@@ -183,30 +233,25 @@ export function TeachingStudio({
       setTurnError("You must be logged in to teach.");
       return;
     }
+    const optimisticId = `optimistic-user-${Date.now()}`;
+    const optimisticTurn: SessionTurn = {
+      id: optimisticId,
+      role: "user",
+      content: "Transcribing voice explanation...",
+      flagged_jargon: [],
+      input_mode: "voice",
+      turn_order: turns.length + 1,
+      created_at: new Date().toISOString(),
+    };
     setTurnError(null);
+    setTurns((prev) => [...prev, optimisticTurn]);
     setIsGenerating(true);
 
     try {
       const exchange = await submitVoiceTurn(token, sessionData.id, audioBlob);
-      setTurns((prev) => [...prev, exchange.user_turn, exchange.student_turn]);
-      setStage(exchange.comprehension_stage);
-      setCoveredPillarsCount(exchange.covered_pillars_count);
-      setTotalPillars(exchange.total_pillars);
-      setReadyToVerify(exchange.ready_to_verify);
-      setCanContinueInSession(exchange.can_continue_in_session);
-      setMissingTopicHooks(exchange.missing_topic_hooks ?? []);
-      setFlaggedTension(exchange.flagged_tension ?? null);
-      setSessionData((prev) => ({
-        ...prev,
-        comprehension_stage: exchange.comprehension_stage,
-        covered_pillars_count: exchange.covered_pillars_count,
-        total_pillars: exchange.total_pillars,
-        ready_to_verify: exchange.ready_to_verify,
-        can_continue_in_session: exchange.can_continue_in_session,
-        missing_topic_hooks: exchange.missing_topic_hooks ?? [],
-        flagged_tension: exchange.flagged_tension ?? null,
-      }));
+      applyExchange(exchange, optimisticId);
     } catch (err: unknown) {
+      setTurns((prev) => prev.filter((t) => t.id !== optimisticId));
       const msg = err instanceof Error ? err.message : "Failed to submit voice recording.";
       setTurnError(msg);
     } finally {
@@ -284,25 +329,20 @@ export function TeachingStudio({
     }
   };
 
-  const handleRetry = async () => {
-    if (!token) return;
+  const startFreshSession = async () => {
+    if (!token || isGenerating || isEvaluating || isNudging) return;
     setTurnError(null);
     setEvaluation(null);
     setShowScorecard(false);
+    setShowPreFlightModal(false);
     setIsGenerating(true);
 
     try {
-      const newSession = await createSession(token, sessionData.source_id);
+      const newSession = await createSession(token, sessionData.source_id, {
+        resumeActive: false,
+      });
       onProfileRefresh?.();
-      setSessionData(newSession);
-      setTurns(newSession.turns ?? []);
-      setStage(newSession.comprehension_stage ?? "confused");
-      setCoveredPillarsCount(newSession.covered_pillars_count ?? 0);
-      setTotalPillars(newSession.total_pillars ?? 0);
-      setReadyToVerify(newSession.ready_to_verify ?? false);
-      setCanContinueInSession(newSession.can_continue_in_session ?? true);
-      setMissingTopicHooks(newSession.missing_topic_hooks ?? []);
-      setFlaggedTension(newSession.flagged_tension ?? null);
+      applySessionDetail(newSession);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start new session.";
       setTurnError(msg);
@@ -316,7 +356,7 @@ export function TeachingStudio({
       <main className="min-h-screen bg-[#09090B] text-[#FAFAFA] px-6 py-8">
         <EvaluationScorecard
           evaluation={evaluation}
-          onRetry={() => void handleRetry()}
+          onRetry={() => void startFreshSession()}
           onBackToFeed={onBack}
           onViewInGraph={onViewInGraph}
           onViewTranscript={() => setShowScorecard(false)}
@@ -329,7 +369,7 @@ export function TeachingStudio({
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col font-sans">
       {/* 1. Top Lesson Bar */}
-      <header className="sticky top-0 z-20 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-6 py-3.5">
+      <header className="sticky top-0 z-20 bg-[#09090B] border-b border-[#27272A] px-6 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
@@ -351,10 +391,6 @@ export function TeachingStudio({
                   {sessionData.source_title}
                 </h2>
               </div>
-              <div className="items-center gap-1.5 mt-0.5 text-[11px] text-[#71717A] hidden sm:flex">
-                <ShieldCheck className="w-3 h-3 text-[#10B981]" />
-                <span>Epistemically Isolated Student AI (Zero Prior Knowledge)</span>
-              </div>
             </div>
           </div>
 
@@ -368,33 +404,50 @@ export function TeachingStudio({
               <span>Epistemic Debrief</span>
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleFinishVerifyClick}
-              disabled={userTurnCount === 0 || isEvaluating}
-              title={
-                userTurnCount === 0
-                  ? "Submit at least 1 explanation to verify"
-                  : "Finish teaching and verify your mental model"
-              }
-              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0 ${
-                userTurnCount === 0
-                  ? "bg-[#18181B] text-[#71717A] border border-[#27272A] cursor-not-allowed opacity-60"
-                  : "bg-[#10B981] hover:bg-[#059669] text-[#09090B]"
-              }`}
-            >
-              {isEvaluating ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Verifying...</span>
-                </>
-              ) : (
-                <>
-                  <Scale className="w-3.5 h-3.5" />
-                  <span>Finish & Verify</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void startFreshSession()}
+                disabled={userTurnCount === 0 || isGenerating || isEvaluating || isNudging}
+                title={
+                  userTurnCount === 0
+                    ? "Submit at least 1 explanation before starting a fresh chat"
+                    : "Start a fresh teaching attempt for this topic"
+                }
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#121215] hover:bg-[#18181B] border border-[#27272A] text-[#FAFAFA] rounded-xl transition-colors disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Chat</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleFinishVerifyClick}
+                disabled={userTurnCount === 0 || isEvaluating}
+                title={
+                  userTurnCount === 0
+                    ? "Submit at least 1 explanation to verify"
+                    : "Finish teaching and verify your mental model"
+                }
+                className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0 ${
+                  userTurnCount === 0
+                    ? "bg-[#18181B] text-[#71717A] border border-[#27272A] cursor-not-allowed opacity-60"
+                    : "bg-[#10B981] hover:bg-[#059669] text-[#09090B]"
+                }`}
+              >
+                {isEvaluating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <Scale className="w-3.5 h-3.5" />
+                    <span>Finish & Verify</span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
         </div>
       </header>
@@ -459,6 +512,11 @@ export function TeachingStudio({
           role="dialog"
           aria-modal="true"
           aria-labelledby="preflight-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowPreFlightModal(false);
+            }
+          }}
         >
           <div className="w-full max-w-md bg-[#121215] border border-[#27272A] rounded-2xl p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3">

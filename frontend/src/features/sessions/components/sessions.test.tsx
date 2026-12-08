@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -320,6 +320,249 @@ describe("TeachingStudio & Pre-Flight Checkpoint", () => {
     expect(screen.getByRole("button", { name: /Re-read Source & Continue/i })).toBeInTheDocument();
     evalSpy.mockRestore();
   });
+
+  it("closes Pre-Flight Checkpoint Modal when Escape key is pressed", async () => {
+    const user = userEvent.setup();
+    const sessionWithOneTurn: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      covered_pillars_count: 1,
+      total_pillars: 4,
+      ready_to_verify: false,
+      can_continue_in_session: true,
+      missing_topic_hooks: ["preventing election ties"],
+      turns: [
+        ...MOCK_SESSION.turns,
+        {
+          id: "turn-2",
+          role: "user",
+          content: "Every node executes identical log commands.",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 2,
+          created_at: "2026-11-10T00:00:05Z",
+        },
+      ],
+    };
+
+    render(<TeachingStudio initialSession={sessionWithOneTurn} onBack={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /Finish & Verify/i }));
+    expect(screen.getByRole("dialog", { name: /Pre-Flight Check/i })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Pre-Flight Check/i })).not.toBeInTheDocument();
+  });
+
+  it("appends optimistic user turn immediately, clears input, and restores draft on rejection", async () => {
+    const user = userEvent.setup();
+    let rejectFirst!: (reason?: unknown) => void;
+    let resolveSecond!: (value: sessionsApi.TurnExchange) => void;
+
+    const submitSpy = vi
+      .spyOn(sessionsApi, "submitTurn")
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    render(<TeachingStudio initialSession={MOCK_SESSION} onBack={vi.fn()} />);
+
+    const textarea = screen.getByLabelText(/Teacher explanation input/i);
+    await user.type(textarea, "Nodes stay aligned via an append-only log.");
+    await user.click(screen.getByRole("button", { name: /Submit teaching explanation/i }));
+
+    const dialogueLog = screen.getByRole("log", { name: /Teaching dialogue session/i });
+
+    // Optimistic turn appears immediately in the dialogue log and textarea is cleared while request is pending
+    expect(
+      within(dialogueLog).getByText("Nodes stay aligned via an append-only log."),
+    ).toBeInTheDocument();
+    expect(textarea).toHaveValue("");
+    expect(screen.getByText(/Student AI is formulating a Socratic response/i)).toBeInTheDocument();
+
+    // Rejection removes optimistic turn from dialogue log, shows error, and restores draft text
+    rejectFirst(new Error("Upstream Groq timeout"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Upstream Groq timeout");
+    });
+    expect(
+      within(dialogueLog).queryByText("Nodes stay aligned via an append-only log."),
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveValue("Nodes stay aligned via an append-only log.");
+
+    // Second submit succeeds and replaces optimistic turn with confirmed turns
+    await user.click(screen.getByRole("button", { name: /Submit teaching explanation/i }));
+    expect(
+      within(dialogueLog).getByText("Nodes stay aligned via an append-only log."),
+    ).toBeInTheDocument();
+
+    resolveSecond({
+      user_turn: {
+        id: "confirmed-user-2",
+        role: "user",
+        content: "Nodes stay aligned via an append-only log.",
+        flagged_jargon: [],
+        input_mode: "text",
+        turn_order: 2,
+        created_at: "2026-11-10T00:00:05Z",
+      },
+      student_turn: {
+        id: "confirmed-student-3",
+        role: "student",
+        content: "Got it! How do they pick who writes to that log?",
+        flagged_jargon: [],
+        input_mode: "text",
+        turn_order: 3,
+        created_at: "2026-11-10T00:00:06Z",
+      },
+      comprehension_stage: "grasping_basics",
+      covered_pillars_count: 1,
+      total_pillars: 4,
+      ready_to_verify: false,
+      missing_topic_hooks: ["preventing election ties"],
+      flagged_tension: null,
+      can_continue_in_session: true,
+      user_turn_count: 1,
+      max_user_turns: 8,
+      stress_test_passed: false,
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Got it! How do they pick who writes to that log?"),
+      ).toBeInTheDocument();
+    });
+    submitSpy.mockRestore();
+  });
+
+  it("does not wipe active turns when vaultTelemetry updates on rerender", async () => {
+    const user = userEvent.setup();
+    const submitSpy = vi.spyOn(sessionsApi, "submitTurn").mockResolvedValue({
+      user_turn: {
+        id: "user-turn-2",
+        role: "user",
+        content: "Leader sends heartbeats to maintain authority.",
+        flagged_jargon: [],
+        input_mode: "text",
+        turn_order: 2,
+        created_at: "2026-11-10T00:00:05Z",
+      },
+      student_turn: {
+        id: "student-turn-3",
+        role: "student",
+        content: "What happens if a heartbeat is missed?",
+        flagged_jargon: [],
+        input_mode: "text",
+        turn_order: 3,
+        created_at: "2026-11-10T00:00:06Z",
+      },
+      comprehension_stage: "grasping_basics",
+      covered_pillars_count: 1,
+      total_pillars: 4,
+      ready_to_verify: false,
+      missing_topic_hooks: [],
+      flagged_tension: null,
+      can_continue_in_session: true,
+      user_turn_count: 1,
+      max_user_turns: 8,
+      stress_test_passed: false,
+    });
+
+    const { rerender } = render(
+      <TeachingStudio
+        initialSession={MOCK_SESSION}
+        vaultTelemetry={MOCK_TELEMETRY}
+        onBack={vi.fn()}
+      />,
+    );
+
+    const textarea = screen.getByLabelText(/Teacher explanation input/i);
+    await user.type(textarea, "Leader sends heartbeats to maintain authority.");
+    await user.click(screen.getByRole("button", { name: /Submit teaching explanation/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("What happens if a heartbeat is missed?")).toBeInTheDocument();
+    });
+
+    // Rerender with a new vaultTelemetry object reference (simulating background React Query refetch)
+    rerender(
+      <TeachingStudio
+        initialSession={MOCK_SESSION}
+        vaultTelemetry={{ ...MOCK_TELEMETRY, sessions_completed: 4 }}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Leader sends heartbeats to maintain authority.")).toBeInTheDocument();
+    expect(screen.getByText("What happens if a heartbeat is missed?")).toBeInTheDocument();
+    submitSpy.mockRestore();
+  });
+
+  it("starts a fresh session via New Chat button with resumeActive: false", async () => {
+    const user = userEvent.setup();
+    const sessionWithOneTurn: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      turns: [
+        ...MOCK_SESSION.turns,
+        {
+          id: "turn-2",
+          role: "user",
+          content: "Old attempt explanation.",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 2,
+          created_at: "2026-11-10T00:00:05Z",
+        },
+      ],
+    };
+
+    const freshSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      id: "33333333-3333-3333-3333-333333333333",
+      turns: [
+        {
+          id: "fresh-turn-1",
+          role: "student",
+          content: "Fresh attempt! What is this concept about?",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 1,
+          created_at: "2026-11-10T01:00:00Z",
+        },
+      ],
+    };
+
+    const createSpy = vi.spyOn(sessionsApi, "createSession").mockResolvedValue(freshSession);
+    const onProfileRefresh = vi.fn();
+
+    render(
+      <TeachingStudio
+        initialSession={sessionWithOneTurn}
+        onBack={vi.fn()}
+        onProfileRefresh={onProfileRefresh}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /New Chat/i }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith("mock-test-jwt-token", MOCK_SESSION.source_id, {
+        resumeActive: false,
+      });
+      expect(screen.getByText("Fresh attempt! What is this concept about?")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Old attempt explanation.")).not.toBeInTheDocument();
+    expect(onProfileRefresh).toHaveBeenCalledTimes(1);
+    createSpy.mockRestore();
+  });
 });
 
 describe("EvaluationScorecard (Epistemic Debrief)", () => {
@@ -514,5 +757,91 @@ describe("SessionHistory", () => {
 
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
     expect(screen.queryByText(/XP/i)).not.toBeInTheDocument();
+  });
+
+  it("groups multiple sessions for the same source_id into one card with expandable earlier attempts", async () => {
+    const user = userEvent.setup();
+    const onSelectSession = vi.fn();
+    const groupedSessions: TeachingSession[] = [
+      {
+        id: "sess-active-raft",
+        source_id: "src-1",
+        source_title: "How Raft Consensus Works",
+        domain: "tech",
+        status: "active",
+        comprehension_stage: "probing_mechanisms",
+        node_status: null,
+        covered_pillars_count: 2,
+        total_pillars: 4,
+        created_at: "2026-11-12T10:00:00Z",
+        updated_at: "2026-11-12T10:15:00Z",
+      },
+      {
+        id: "sess-completed-raft-2",
+        source_id: "src-1",
+        source_title: "How Raft Consensus Works",
+        domain: "tech",
+        status: "completed",
+        comprehension_stage: "ready_for_evaluation",
+        node_status: "forming",
+        covered_pillars_count: 2,
+        total_pillars: 4,
+        created_at: "2026-11-11T09:00:00Z",
+        updated_at: "2026-11-11T09:20:00Z",
+      },
+      {
+        id: "sess-completed-raft-1",
+        source_id: "src-1",
+        source_title: "How Raft Consensus Works",
+        domain: "tech",
+        status: "completed",
+        comprehension_stage: "confused",
+        node_status: "misaligned",
+        covered_pillars_count: 1,
+        total_pillars: 4,
+        created_at: "2026-11-10T08:00:00Z",
+        updated_at: "2026-11-10T08:15:00Z",
+      },
+      {
+        id: "sess-wal",
+        source_id: "src-2",
+        source_title: "Write-Ahead Logging",
+        domain: "tech",
+        status: "completed",
+        comprehension_stage: "ready_for_evaluation",
+        node_status: "grounded",
+        covered_pillars_count: 4,
+        total_pillars: 4,
+        created_at: "2026-11-09T09:00:00Z",
+        updated_at: "2026-11-09T09:30:00Z",
+      },
+    ];
+
+    const listSpy = vi.spyOn(sessionsApi, "listSessions").mockResolvedValue({
+      items: groupedSessions,
+      pagination: { limit: 100, offset: 0, has_more: false },
+    });
+
+    renderWithClient(<SessionHistory onSelectSession={onSelectSession} onBrowseFeed={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("How Raft Consensus Works")).toHaveLength(1);
+    });
+    expect(listSpy).toHaveBeenCalledWith("mock-test-jwt-token", 0, 100);
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+
+    const toggle = screen.getByRole("button", { name: /2 earlier attempts/i });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Forming")).toBeInTheDocument();
+    expect(screen.getByText("Misaligned")).toBeInTheDocument();
+
+    const debriefButtons = screen.getAllByRole("button", { name: /View Debrief/i });
+    await user.click(debriefButtons[0]);
+    expect(onSelectSession).toHaveBeenCalledWith(groupedSessions[1]);
+
+    listSpy.mockRestore();
   });
 });
