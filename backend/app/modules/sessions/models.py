@@ -2,7 +2,18 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -68,6 +79,10 @@ class TeachingSession(Base):
         JSONB, nullable=False, default=list, server_default=func.text("'[]'::jsonb")
     )
     feedback_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    node_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    evaluating_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -98,7 +113,14 @@ class TeachingSession(Base):
 
 class SessionTurn(Base):
     __tablename__ = "session_turns"
-    __table_args__ = (Index("ix_session_turns_session_id_turn_order", "session_id", "turn_order"),)
+    __table_args__ = (
+        Index("ix_session_turns_session_id_turn_order", "session_id", "turn_order"),
+        UniqueConstraint(
+            "session_id",
+            "turn_order",
+            name="uq_session_turns_session_id_turn_order",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     session_id: Mapped[UUID] = mapped_column(
