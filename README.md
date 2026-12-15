@@ -379,6 +379,54 @@ pnpm dev
 
 Open `http://localhost:5173`. Vite proxies `/api` requests to `http://127.0.0.1:8000` in development (`frontend/vite.config.ts`).
 
+## Production Deployment (Render + Neon/Supabase + Vercel)
+
+Kvasa deploys cleanly as a split architecture: FastAPI (`backend/Dockerfile`) on **Render**, managed PostgreSQL on **Neon** or **Supabase**, and the React 19 Vite SPA (`frontend/`) on **Vercel**.
+
+### 1. Database (Neon or Supabase PostgreSQL)
+
+1. Provision a PostgreSQL 17 database (or Supabase project database).
+2. Construct two `postgresql+asyncpg://` URLs:
+   - **Direct / Session URL (for Alembic migrations):** e.g., `postgresql+asyncpg://<user>:<password>@<host>:5432/<db>?ssl=require`
+   - **Runtime Application URL (`APP_DATABASE_URL`):** May use either the direct URL or a transaction pooler URL (Supabase port `6543` or Neon/PgBouncer `?pgbouncer=true`). [`create_database_engine`](backend/app/infrastructure/database/session.py) configures `pool_size=5`, `max_overflow=10`, `pool_recycle=300`, `pool_pre_ping=True`, automatically sets `statement_cache_size=0` for transaction poolers, and strips `pgbouncer` before passing connection parameters to `asyncpg`.
+3. Apply database migrations against the direct/session Postgres URL before booting the application:
+   ```bash
+   cd backend
+   APP_DATABASE_URL="postgresql+asyncpg://<user>:<password>@<host>:5432/<db>?ssl=require" \
+     uv run --no-sync alembic upgrade head
+   ```
+
+### 2. Backend API (Render Docker Web Service)
+
+1. Create a new **Web Service** on Render using **Docker** runtime with root directory `backend` (pointing to [backend/Dockerfile](backend/Dockerfile)).
+   - The container `CMD` runs `sh -c "uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"`, automatically binding Render's dynamic `PORT`.
+2. Set **Health Check Path** to `/api/v1/health/ready` (verifies PostgreSQL connectivity) or `/api/v1/health/live`.
+3. Set **Pre-Deploy Command** to run migrations automatically on every deploy (if using a pooler URL for runtime, either run migrations via a direct URL in your release step or supply a direct `APP_DATABASE_URL`):
+   ```bash
+   uv run --no-sync alembic upgrade head
+   ```
+4. Configure required Render environment variables:
+   - `APP_ENVIRONMENT=production`
+   - `APP_DATABASE_URL=postgresql+asyncpg://...`
+   - `APP_CORS_ORIGINS=["https://<your-app>.vercel.app"]` (strict JSON array; `*` is rejected in production)
+   - `APP_SUPABASE_URL=https://<project-ref>.supabase.co`
+   - `APP_SUPABASE_JWT_AUDIENCE=authenticated`
+   - `APP_GROQ_API_KEY=<your-groq-api-key>`
+   - `APP_GROQ_LLM_MODEL=openai/gpt-oss-120b` (or `llama-3.3-70b-versatile` on paid tiers)
+   - `APP_GROQ_DIRECTOR_MODEL=openai/gpt-oss-20b` (or `llama-3.1-8b-instant`)
+   - `APP_GROQ_STT_MODEL=whisper-large-v3-turbo`
+
+### 3. Frontend SPA (Vercel)
+
+1. Import the repository into Vercel and set **Root Directory** to `frontend`.
+   - Framework Preset: **Vite** (`pnpm install --frozen-lockfile`, `pnpm build`, output directory `dist`).
+   - [frontend/vercel.json](frontend/vercel.json) rewrites `/(.*)` to `/index.html` so direct visits and browser refreshes on `/feed`, `/library`, `/read/:sourceId`, `/studio/:sessionId`, `/graph`, and `/history` never return `404`.
+2. Configure required Vercel environment variables:
+   - `VITE_SUPABASE_URL=https://<project-ref>.supabase.co` (must match `APP_SUPABASE_URL`)
+   - `VITE_SUPABASE_PUBLISHABLE_KEY=<supabase-anon-or-publishable-key>`
+   - `VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api/v1`
+3. In your **Supabase Dashboard → Authentication → URL Configuration**, add `https://<your-app>.vercel.app` to **Site URL** and **Redirect URLs**.
+
 ## Configuration
 
 Settings are loaded from the root `.env` file via `pydantic-settings` (`backend/app/core/config.py`) and Vite (`frontend/vite.config.ts`). See [.env.example](.env.example).
@@ -483,7 +531,7 @@ uv run --locked pytest --cov=app --cov-report=term-missing
 
 - **Single-process rate limiting:** `SlidingWindowRateLimiter` (`backend/app/core/rate_limit.py`) stores sliding windows in process memory (`app.state.ai_rate_limiter`); multi-replica deployments will require shared rate-limit storage (e.g., Redis or an API gateway).
 - **Catalog selection scale:** `select_relevant_prior_nodes` passes up to 150 `grounded`/`synthesized` node summaries to the director model rather than running vector similarity search.
-- **Deployment and browser E2E:** [backend/Dockerfile](backend/Dockerfile) and [compose.yaml](compose.yaml) (local PostgreSQL only) exist in the repository, but production hosting/deployment pipelines and automated Playwright/`axe-core` browser tests are not yet implemented.
+- **Deployment and browser E2E:** Production container/hosting baselines ([backend/Dockerfile](backend/Dockerfile), [frontend/vercel.json](frontend/vercel.json), and transaction-pooler detection in [session.py](backend/app/infrastructure/database/session.py)) are included alongside [compose.yaml](compose.yaml) (local PostgreSQL), while automated Playwright/`axe-core` browser tests are not yet implemented.
 - **Planned developer tooling:** Per [docs/CAPABILITIES.md](docs/CAPABILITIES.md), `Import Linter`, `ESLint`, `Playwright`, `axe-core`, and automated `openapi-typescript` / `openapi-fetch` client generation (`pnpm gen:api`) are documented in architecture standards as planned rather than installed.
 - **License:** No `LICENSE` file is currently present in the repository.
 
