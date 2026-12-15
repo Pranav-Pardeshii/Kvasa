@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion } from "motion/react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -151,17 +153,6 @@ export function TeachingStudio({
     if (!vaultTelemetry) return;
     setEvaluation((prev) => (prev ? { ...prev, vault_telemetry: vaultTelemetry } : prev));
   }, [vaultTelemetry]);
-
-  useEffect(() => {
-    if (!showPreFlightModal) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setShowPreFlightModal(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showPreFlightModal]);
 
   const userTurnCount = turns.filter(
     (t) => t.role === "user" && !t.id.startsWith("optimistic-"),
@@ -353,7 +344,7 @@ export function TeachingStudio({
 
   if (evaluation && showScorecard) {
     return (
-      <main className="min-h-screen bg-[#09090B] text-[#FAFAFA] px-6 py-8">
+      <main className="min-h-[calc(100vh-62px)] text-[var(--ink-primary)] px-4 sm:px-6 py-8">
         <EvaluationScorecard
           evaluation={evaluation}
           onRetry={() => void startFreshSession()}
@@ -367,129 +358,121 @@ export function TeachingStudio({
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col font-sans">
-      {/* 1. Top Lesson Bar */}
-      <header className="sticky top-0 z-20 bg-[#09090B] border-b border-[#27272A] px-6 py-3.5">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#121215] border border-[#27272A] hover:bg-[#18181B] text-[#FAFAFA] rounded-xl transition-colors shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Back</span>
-              <span className="hidden sm:inline">Back to Reader</span>
-            </button>
+    <div className="min-h-[calc(100vh-62px)] text-[var(--ink-primary)] flex flex-col font-sans">
+      {/* 1. Opaque Sketchbook Studio Header (widened with pinned progress strip) */}
+      <header className="sticky top-[62px] z-30 bg-[var(--surface-card)] border-b-[1.5px] border-[var(--border-hairline)] shadow-[var(--sketch-shadow)] px-4 sm:px-6 pt-3 pb-1">
+        <div className="max-w-4xl mx-auto">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back to Reader"
+                className="btn-ink text-xs py-1.5 px-3 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Reader</span>
+              </button>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-[#18181B] text-[#10B981] border border-[#27272A] rounded shrink-0">
-                  {sessionData.domain}
-                </span>
-                <h2 className="text-sm font-semibold text-[#FAFAFA] truncate">
-                  {sessionData.source_title}
-                </h2>
-              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--ink-primary)] truncate">
+                {sessionData.source_title}
+              </h2>
             </div>
+
+            {evaluation ? (
+              <button
+                type="button"
+                onClick={() => setShowScorecard(true)}
+                className="btn-brush text-sm py-1.5 px-4 shrink-0"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span>Epistemic Debrief</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void startFreshSession()}
+                  disabled={userTurnCount === 0 || isGenerating || isEvaluating || isNudging}
+                  title={
+                    userTurnCount === 0
+                      ? "Submit at least 1 explanation before starting a fresh chat"
+                      : "Start a fresh teaching attempt for this topic"
+                  }
+                  className="btn-ink text-sm py-1.5 px-3"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Chat</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleFinishVerifyClick}
+                  disabled={userTurnCount === 0 || isEvaluating}
+                  title={
+                    userTurnCount === 0
+                      ? "Submit at least 1 explanation to verify"
+                      : "Finish teaching and verify your mental model"
+                  }
+                  className="btn-brush text-sm py-1.5 px-4 shrink-0"
+                >
+                  {isEvaluating ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Verifying...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Scale className="w-3.5 h-3.5" />
+                      <span>Finish &amp; Verify</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
-          {evaluation ? (
-            <button
-              type="button"
-              onClick={() => setShowScorecard(true)}
-              className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0"
-            >
-              <Scale className="w-3.5 h-3.5" />
-              <span>Epistemic Debrief</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void startFreshSession()}
-                disabled={userTurnCount === 0 || isGenerating || isEvaluating || isNudging}
-                title={
-                  userTurnCount === 0
-                    ? "Submit at least 1 explanation before starting a fresh chat"
-                    : "Start a fresh teaching attempt for this topic"
-                }
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#121215] hover:bg-[#18181B] border border-[#27272A] text-[#FAFAFA] rounded-xl transition-colors disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Chat</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleFinishVerifyClick}
-                disabled={userTurnCount === 0 || isEvaluating}
-                title={
-                  userTurnCount === 0
-                    ? "Submit at least 1 explanation to verify"
-                    : "Finish teaching and verify your mental model"
-                }
-                className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-md transition-all active:scale-[0.98] shrink-0 ${
-                  userTurnCount === 0
-                    ? "bg-[#18181B] text-[#71717A] border border-[#27272A] cursor-not-allowed opacity-60"
-                    : "bg-[#10B981] hover:bg-[#059669] text-[#09090B]"
-                }`}
-              >
-                {isEvaluating ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  <>
-                    <Scale className="w-3.5 h-3.5" />
-                    <span>Finish & Verify</span>
-                  </>
-                )}
-              </button>
-            </div>
-          )}
+          {/* 2. Compact Blind Progress Strip pinned inside sticky header */}
+          <div className="mt-2.5 border-t border-dashed border-[var(--border-faint)]">
+            <StudentBrainMeter
+              compact
+              stage={stage}
+              coveredPillarsCount={coveredPillarsCount}
+              totalPillars={totalPillars}
+              readyToVerify={readyToVerify}
+              onEvaluateClick={handleFinishVerifyClick}
+            />
+          </div>
         </div>
       </header>
 
-      {/* 2. Blind Progress Strip */}
-      <div className="max-w-3xl w-full mx-auto px-6 pt-4">
-        <StudentBrainMeter
-          stage={stage}
-          coveredPillarsCount={coveredPillarsCount}
-          totalPillars={totalPillars}
-          readyToVerify={readyToVerify}
-          onEvaluateClick={handleFinishVerifyClick}
-        />
-      </div>
-
       {/* Error Banner */}
       {turnError && (
-        <div className="max-w-3xl w-full mx-auto px-6 pt-3">
+        <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 pt-4">
           <div
-            className="flex items-center gap-2 p-3 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs"
+            className="flex items-center gap-2 p-3 bg-[var(--oil-sienna-wash)] border border-[var(--oil-sienna-border)] rounded-xl text-[var(--oil-sienna)] text-xs"
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{turnError}</span>
           </div>
         </div>
       )}
 
       {/* 3. Main Dialogue Stream */}
-      <main className="flex-1 max-w-3xl w-full mx-auto px-6 py-6 flex flex-col justify-between gap-6">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 pt-6 pb-6 flex flex-col justify-between gap-6">
         <ChatDialogue turns={turns} isGenerating={isGenerating} />
 
         {sessionData.status === "completed" ? (
-          <div className="p-4 bg-[#121215] border border-[#27272A] rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-            <span className="text-xs text-[#A1A1AA]">
+          <div className="sketch-box p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+            <span className="font-serif text-sm text-[var(--ink-secondary)]">
               This session is locked. Review the dialogue above or inspect your epistemic debrief.
             </span>
             {evaluation && (
               <button
                 type="button"
                 onClick={() => setShowScorecard(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shrink-0 transition-colors active:scale-[0.98]"
+                className="btn-brush text-sm py-1.5 px-4 shrink-0"
               >
                 <Scale className="w-3.5 h-3.5" />
                 <span>View Debrief</span>
@@ -506,93 +489,99 @@ export function TeachingStudio({
       </main>
 
       {/* 4. Zero-Spoiler Pre-Flight Checkpoint Modal */}
-      {showPreFlightModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090B]/80 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="preflight-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowPreFlightModal(false);
-            }
-          }}
-        >
-          <div className="w-full max-w-md bg-[#121215] border border-[#27272A] rounded-2xl p-6 shadow-2xl space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 id="preflight-modal-title" className="text-lg font-bold text-[#FAFAFA]">
-                  Pre-Flight Check
-                </h3>
-                <p className="text-xs text-[#A1A1AA] mt-1">
-                  <span className="font-mono font-semibold text-[#FAFAFA]">
-                    {coveredPillarsCount} of {totalPillars}
-                  </span>{" "}
-                  mechanisms solid so far.
-                </p>
+      <Dialog.Root open={showPreFlightModal} onOpenChange={setShowPreFlightModal}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-xs" />
+          <Dialog.Content
+            asChild
+            aria-labelledby="preflight-modal-title"
+            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 focus:outline-none"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="sketch-box p-6 space-y-5 text-[var(--ink-primary)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Dialog.Title
+                    id="preflight-modal-title"
+                    className="font-display text-xl font-bold text-[var(--ink-primary)]"
+                  >
+                    Pre-Flight Check
+                  </Dialog.Title>
+                  <Dialog.Description className="text-xs text-[var(--ink-secondary)] mt-1">
+                    <span className="font-mono font-semibold text-[var(--ink-primary)]">
+                      {coveredPillarsCount} of {totalPillars}
+                    </span>{" "}
+                    mechanisms solid so far.
+                  </Dialog.Description>
+                </div>
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    aria-label="Close Pre-Flight Check"
+                    className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </Dialog.Close>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPreFlightModal(false)}
-                aria-label="Close Pre-Flight Check"
-                className="p-1 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {missingTopicHooks.length > 0 && (
-              <div className="space-y-2">
-                <span className="text-xs font-medium text-[#A1A1AA] block">
-                  Areas still unaddressed
-                </span>
-                <ul className="space-y-1.5">
-                  {missingTopicHooks.map((hook, idx) => (
-                    <li
-                      key={`${hook}-${idx}`}
-                      className="flex items-center gap-2 text-xs text-[#FAFAFA] bg-[#18181B] border border-[#27272A] px-3 py-2 rounded-xl"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                      <span>{hook}</span>
-                    </li>
-                  ))}
-                </ul>
+              {missingTopicHooks.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-[var(--ink-secondary)] block">
+                    Areas still unaddressed
+                  </span>
+                  <ul className="space-y-1.5">
+                    {missingTopicHooks.map((hook, idx) => (
+                      <li
+                        key={`${hook}-${idx}`}
+                        className="flex items-center gap-2 text-xs text-[var(--ink-primary)] bg-[var(--surface-well)] border border-[var(--border-hairline)] px-3 py-2 rounded-xl"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--oil-ochre)] shrink-0" />
+                        <span>{hook}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {flaggedTension && (
+                <div className="flex items-start gap-2.5 p-3 bg-[var(--oil-ochre-wash)] border border-[var(--oil-ochre-border)] rounded-xl text-xs text-[var(--oil-ochre)]">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{flaggedTension}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isNudging}
+                  onClick={() => void handleKeepTeaching()}
+                  className="flex-1 btn-brush flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold disabled:opacity-60"
+                >
+                  {isNudging ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>Keep Teaching</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isNudging || isEvaluating}
+                  onClick={() => void handleEvaluate()}
+                  className="flex-1 btn-ink flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium"
+                >
+                  <span>End Session & Reveal Debrief</span>
+                </button>
               </div>
-            )}
-
-            {flaggedTension && (
-              <div className="flex items-start gap-2.5 p-3 bg-[#F59E0B]/10 border border-[#F59E0B]/30 rounded-xl text-xs text-[#F59E0B]">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{flaggedTension}</span>
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={isNudging}
-                onClick={() => void handleKeepTeaching()}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow transition-all active:scale-[0.98] disabled:opacity-60"
-              >
-                {isNudging ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                <span>Keep Teaching</span>
-              </button>
-              <button
-                type="button"
-                disabled={isNudging || isEvaluating}
-                onClick={() => void handleEvaluate()}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-xs font-medium transition-colors active:scale-[0.98]"
-              >
-                <span>End Session & Reveal Debrief</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

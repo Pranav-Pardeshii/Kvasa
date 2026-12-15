@@ -7,6 +7,7 @@ interface StudentBrainMeterProps {
   totalPillars?: number;
   readyToVerify?: boolean;
   onEvaluateClick?: () => void;
+  compact?: boolean;
 }
 
 interface StageConfig {
@@ -24,7 +25,8 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 1",
     nonSpoilerLabel: "Listening",
     description: "Unfamiliar with the core concepts. Needs plain, jargon-free analogies.",
-    badgeClass: "bg-[#18181B] text-[#A1A1AA] border-[#27272A]",
+    badgeClass:
+      "bg-[var(--surface-well)] text-[var(--ink-secondary)] border-[var(--border-hairline)]",
     icon: HelpCircle,
   },
   grasping_basics: {
@@ -32,7 +34,8 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 2",
     nonSpoilerLabel: "Grasping Basics",
     description: "Understands the broad metaphor. Looking for how the pieces connect.",
-    badgeClass: "bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/40",
+    badgeClass:
+      "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)] border-[var(--oil-ochre-border)]",
     icon: Lightbulb,
   },
   probing_mechanisms: {
@@ -40,7 +43,8 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 3",
     nonSpoilerLabel: "Probing Mechanisms",
     description: "Probing causal chains, edge cases, and failure modes under the hood.",
-    badgeClass: "bg-[#18181B] text-[#FAFAFA] border-[#3F3F46]",
+    badgeClass:
+      "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)] border-[var(--oil-ochre-border)]",
     icon: Cpu,
   },
   ready_for_evaluation: {
@@ -48,7 +52,8 @@ const STAGE_CONFIG: Record<ComprehensionStageType, StageConfig> = {
     shortLabel: "Stage 4",
     nonSpoilerLabel: "Ready to Verify",
     description: "Core mechanisms and boundary stress-tests verified. Ready for debrief.",
-    badgeClass: "bg-[#10B981]/15 text-[#10B981] border-[#10B981]/40",
+    badgeClass:
+      "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]",
     icon: CheckCircle2,
   },
 };
@@ -66,6 +71,7 @@ export function StudentBrainMeter({
   totalPillars = 0,
   readyToVerify = false,
   onEvaluateClick,
+  compact = false,
 }: StudentBrainMeterProps) {
   const current = STAGE_CONFIG[stage] ?? STAGE_CONFIG.confused;
   const isPillarMode = totalPillars > 0;
@@ -75,7 +81,7 @@ export function StudentBrainMeter({
   const currentIdx = ORDERED_STAGES.indexOf(stage);
 
   const statusBadgeClass = isReady
-    ? "bg-[#10B981]/15 text-[#10B981] border-[#10B981]/40"
+    ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
     : current.badgeClass;
   const statusLabel = isPillarMode
     ? isReady
@@ -88,14 +94,18 @@ export function StudentBrainMeter({
 
   return (
     <div
-      className="px-4 py-3 bg-[#121215] border border-[#27272A] rounded-2xl flex flex-col gap-2.5 shadow-sm font-sans"
+      className={
+        compact
+          ? "py-2 flex flex-col gap-2 font-sans"
+          : "sketch-box px-4 py-3 flex flex-col gap-2.5 font-sans"
+      }
       role="region"
       aria-label="Student Brain Meter"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`w-7 h-7 rounded-lg flex items-center justify-center border shrink-0 ${statusBadgeClass}`}
+            className={`${compact ? "w-6 h-6" : "w-7 h-7"} rounded-lg flex items-center justify-center border shrink-0 ${statusBadgeClass}`}
             aria-hidden="true"
           >
             <IconComponent className="w-3.5 h-3.5" />
@@ -103,40 +113,44 @@ export function StudentBrainMeter({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               {isPillarMode ? (
-                <span className="text-xs text-[#A1A1AA]">
-                  <span className="font-mono font-semibold text-[#FAFAFA]">
+                <span className="text-xs text-[var(--ink-secondary)]">
+                  <span className="font-mono font-semibold text-[var(--ink-primary)]">
                     {coveredPillarsCount} / {totalPillars}
                   </span>{" "}
                   Core Mechanisms Solid
                 </span>
               ) : (
-                <span className="text-xs font-medium text-[#A1A1AA]">Student Comprehension</span>
+                <span className="text-xs font-medium text-[var(--ink-secondary)]">
+                  Student Comprehension
+                </span>
               )}
               <span
-                className={`px-2 py-0.5 text-[11px] font-semibold rounded-md border ${statusBadgeClass}`}
+                className={`calm-stage-stamp px-2.5 py-0.5 font-serif text-xs font-semibold leading-none rounded-[10px_4px_11px_5px/5px_10px_4px_10px] border ${statusBadgeClass}`}
               >
                 {statusLabel}
               </span>
             </div>
-            <p className="text-xs text-[#A1A1AA] mt-0.5 truncate max-w-sm sm:max-w-md">
-              {statusDescription}
-            </p>
+            {!compact && (
+              <p className="font-serif text-xs text-[var(--ink-secondary)] mt-0.5 truncate max-w-sm sm:max-w-md">
+                {statusDescription}
+              </p>
+            )}
           </div>
         </div>
 
-        {isReady && onEvaluateClick && (
+        {!compact && isReady && onEvaluateClick && (
           <button
             type="button"
             onClick={onEvaluateClick}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl shadow transition-all active:scale-[0.98] shrink-0"
+            className="btn-brush text-sm py-1.5 px-3.5 shrink-0"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Finish & Verify</span>
+            <span>Finish &amp; Verify</span>
           </button>
         )}
       </div>
 
-      {/* Blind Segmented Progress Bar: dynamic pillars if totalPillars > 0, fallback 4-stage otherwise */}
+      {/* Calm Brushed Progress Dashes */}
       {isPillarMode ? (
         <div
           className="grid gap-2 pt-0.5"
@@ -147,8 +161,10 @@ export function StudentBrainMeter({
             return (
               <div
                 key={idx}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  isCovered ? "bg-[#10B981]" : "bg-[#27272A]"
+                className={`h-[7px] rounded-[40%_60%_45%_55%/70%_40%_60%_30%] transition-all duration-300 ${
+                  isCovered
+                    ? "bg-[var(--oil-viridian)]"
+                    : "bg-[var(--surface-well)] border border-[var(--border-faint)]"
                 }`}
               />
             );
@@ -159,19 +175,16 @@ export function StudentBrainMeter({
           {ORDERED_STAGES.map((s, idx) => {
             const isCompleted = idx < currentIdx;
             const isCurrent = idx === currentIdx;
-            const barColor = isCompleted || isCurrent ? "bg-[#10B981]" : "bg-[#27272A]";
+            const barColor =
+              isCompleted || isCurrent
+                ? "bg-[var(--oil-viridian)]"
+                : "bg-[var(--surface-well)] border border-[var(--border-faint)]";
 
             return (
-              <div key={s} className="space-y-1">
-                <div className={`h-1.5 rounded-full transition-all duration-300 ${barColor}`} />
-                <span
-                  className={`block text-[10px] font-mono text-center truncate ${
-                    isCurrent ? "text-[#FAFAFA] font-semibold" : "text-[#71717A]"
-                  }`}
-                >
-                  {STAGE_CONFIG[s].shortLabel}
-                </span>
-              </div>
+              <div
+                key={s}
+                className={`h-[7px] rounded-[40%_60%_45%_55%/70%_40%_60%_30%] transition-all duration-300 ${barColor}`}
+              />
             );
           })}
         </div>

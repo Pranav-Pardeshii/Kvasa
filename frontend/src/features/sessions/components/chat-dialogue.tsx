@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { motion } from "motion/react";
 import { AlertCircle, GraduationCap, Loader2, Mic, User } from "lucide-react";
 
 import type { SessionTurn } from "../api/sessions-api";
@@ -28,30 +29,37 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
         const hasFlaggedJargon = Boolean(turn.flagged_jargon && turn.flagged_jargon.length > 0);
 
         return (
-          <div
+          <motion.div
             key={turn.id}
-            className={`flex flex-col gap-2 ${isStudent ? "items-start" : "items-end"}`}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className={`flex flex-col gap-1.5 ${isStudent ? "items-start" : "items-end"}`}
           >
             {/* Turn Header */}
-            <div className="flex items-center gap-2 text-xs text-[#71717A] px-1 font-mono">
+            <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] px-1">
               {isStudent ? (
                 <>
-                  <div className="w-5 h-5 rounded-full bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]">
-                    <GraduationCap className="w-3 h-3" />
+                  <div className="w-6 h-6 rounded-full bg-[var(--oil-viridian-wash)] border border-[var(--oil-viridian-border)] flex items-center justify-center text-[var(--oil-viridian)]">
+                    <GraduationCap className="w-3.5 h-3.5" />
                   </div>
-                  <span className="font-semibold text-[#FAFAFA] font-sans">Student</span>
+                  <span className="font-serif text-sm font-semibold text-[var(--ink-primary)] leading-none">
+                    Student
+                  </span>
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-[#FAFAFA] font-sans">Teacher (You)</span>
                   {turn.input_mode === "voice" && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono bg-[#18181B] border border-[#27272A] text-[#A1A1AA] rounded">
-                      <Mic className="w-2.5 h-2.5 text-[#10B981]" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono bg-[var(--surface-well)] border border-[var(--border-faint)] text-[var(--ink-secondary)] rounded-md">
+                      <Mic className="w-2.5 h-2.5 text-[var(--oil-primary)]" />
                       <span>Voice</span>
                     </span>
                   )}
-                  <div className="w-5 h-5 rounded-full bg-[#18181B] border border-[#27272A] flex items-center justify-center text-[#A1A1AA]">
-                    <User className="w-3 h-3" />
+                  <span className="font-serif text-sm font-semibold text-[var(--ink-primary)] leading-none">
+                    Teacher (You)
+                  </span>
+                  <div className="w-6 h-6 rounded-full bg-[var(--oil-primary-wash)] border border-[var(--oil-primary-border)] flex items-center justify-center text-[var(--oil-primary)]">
+                    <User className="w-3.5 h-3.5" />
                   </div>
                 </>
               )}
@@ -59,23 +67,22 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
 
             {/* Bubble */}
             <div
-              className={`max-w-[88%] md:max-w-[78%] rounded-2xl p-4 shadow-sm text-sm leading-relaxed ${
-                isStudent
-                  ? "bg-[#121215] border border-[#27272A] text-[#FAFAFA] rounded-tl-sm"
-                  : "bg-[#18181B] border border-[#27272A] text-[#FAFAFA] rounded-tr-sm"
+              className={`min-w-[4.5rem] max-w-[88%] md:max-w-[78%] px-4 py-3 font-serif text-[16px] leading-relaxed text-[var(--ink-primary)] ${
+                isStudent ? "sketch-box" : "sketch-box-alt"
               }`}
+              style={!isStudent ? { background: "var(--surface-well)" } : undefined}
             >
-              {/* Flagged Jargon Callout Chips (Coral #F43F5E) */}
+              {/* Flagged Jargon Callout Chips (Burnt Sienna dashed) */}
               {isStudent && hasFlaggedJargon && (
-                <div className="mb-3 space-y-1.5" role="alert">
+                <div className="mb-3 space-y-1.5 font-sans" role="alert">
                   <div className="flex flex-wrap gap-1.5">
                     {turn.flagged_jargon.map((word) => (
                       <span
                         key={word}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#F43F5E] font-mono text-xs rounded-md font-medium"
+                        className="pigment-tag bg-[var(--oil-sienna-wash)] text-[var(--oil-sienna)] border-dashed border-[var(--oil-sienna)] text-sm"
                       >
                         <AlertCircle className="w-3 h-3 shrink-0" />
-                        <span>Flagged Jargon: "{word}"</span>
+                        <span>Flagged Jargon: &ldquo;{word}&rdquo;</span>
                       </span>
                     ))}
                   </div>
@@ -84,19 +91,21 @@ export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps)
 
               <p className="whitespace-pre-wrap">{turn.content}</p>
             </div>
-          </div>
+          </motion.div>
         );
       })}
 
       {/* Generating / Thinking Indicator */}
       {isGenerating && (
         <div className="flex items-start gap-2.5">
-          <div className="w-5 h-5 rounded-full bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]">
-            <GraduationCap className="w-3 h-3" />
+          <div className="w-6 h-6 rounded-full bg-[var(--oil-primary-wash)] border border-[var(--oil-primary-border)] flex items-center justify-center text-[var(--oil-primary)] shrink-0 mt-1">
+            <GraduationCap className="w-3.5 h-3.5" />
           </div>
-          <div className="p-3.5 bg-[#121215] border border-[#27272A] rounded-2xl rounded-tl-sm flex items-center gap-2.5 text-xs text-[#A1A1AA] font-sans">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
-            <span>Student AI is formulating a Socratic response...</span>
+          <div className="px-4 py-3 rounded-[14px_6px_16px_8px] border-[1.5px] border-dashed border-[var(--border-hairline)] bg-[var(--surface-card)] flex items-center gap-2.5">
+            <Loader2 className="w-4 h-4 animate-spin text-[var(--oil-primary)] shrink-0" />
+            <span className="font-serif italic text-sm text-[var(--ink-secondary)] leading-none">
+              Student AI is formulating a Socratic response...
+            </span>
           </div>
         </div>
       )}
