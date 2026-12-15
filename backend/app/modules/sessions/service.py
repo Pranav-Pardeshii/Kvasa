@@ -99,6 +99,40 @@ def _compute_missing_topic_hooks(
     return missing
 
 
+_VALID_NODE_STATUSES: frozenset[str] = frozenset(
+    {"misaligned", "forming", "grounded", "synthesized"}
+)
+
+
+def _resolve_completed_node_status(
+    teaching_session: TeachingSession,
+    verdicts: list[PillarVerdictResponse] | None = None,
+) -> NodeEpistemicStatus:
+    """Return persisted node_status when present, falling back for legacy rows."""
+    if teaching_session.node_status in _VALID_NODE_STATUSES:
+        return cast(NodeEpistemicStatus, teaching_session.node_status)
+
+    resolved_verdicts = (
+        verdicts
+        if verdicts is not None
+        else [
+            PillarVerdictResponse.model_validate(_normalize_pillar_verdict(v))
+            for v in (teaching_session.pillar_verdicts or [])
+        ]
+    )
+    verified_indices = [
+        v.pillar_index for v in resolved_verdicts if v.status in ("solid", "previously_verified")
+    ]
+    return determine_node_status(
+        verified_pillar_indices=verified_indices,
+        total_pillars=teaching_session.total_pillars,
+        misconception_caught=teaching_session.misconception_caught,
+        unresolved_jargon=list(teaching_session.unresolved_jargon or []),
+        stress_test_passed=teaching_session.stress_test_passed,
+        has_synthesized_bridge=bool(teaching_session.referenced_prior_node_ids),
+    )
+
+
 class SessionService:
     def __init__(
         self,
@@ -296,17 +330,7 @@ class SessionService:
         ]
         node_status: NodeEpistemicStatus | None = None
         if teaching_session.status == "completed":
-            verified_indices = [
-                v.pillar_index for v in verdicts if v.status in ("solid", "previously_verified")
-            ]
-            node_status = determine_node_status(
-                verified_pillar_indices=verified_indices,
-                total_pillars=teaching_session.total_pillars,
-                misconception_caught=teaching_session.misconception_caught,
-                unresolved_jargon=list(teaching_session.unresolved_jargon or []),
-                stress_test_passed=teaching_session.stress_test_passed,
-                has_synthesized_bridge=bool(teaching_session.referenced_prior_node_ids),
-            )
+            node_status = _resolve_completed_node_status(teaching_session, verdicts=verdicts)
 
         return SessionDetailResponse(
             id=teaching_session.id,
@@ -375,6 +399,7 @@ class SessionService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Session has reached the maximum turn budget.",
             )
+        expected_max_order = turns[-1].turn_order if turns else 0
 
         source_context = await get_source_for_session(
             self.session, teaching_session.source_id, owner_subject
@@ -430,7 +455,11 @@ class SessionService:
                 detail=err.message,
             ) from err
 
-        current_max_order = turns[-1].turn_order if turns else 0
+        locked_session, current_max_order = await self._lock_active_session_for_turn_write(
+            session_id=session_id,
+            owner_subject=owner_subject,
+            expected_max_order=expected_max_order,
+        )
         student_turn = SessionTurn(
             session_id=session_id,
             role="student",
@@ -445,11 +474,43 @@ class SessionService:
 
         return NudgeResponse(
             student_turn=SessionTurnResponse.model_validate(student_turn),
-            ready_to_verify=teaching_session.ready_to_verify,
+            ready_to_verify=locked_session.ready_to_verify,
             missing_topic_hooks=missing_hooks,
             flagged_tension=flagged_tension,
             can_continue_in_session=user_turn_count < max_turns,
         )
+
+    async def _lock_active_session_for_turn_write(
+        self,
+        *,
+        session_id: UUID,
+        owner_subject: str,
+        expected_max_order: int,
+    ) -> tuple[TeachingSession, int]:
+        """Acquire FOR UPDATE lock on session and verify active status and turn order."""
+        locked_session = await self.repository.get_session_for_owner_for_update(
+            session_id, owner_subject
+        )
+        if locked_session is None:
+            await self.session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Teaching session was not found.",
+            )
+        if locked_session.status != "active":
+            await self.session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Teaching session is no longer active.",
+            )
+        current_max_order = await self.repository.get_max_turn_order(session_id)
+        if current_max_order != expected_max_order:
+            await self.session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Another turn was submitted concurrently. Please retry.",
+            )
+        return locked_session, current_max_order
 
     async def evaluate_session(
         self, owner_subject: str, session_id: UUID
@@ -476,17 +537,7 @@ class SessionService:
                 PillarVerdictResponse.model_validate(_normalize_pillar_verdict(v))
                 for v in (teaching_session.pillar_verdicts or [])
             ]
-            verified_indices = [
-                v.pillar_index for v in verdicts if v.status in ("solid", "previously_verified")
-            ]
-            node_status = determine_node_status(
-                verified_pillar_indices=verified_indices,
-                total_pillars=teaching_session.total_pillars,
-                misconception_caught=teaching_session.misconception_caught,
-                unresolved_jargon=list(teaching_session.unresolved_jargon or []),
-                stress_test_passed=teaching_session.stress_test_passed,
-                has_synthesized_bridge=bool(teaching_session.referenced_prior_node_ids),
-            )
+            node_status = _resolve_completed_node_status(teaching_session, verdicts=verdicts)
             return SessionEvaluationResponse(
                 session_id=teaching_session.id,
                 source_id=teaching_session.source_id,
@@ -504,12 +555,6 @@ class SessionService:
                 pillar_verdicts=verdicts,
                 referenced_prior_node_ids=list(teaching_session.referenced_prior_node_ids or []),
                 vault_telemetry=telemetry_resp,
-            )
-
-        if teaching_session.status == "evaluating":
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Session evaluation is already in progress.",
             )
 
         rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
@@ -534,7 +579,9 @@ class SessionService:
         session_source_id = teaching_session.source_id
         matched_prior_nodes = list(teaching_session.matched_prior_nodes or [])
 
-        acquired = await self.repository.try_begin_evaluation(session_id, owner_subject)
+        acquired = await self.repository.try_begin_evaluation(
+            session_id, owner_subject, stale_after_seconds=120
+        )
         if not acquired:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -543,6 +590,7 @@ class SessionService:
 
         # Commit evaluating status so concurrent requests see status == "evaluating"
         await self.session.commit()
+        self.session.expire(teaching_session)
 
         turns_data: list[dict[str, Any]] = [
             {"role": t.role, "content": t.content, "flagged_jargon": t.flagged_jargon}
@@ -563,14 +611,14 @@ class SessionService:
             )
 
             prior_set: set[int] = set(prior_verified_indices)
-            session_solid_set: set[int] = {
+            verified_set: set[int] = {
                 int(v.pillar_index)
                 for v in evaluation.pillar_verdicts
                 if v.status in ("solid", "previously_verified")
             }
-            newly_verified_set = session_solid_set - prior_set
+            newly_verified_set = verified_set - prior_set
             newly_verified_count = len(newly_verified_set)
-            all_verified_set = prior_set | session_solid_set
+            verified_indices = sorted(verified_set)
             total_pillars = len(rubric.core_concepts)
 
             verified_points = [
@@ -589,7 +637,7 @@ class SessionService:
                 session_id=session_id,
                 concept_name=rubric.title,
                 domain=rubric.domain,
-                verified_pillar_indices=sorted(all_verified_set),
+                verified_pillar_indices=verified_indices,
                 total_pillars=total_pillars,
                 misconception_caught=evaluation.misconception_caught,
                 unresolved_jargon=evaluation.unresolved_jargon,
@@ -609,6 +657,8 @@ class SessionService:
                 )
 
             teaching_session.status = "completed"
+            teaching_session.node_status = node_status
+            teaching_session.evaluating_started_at = None
             teaching_session.feedback_summary = evaluation.debrief_summary
             teaching_session.misconception_caught = evaluation.misconception_caught
             teaching_session.unresolved_jargon = evaluation.unresolved_jargon
@@ -617,25 +667,36 @@ class SessionService:
             teaching_session.evaluated_at = evaluated_at
             teaching_session.total_pillars = total_pillars
             teaching_session.pillar_verdicts = [v.model_dump() for v in evaluation.pillar_verdicts]
-            teaching_session.covered_pillar_indices = sorted(all_verified_set)
+            teaching_session.covered_pillar_indices = verified_indices
 
             await self.session.commit()
 
-        except Exception as exc:
-            await self.session.rollback()
+        except BaseException as exc:
+            try:
+                await self.session.rollback()
+            except Exception as rollback_err:
+                logger.warning("Rollback failed during evaluation recovery: %s", rollback_err)
             try:
                 await self.session.execute(
                     update(TeachingSession)
                     .where(
                         TeachingSession.id == session_id,
                         TeachingSession.owner_subject == owner_subject,
+                        TeachingSession.status == "evaluating",
                     )
-                    .values(status="active", updated_at=datetime.now(UTC))
+                    .values(
+                        status="active",
+                        evaluating_started_at=None,
+                        updated_at=datetime.now(UTC),
+                    )
                 )
                 await self.session.commit()
             except Exception as recovery_err:
                 logger.error("Failed to recover session status to active: %s", recovery_err)
-                await self.session.rollback()
+                try:
+                    await self.session.rollback()
+                except Exception:
+                    pass
 
             if isinstance(exc, HTTPException):
                 raise exc
@@ -644,10 +705,12 @@ class SessionService:
                     status_code=exc.status_code,
                     detail=exc.message,
                 ) from exc
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to complete session evaluation.",
-            ) from exc
+            if isinstance(exc, Exception):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to complete session evaluation.",
+                ) from exc
+            raise
 
         telemetry_resp = await self.get_vault_telemetry(owner_subject)
         verdicts_resp = [
@@ -702,22 +765,7 @@ class SessionService:
         for r in page_rows:
             node_status: NodeEpistemicStatus | None = None
             if r.status == "completed":
-                normalized_verdicts = [
-                    _normalize_pillar_verdict(v) for v in (r.pillar_verdicts or [])
-                ]
-                verified_indices = [
-                    int(v["pillar_index"])
-                    for v in normalized_verdicts
-                    if v.get("status") in ("solid", "previously_verified")
-                ]
-                node_status = determine_node_status(
-                    verified_pillar_indices=verified_indices,
-                    total_pillars=r.total_pillars,
-                    misconception_caught=r.misconception_caught,
-                    unresolved_jargon=list(r.unresolved_jargon or []),
-                    stress_test_passed=r.stress_test_passed,
-                    has_synthesized_bridge=bool(r.referenced_prior_node_ids),
-                )
+                node_status = _resolve_completed_node_status(r)
             items.append(
                 SessionResponse(
                     id=r.id,
@@ -781,9 +829,10 @@ class SessionService:
         pillars = rubric.core_concepts if rubric else []
         topic_hooks = rubric.topic_hooks if rubric else []
         common_misconceptions = rubric.common_misconceptions if rubric else []
-        if teaching_session.total_pillars == 0 and pillars:
-            teaching_session.total_pillars = len(pillars)
         total_pillars = len(pillars)
+        effective_total_pillars = (
+            total_pillars if total_pillars > 0 else teaching_session.total_pillars
+        )
 
         node_progress = await get_node_verification_progress(
             self.session, owner_subject, teaching_session.source_id, core_concepts=pillars
@@ -795,13 +844,22 @@ class SessionService:
         )
 
         turns = await self.repository.list_turns_for_session(session_id)
+        existing_user_turns = sum(1 for t in turns if t.role == "user")
+        max_user_turns = _compute_max_user_turns(effective_total_pillars)
+        if existing_user_turns >= max_user_turns:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Session has reached the maximum turn budget.",
+            )
+
+        expected_max_order = turns[-1].turn_order if turns else 0
         history: list[dict[str, str]] = [{"role": t.role, "content": t.content} for t in turns]
         transcript_so_far: list[dict[str, Any]] = [
             {"role": t.role, "content": t.content} for t in turns
         ] + [{"role": "user", "content": clean_content}]
 
-        user_turn_count = sum(1 for t in turns if t.role == "user") + 1
-        max_user_turns = _compute_max_user_turns(total_pillars)
+        user_turn_count = existing_user_turns + 1
+        prior_stress_test_passed = bool(teaching_session.stress_test_passed)
 
         state_blob = dict(teaching_session.pillar_states or {})
         existing_pillar_map = cast(dict[str, str], dict(state_blob.get("pillars", {})))
@@ -861,7 +919,7 @@ class SessionService:
                     )
 
             effective_stress_test_passed = bool(
-                teaching_session.stress_test_passed or director.stress_test_passed
+                prior_stress_test_passed or director.stress_test_passed
             )
 
             next_directive = director.next_directive
@@ -993,7 +1051,11 @@ class SessionService:
             if merged_pillar_map.get(str(i)) in ("solid", "previously_verified")
         ]
 
-        current_max_order = turns[-1].turn_order if turns else 0
+        locked_session, current_max_order = await self._lock_active_session_for_turn_write(
+            session_id=session_id,
+            owner_subject=owner_subject,
+            expected_max_order=expected_max_order,
+        )
 
         user_turn = SessionTurn(
             session_id=session_id,
@@ -1015,16 +1077,18 @@ class SessionService:
         )
         await self.repository.create_turn(student_turn)
 
-        teaching_session.pillar_states = {
+        if locked_session.total_pillars == 0 and total_pillars > 0:
+            locked_session.total_pillars = total_pillars
+        locked_session.pillar_states = {
             "pillars": merged_pillar_map,
             "pillar_probe_counts": probe_counts,
             "analogy_asked": analogy_asked,
             "flagged_tension": flagged_tension,
         }
-        teaching_session.covered_pillar_indices = covered_indices
-        teaching_session.stress_test_passed = effective_stress_test_passed
-        teaching_session.ready_to_verify = ready_to_verify
-        teaching_session.comprehension_stage = final_stage
+        locked_session.covered_pillar_indices = covered_indices
+        locked_session.stress_test_passed = effective_stress_test_passed
+        locked_session.ready_to_verify = ready_to_verify
+        locked_session.comprehension_stage = final_stage
 
         await self.session.commit()
         await self.session.refresh(user_turn)
@@ -1033,9 +1097,9 @@ class SessionService:
         return TurnExchangeResponse(
             user_turn=SessionTurnResponse.model_validate(user_turn),
             student_turn=SessionTurnResponse.model_validate(student_turn),
-            comprehension_stage=teaching_session.comprehension_stage,
+            comprehension_stage=locked_session.comprehension_stage,
             covered_pillars_count=len(covered_indices),
-            total_pillars=teaching_session.total_pillars,
+            total_pillars=locked_session.total_pillars,
             ready_to_verify=ready_to_verify,
             missing_topic_hooks=missing_hooks,
             flagged_tension=flagged_tension,
