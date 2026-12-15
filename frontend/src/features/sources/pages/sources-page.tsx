@@ -2,7 +2,15 @@ import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { Feather, Loader2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Feather, Loader2, RotateCcw, X } from "lucide-react";
+import {
+  Outlet,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from "react-router";
 
 import { AuthPanel } from "../../auth/auth-panel";
 import { useAuth } from "../../auth/auth-provider";
@@ -14,6 +22,7 @@ import {
   getSession,
   getVaultTelemetry,
   type TeachingSessionDetail,
+  type VaultTelemetryResponse,
 } from "../../sessions/api/sessions-api";
 import { SessionHistory } from "../../sessions/components/session-history";
 import { TeachingStudio } from "../../sessions/pages/teaching-studio";
@@ -37,35 +46,52 @@ import { SourceIngestForm } from "../components/source-ingest-form";
 
 const PAGE_SIZE = 20;
 
+const VALID_GRAPH_STATUSES = new Set<ConceptNodeStatus>([
+  "synthesized",
+  "grounded",
+  "forming",
+  "misaligned",
+]);
+
+interface ShellOutletContext {
+  openIngestModal: () => void;
+  telemetry: VaultTelemetryResponse | undefined;
+}
+
+function getActiveTabFromPath(pathname: string): {
+  activeTab: WorkspaceTab;
+  inFocusedView: boolean;
+} {
+  if (pathname.startsWith("/library")) {
+    return { activeTab: "my-sources", inFocusedView: false };
+  }
+  if (pathname.startsWith("/graph")) {
+    return { activeTab: "knowledge-graph", inFocusedView: false };
+  }
+  if (pathname.startsWith("/history")) {
+    return { activeTab: "session-history", inFocusedView: false };
+  }
+  if (pathname.startsWith("/read/") || pathname.startsWith("/studio/")) {
+    return { activeTab: "curated", inFocusedView: true };
+  }
+  return { activeTab: "curated", inFocusedView: false };
+}
+
+function toError(err: unknown, fallback: string): Error | null {
+  if (!err) return null;
+  return err instanceof Error ? err : new Error(fallback);
+}
+
 export function SourcesPage() {
   const { configured, loading, session, signOut } = useAuth();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("curated");
   const [showIngestModal, setShowIngestModal] = useState(false);
-  const [graphStatusFilter, setGraphStatusFilter] = useState<ConceptNodeStatus | "all">("all");
-  const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
-  const [readingArticle, setReadingArticle] = useState<CuratedSource | SourceDetail | null>(null);
-  const [readingLoading, setReadingLoading] = useState(false);
-  const [activeSession, setActiveSession] = useState<TeachingSessionDetail | null>(null);
-  const [teachingLoading, setTeachingLoading] = useState(false);
-  const [teachingError, setTeachingError] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
 
   const token = session?.access_token ?? "";
   const userId = session?.user.id ?? "";
-
-  const curatedQuery = useQuery({
-    queryKey: ["curated_sources", selectedDomain],
-    queryFn: () => listCuratedSources(token, selectedDomain === "all" ? undefined : selectedDomain),
-    enabled: Boolean(token),
-  });
-
-  const mySourcesQuery = useQuery({
-    queryKey: ["my_sources", userId, offset],
-    queryFn: () => listUserSources(token, offset, PAGE_SIZE),
-    enabled: Boolean(token),
-  });
 
   const telemetryQuery = useQuery({
     queryKey: ["vault_telemetry", userId],
@@ -80,69 +106,13 @@ export function SourcesPage() {
       await queryClient.invalidateQueries({ queryKey: ["my_sources", userId] });
       try {
         const detail = await getSourceDetail(token, createdSource.id);
-        setReadingArticle(detail);
+        queryClient.setQueryData(["source_detail", createdSource.id], detail);
+        navigate(`/read/${createdSource.id}`);
       } catch {
-        setActiveTab("my-sources");
+        navigate("/library");
       }
     },
   });
-
-  const deleteMutation = useMutation({
-    mutationFn: (sourceId: string) => deleteSource(token, sourceId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["my_sources", userId] });
-    },
-  });
-
-  const handleOpenSourceDetail = async (source: Source | CuratedSource) => {
-    setReadingLoading(true);
-    setTeachingError(null);
-    try {
-      if ("content_markdown" in source) {
-        setReadingArticle(source);
-      } else {
-        const detail = await getSourceDetail(token, source.id);
-        setReadingArticle(detail);
-      }
-    } catch (err: unknown) {
-      setTeachingError(err instanceof Error ? err.message : "Failed to open source reader.");
-    } finally {
-      setReadingLoading(false);
-    }
-  };
-
-  const handleReReadSourceId = async (sourceId: string) => {
-    if (!token) return;
-    setReadingLoading(true);
-    setActiveSession(null);
-    try {
-      const detail = await getSourceDetail(token, sourceId);
-      setReadingArticle(detail);
-    } catch (err: unknown) {
-      setTeachingError(err instanceof Error ? err.message : "Failed to open source reader.");
-    } finally {
-      setReadingLoading(false);
-    }
-  };
-
-  const handleStartTeachingSourceId = async (sourceId: string) => {
-    if (!token) return;
-    setTeachingLoading(true);
-    setTeachingError(null);
-    try {
-      const sessionDetail = await createSession(token, sourceId, { resumeActive: true });
-      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-      setActiveSession(sessionDetail);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to start teaching session.";
-      setTeachingError(msg);
-    } finally {
-      setTeachingLoading(false);
-    }
-  };
-
-  const handleStartTeaching = (article: CuratedSource | SourceDetail) =>
-    handleStartTeachingSourceId(article.id);
 
   if (!configured) {
     return (
@@ -201,29 +171,38 @@ export function SourcesPage() {
     );
   }
 
+  const { activeTab, inFocusedView } = getActiveTabFromPath(location.pathname);
+
   const handleSelectWorkspaceTab = (tab: WorkspaceTab) => {
-    setActiveSession(null);
-    setReadingArticle(null);
-    if (tab === "knowledge-graph") {
-      setGraphStatusFilter("all");
+    switch (tab) {
+      case "my-sources":
+        navigate("/library");
+        break;
+      case "knowledge-graph":
+        navigate("/graph");
+        break;
+      case "session-history":
+        navigate("/history");
+        break;
+      case "curated":
+      default:
+        navigate("/feed");
+        break;
     }
-    setActiveTab(tab);
   };
 
   const handleBrandClick = () => {
-    setActiveSession(null);
-    setReadingArticle(null);
-    setActiveTab("curated");
+    navigate("/feed");
   };
 
   const handleNavigateFormingGraph = () => {
-    setActiveSession(null);
-    setReadingArticle(null);
-    setGraphStatusFilter("forming");
-    setActiveTab("knowledge-graph");
+    navigate("/graph?status=forming");
   };
 
-  const inFocusedView = Boolean(activeSession || readingArticle);
+  const openIngestModal = () => {
+    ingestMutation.reset();
+    setShowIngestModal(true);
+  };
 
   return (
     <div className="min-h-screen flex flex-col font-sans text-[var(--ink-primary)]">
@@ -238,117 +217,14 @@ export function SourcesPage() {
         onSignOut={signOut}
       />
 
-      {activeSession ? (
-        <div className="pb-20 md:pb-0">
-          <TeachingStudio
-            initialSession={activeSession}
-            onBack={() => setActiveSession(null)}
-            onViewInGraph={() => {
-              setActiveSession(null);
-              setGraphStatusFilter("all");
-              setActiveTab("knowledge-graph");
-            }}
-            onReReadSource={(sourceId) => void handleReReadSourceId(sourceId)}
-            vaultTelemetry={telemetryQuery.data}
-            onEvaluate={() => {
-              void queryClient.invalidateQueries({ queryKey: ["vault_telemetry"] });
-              void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
-              void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-            }}
-            onProfileRefresh={() => {
-              void queryClient.invalidateQueries({ queryKey: ["vault_telemetry"] });
-              void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
-              void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
-            }}
-          />
-        </div>
-      ) : readingArticle ? (
-        <main className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
-          <div className="max-w-4xl mx-auto">
-            <EditorialReader
-              article={readingArticle}
-              onBack={() => setReadingArticle(null)}
-              onStartTeaching={handleStartTeaching}
-            />
-          </div>
-        </main>
-      ) : (
-        <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 md:pb-8">
-          {teachingError && (
-            <div
-              role="alert"
-              className="mb-4 flex items-center gap-2 p-3.5 bg-[var(--oil-sienna-wash)] border border-[var(--oil-sienna-border)] rounded-xl text-[var(--oil-sienna)] text-xs"
-            >
-              <span>{teachingError}</span>
-            </div>
-          )}
-
-          {(readingLoading || teachingLoading) && (
-            <div className="mb-4 flex items-center gap-2 px-4 py-2 sketch-box text-xs text-[var(--oil-primary)] animate-pulse">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>
-                {teachingLoading ? "Launching Teaching Studio..." : "Opening article in reader..."}
-              </span>
-            </div>
-          )}
-
-          {activeTab === "curated" && (
-            <CuratedFeed
-              articles={curatedQuery.data ?? []}
-              loading={curatedQuery.isPending}
-              selectedDomain={selectedDomain}
-              onDomainChange={setSelectedDomain}
-              onSelectArticle={handleOpenSourceDetail}
-            />
-          )}
-
-          {activeTab === "my-sources" && (
-            <MySources
-              sourceList={mySourcesQuery.data}
-              loading={mySourcesQuery.isPending}
-              onSelectSource={handleOpenSourceDetail}
-              onDeleteSource={async (sourceId) => {
-                await deleteMutation.mutateAsync(sourceId);
-              }}
-              onNavigateIngest={() => {
-                ingestMutation.reset();
-                setShowIngestModal(true);
-              }}
-              offset={offset}
-              onOffsetChange={setOffset}
-              pageSize={PAGE_SIZE}
-            />
-          )}
-
-          {activeTab === "knowledge-graph" && (
-            <KnowledgeGraphCanvas
-              initialStatusFilter={graphStatusFilter}
-              onStartTeachingSource={handleStartTeachingSourceId}
-              onNavigateCurated={() => setActiveTab("curated")}
-            />
-          )}
-
-          {activeTab === "session-history" && (
-            <SessionHistory
-              onSelectSession={async (sess) => {
-                try {
-                  setTeachingLoading(true);
-                  setTeachingError(null);
-                  const detail = await getSession(token, sess.id);
-                  setActiveSession(detail);
-                } catch (err: unknown) {
-                  setTeachingError(
-                    err instanceof Error ? err.message : "Failed to load session details.",
-                  );
-                } finally {
-                  setTeachingLoading(false);
-                }
-              }}
-              onBrowseFeed={() => setActiveTab("curated")}
-            />
-          )}
-        </main>
-      )}
+      <Outlet
+        context={
+          {
+            openIngestModal,
+            telemetry: telemetryQuery.data,
+          } satisfies ShellOutletContext
+        }
+      />
 
       {/* Radix Dialog Import Source Modal */}
       <Dialog.Root
@@ -395,6 +271,337 @@ export function SourcesPage() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+    </div>
+  );
+}
+
+export function FeedRoute() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [selectedDomain, setSelectedDomain] = useState<DomainType | "all">("all");
+  const token = session?.access_token ?? "";
+
+  const curatedQuery = useQuery({
+    queryKey: ["curated_sources", selectedDomain],
+    queryFn: () => listCuratedSources(token, selectedDomain === "all" ? undefined : selectedDomain),
+    enabled: Boolean(token),
+  });
+
+  const handleOpenArticle = (article: CuratedSource) => {
+    queryClient.setQueryData(["source_detail", article.id], article);
+    navigate(`/read/${article.id}`);
+  };
+
+  return (
+    <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 md:pb-8">
+      <CuratedFeed
+        articles={curatedQuery.data ?? []}
+        loading={curatedQuery.isPending}
+        error={toError(curatedQuery.error, "Failed to load curated articles.")}
+        onRetry={() => void curatedQuery.refetch()}
+        selectedDomain={selectedDomain}
+        onDomainChange={setSelectedDomain}
+        onSelectArticle={handleOpenArticle}
+      />
+    </main>
+  );
+}
+
+export function LibraryRoute() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { openIngestModal } = useOutletContext<ShellOutletContext>();
+  const [offset, setOffset] = useState(0);
+
+  const token = session?.access_token ?? "";
+  const userId = session?.user.id ?? "";
+
+  const mySourcesQuery = useQuery({
+    queryKey: ["my_sources", userId, offset],
+    queryFn: () => listUserSources(token, offset, PAGE_SIZE),
+    enabled: Boolean(token),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (sourceId: string) => deleteSource(token, sourceId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["my_sources", userId] });
+    },
+  });
+
+  const handleOpenSource = (source: Source) => {
+    navigate(`/read/${source.id}`);
+  };
+
+  return (
+    <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 md:pb-8">
+      <MySources
+        sourceList={mySourcesQuery.data}
+        loading={mySourcesQuery.isPending}
+        error={toError(mySourcesQuery.error, "Failed to load your sources.")}
+        onRetry={() => void mySourcesQuery.refetch()}
+        onSelectSource={handleOpenSource}
+        onDeleteSource={async (sourceId) => {
+          await deleteMutation.mutateAsync(sourceId);
+        }}
+        onNavigateIngest={openIngestModal}
+        offset={offset}
+        onOffsetChange={setOffset}
+        pageSize={PAGE_SIZE}
+      />
+    </main>
+  );
+}
+
+export function GraphRoute() {
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [teachingError, setTeachingError] = useState<string | null>(null);
+  const [teachingLoading, setTeachingLoading] = useState(false);
+
+  const token = session?.access_token ?? "";
+  const rawStatus = searchParams.get("status");
+  const initialStatusFilter: ConceptNodeStatus | "all" =
+    rawStatus && VALID_GRAPH_STATUSES.has(rawStatus as ConceptNodeStatus)
+      ? (rawStatus as ConceptNodeStatus)
+      : "all";
+
+  const handleStatusFilterChange = (nextStatus: ConceptNodeStatus | "all") => {
+    setSearchParams(nextStatus === "all" ? {} : { status: nextStatus }, { replace: true });
+  };
+
+  const handleStartTeachingSource = async (sourceId: string) => {
+    if (!token) return;
+    setTeachingLoading(true);
+    setTeachingError(null);
+    try {
+      const sessionDetail = await createSession(token, sourceId, { resumeActive: true });
+      queryClient.setQueryData(["teaching_session", sessionDetail.id], sessionDetail);
+      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+      navigate(`/studio/${sessionDetail.id}`);
+    } catch (err: unknown) {
+      setTeachingError(err instanceof Error ? err.message : "Failed to start teaching session.");
+    } finally {
+      setTeachingLoading(false);
+    }
+  };
+
+  return (
+    <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 md:pb-8">
+      {teachingError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center gap-2 p-3.5 bg-[var(--oil-sienna-wash)] border border-[var(--oil-sienna-border)] rounded-xl text-[var(--oil-sienna)] text-xs"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{teachingError}</span>
+        </div>
+      )}
+
+      {teachingLoading && (
+        <div className="mb-4 flex items-center gap-2 px-4 py-2 sketch-box text-xs text-[var(--oil-primary)] animate-pulse">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span>Launching Teaching Studio...</span>
+        </div>
+      )}
+
+      <KnowledgeGraphCanvas
+        initialStatusFilter={initialStatusFilter}
+        onStatusFilterChange={handleStatusFilterChange}
+        onStartTeachingSource={(sourceId) => void handleStartTeachingSource(sourceId)}
+        onNavigateCurated={() => navigate("/feed")}
+      />
+    </main>
+  );
+}
+
+export function HistoryRoute() {
+  const navigate = useNavigate();
+
+  return (
+    <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 md:pb-8">
+      <SessionHistory
+        onSelectSession={(sess) => navigate(`/studio/${sess.id}`)}
+        onBrowseFeed={() => navigate("/feed")}
+      />
+    </main>
+  );
+}
+
+export function ReaderRoute() {
+  const { sourceId } = useParams<{ sourceId: string }>();
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const token = session?.access_token ?? "";
+
+  const sourceQuery = useQuery({
+    queryKey: ["source_detail", sourceId],
+    queryFn: () => getSourceDetail(token, sourceId!),
+    enabled: Boolean(token && sourceId),
+  });
+
+  const startSessionMutation = useMutation({
+    mutationFn: (articleId: string) => createSession(token, articleId, { resumeActive: true }),
+    onSuccess: (sessionDetail) => {
+      queryClient.setQueryData(["teaching_session", sessionDetail.id], sessionDetail);
+      void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+      navigate(`/studio/${sessionDetail.id}`);
+    },
+  });
+
+  if (sourceQuery.isPending) {
+    return (
+      <main className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+        <div className="max-w-3xl mx-auto sketch-box p-12 flex items-center justify-center gap-2.5 text-sm text-[var(--ink-secondary)]">
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--oil-primary)]" />
+          <span>Opening article in reader...</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (!sourceQuery.data) {
+    const errMsg =
+      sourceQuery.error instanceof Error
+        ? sourceQuery.error.message
+        : "Failed to load this source.";
+    return (
+      <main className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+        <div
+          role="alert"
+          className="max-w-3xl mx-auto sketch-box p-8 flex flex-col items-center text-center gap-4 border-[var(--oil-sienna-border)] bg-[var(--oil-sienna-wash)]"
+        >
+          <div className="flex items-center gap-2 text-[var(--oil-sienna)] font-display text-xl font-bold">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>Failed to load article</span>
+          </div>
+          <p className="font-serif text-sm text-[var(--ink-secondary)] max-w-md">{errMsg}</p>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => navigate("/feed")} className="btn-ink text-xs">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Feed</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void sourceQuery.refetch()}
+              className="btn-brush text-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const handleStartTeaching = (article: CuratedSource | SourceDetail) => {
+    startSessionMutation.mutate(article.id);
+  };
+
+  return (
+    <main className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+      <div className="max-w-4xl mx-auto">
+        <EditorialReader
+          article={sourceQuery.data}
+          onBack={() => navigate("/feed")}
+          onStartTeaching={handleStartTeaching}
+          startingSession={startSessionMutation.isPending}
+          startError={startSessionMutation.error?.message ?? null}
+        />
+      </div>
+    </main>
+  );
+}
+
+export function StudioRoute() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { telemetry } = useOutletContext<ShellOutletContext>();
+  const token = session?.access_token ?? "";
+
+  const sessionQuery = useQuery({
+    queryKey: ["teaching_session", sessionId],
+    queryFn: () => getSession(token, sessionId!),
+    enabled: Boolean(token && sessionId),
+  });
+
+  const invalidateVault = () => {
+    void queryClient.invalidateQueries({ queryKey: ["vault_telemetry"] });
+    void queryClient.invalidateQueries({ queryKey: ["knowledge_graph"] });
+    void queryClient.invalidateQueries({ queryKey: ["teaching_sessions"] });
+  };
+
+  if (sessionQuery.isPending) {
+    return (
+      <main className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 pb-24 md:pb-10">
+        <div className="sketch-box p-12 flex items-center justify-center gap-2.5 text-sm text-[var(--ink-secondary)]">
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--oil-primary)]" />
+          <span>Loading Teaching Studio...</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (!sessionQuery.data) {
+    const errMsg =
+      sessionQuery.error instanceof Error
+        ? sessionQuery.error.message
+        : "Failed to load teaching session.";
+    return (
+      <main className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 pb-24 md:pb-10">
+        <div
+          role="alert"
+          className="sketch-box p-8 flex flex-col items-center text-center gap-4 border-[var(--oil-sienna-border)] bg-[var(--oil-sienna-wash)]"
+        >
+          <div className="flex items-center gap-2 text-[var(--oil-sienna)] font-display text-xl font-bold">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>Failed to load teaching session</span>
+          </div>
+          <p className="font-serif text-sm text-[var(--ink-secondary)] max-w-md">{errMsg}</p>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => navigate("/feed")} className="btn-ink text-xs">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Feed</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void sessionQuery.refetch()}
+              className="btn-brush text-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const loadedSession: TeachingSessionDetail = sessionQuery.data;
+
+  return (
+    <div className="pb-20 md:pb-0">
+      <TeachingStudio
+        initialSession={loadedSession}
+        onBack={() => navigate(`/read/${loadedSession.source_id}`)}
+        onViewInGraph={() => navigate("/graph")}
+        onReReadSource={(sourceId) => navigate(`/read/${sourceId}`)}
+        onSessionCreated={(newSession) => {
+          queryClient.setQueryData(["teaching_session", newSession.id], newSession);
+          navigate(`/studio/${newSession.id}`);
+        }}
+        vaultTelemetry={telemetry}
+        onEvaluate={invalidateVault}
+        onProfileRefresh={invalidateVault}
+      />
     </div>
   );
 }

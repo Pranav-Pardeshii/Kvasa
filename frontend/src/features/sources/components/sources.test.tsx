@@ -1,14 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MotionConfig } from "motion/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { appRoutes } from "../../../app/router";
+import * as sessionsApi from "../../sessions/api/sessions-api";
 import { ThemeProvider } from "../../theme/theme-provider";
+import * as sourcesApi from "../api/sources-api";
 import type { CuratedSource } from "../api/sources-api";
 import { SourcesPage } from "../pages/sources-page";
 import { CuratedFeed } from "./curated-feed";
 import { EditorialReader } from "./editorial-reader";
+import { MySources } from "./my-sources";
 import { SourceIngestForm } from "./source-ingest-form";
 
 const mockAuth = {
@@ -52,7 +57,7 @@ vi.mock("../../sessions/api/sessions-api", async (importOriginal) => {
   };
 });
 
-function renderWithClient(ui: React.ReactElement) {
+function renderWithClient(ui: React.ReactElement, initialEntries: string[] = ["/"]) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -63,10 +68,35 @@ function renderWithClient(ui: React.ReactElement) {
   return render(
     <MotionConfig reducedMotion="user">
       <ThemeProvider>
-        <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+        </QueryClientProvider>
       </ThemeProvider>
     </MotionConfig>,
   );
+}
+
+function renderWithAppRouter(initialEntries: string[] = ["/feed"]) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+  const router = createMemoryRouter(appRoutes, { initialEntries });
+  return {
+    router,
+    ...render(
+      <MotionConfig reducedMotion="user">
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </ThemeProvider>
+      </MotionConfig>,
+    ),
+  };
 }
 
 const MOCK_ARTICLE: CuratedSource = {
@@ -185,6 +215,63 @@ describe("CuratedFeed", () => {
     await user.click(screen.getByRole("button", { name: /Read & Teach/i }));
     expect(onSelect).toHaveBeenCalledWith(MOCK_ARTICLE);
   });
+
+  it("renders explicit error alert with Retry button instead of empty state when error is passed", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+
+    render(
+      <CuratedFeed
+        articles={[]}
+        loading={false}
+        error={new Error("Feed network error")}
+        onRetry={onRetry}
+        selectedDomain="all"
+        onSelectArticle={vi.fn()}
+        onDomainChange={vi.fn()}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load curated articles");
+    expect(alert).toHaveTextContent("Feed network error");
+    expect(screen.queryByText(/No curated articles found/i)).not.toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: /Retry/i }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MySources", () => {
+  it("renders explicit error alert with Retry button instead of empty state when error is passed", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+
+    render(
+      <MySources
+        sourceList={undefined}
+        loading={false}
+        error={new Error("Library network error")}
+        onRetry={onRetry}
+        onSelectSource={vi.fn()}
+        onDeleteSource={vi.fn()}
+        onNavigateIngest={vi.fn()}
+        offset={0}
+        onOffsetChange={vi.fn()}
+        pageSize={20}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load your sources");
+    expect(alert).toHaveTextContent("Library network error");
+    expect(
+      screen.queryByText(/You haven't ingested any custom sources yet/i),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: /Retry/i }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("EditorialReader", () => {
@@ -225,6 +312,55 @@ describe("EditorialReader", () => {
     const strongEl = screen.getByText("leader election");
     expect(strongEl.tagName).toBe("STRONG");
     expect(screen.queryByText(/\*\*leader election\*\*/)).not.toBeInTheDocument();
+  });
+
+  it("disables Teach CTA with loading state when startingSession is true and shows startError alert", () => {
+    const { rerender } = render(
+      <EditorialReader
+        article={MOCK_ARTICLE}
+        onBack={vi.fn()}
+        onStartTeaching={vi.fn()}
+        startingSession={true}
+      />,
+    );
+
+    const startingBtn = screen.getByRole("button", { name: /Starting Studio/i });
+    expect(startingBtn).toBeDisabled();
+
+    rerender(
+      <EditorialReader
+        article={MOCK_ARTICLE}
+        onBack={vi.fn()}
+        onStartTeaching={vi.fn()}
+        startingSession={false}
+        startError="Could not initialize teaching session."
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Could not initialize teaching session.");
+    expect(screen.getByRole("button", { name: /Teach this Concept/i })).toBeEnabled();
+  });
+
+  it("renders Markdown tables and horizontal rules cleanly", () => {
+    const articleWithTable: CuratedSource = {
+      ...MOCK_ARTICLE,
+      content_markdown:
+        "Intro paragraph.\n\n---\n\n| Role | Responsibility |\n| --- | --- |\n| Leader | **Appends** entries |\n| Follower | Replicates *logs* |",
+    };
+
+    const { container } = render(
+      <EditorialReader article={articleWithTable} onBack={vi.fn()} onStartTeaching={vi.fn()} />,
+    );
+
+    expect(container.querySelector("hr")).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "Role" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Responsibility" })).toBeInTheDocument();
+    expect(within(table).getByRole("cell", { name: "Leader" })).toBeInTheDocument();
+    expect(within(table).getByRole("cell", { name: "Appends entries" })).toBeInTheDocument();
+    expect(within(table).getByText("Appends").tagName).toBe("STRONG");
+    expect(within(table).getByText("logs").tagName).toBe("EM");
   });
 });
 
@@ -313,5 +449,86 @@ describe("SourcesPage", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("linen");
     expect(window.localStorage.getItem("kvasa-theme")).toBe("linen");
     expect(linenBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("navigates between /feed, /read/:sourceId, and /studio/:sessionId via routes", async () => {
+    const user = userEvent.setup();
+    mockAuth.session = {
+      access_token: "mock-token",
+      user: { id: "user-123", email: "user@example.com" },
+    };
+
+    vi.mocked(sourcesApi.listCuratedSources).mockResolvedValue([MOCK_ARTICLE]);
+    const getSourceDetailSpy = vi
+      .spyOn(sourcesApi, "getSourceDetail")
+      .mockResolvedValue({ ...MOCK_ARTICLE, updated_at: MOCK_ARTICLE.created_at });
+    const mockStudioSession: sessionsApi.TeachingSessionDetail = {
+      id: "22222222-2222-2222-2222-222222222222",
+      source_id: MOCK_ARTICLE.id,
+      source_title: MOCK_ARTICLE.title,
+      domain: MOCK_ARTICLE.domain,
+      status: "active",
+      comprehension_stage: "confused",
+      covered_pillars_count: 0,
+      total_pillars: 3,
+      ready_to_verify: false,
+      can_continue_in_session: true,
+      missing_topic_hooks: [],
+      flagged_tension: null,
+      user_turn_count: 0,
+      max_user_turns: 8,
+      node_status: null,
+      misconception_caught: null,
+      unresolved_jargon: [],
+      stress_test_passed: false,
+      debrief_summary: null,
+      pillar_verdicts: [],
+      referenced_prior_node_ids: [],
+      evaluated_at: null,
+      created_at: "2026-11-10T00:00:00Z",
+      updated_at: "2026-11-10T00:00:00Z",
+      turns: [
+        {
+          id: "turn-1",
+          role: "student",
+          content: "Hi! Explain Raft to me in plain words.",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 1,
+          created_at: "2026-11-10T00:00:01Z",
+        },
+      ],
+    };
+    const createSessionSpy = vi
+      .spyOn(sessionsApi, "createSession")
+      .mockResolvedValue(mockStudioSession);
+    const getSessionSpy = vi.spyOn(sessionsApi, "getSession").mockResolvedValue(mockStudioSession);
+
+    const { router } = renderWithAppRouter(["/feed"]);
+
+    await waitFor(() => {
+      expect(screen.getByText(MOCK_ARTICLE.title)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Read & Teach/i }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/read/${MOCK_ARTICLE.id}`);
+      expect(screen.getByRole("button", { name: /Teach this Concept/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Teach this Concept/i }));
+
+    await waitFor(() => {
+      expect(createSessionSpy).toHaveBeenCalledWith("mock-token", MOCK_ARTICLE.id, {
+        resumeActive: true,
+      });
+      expect(router.state.location.pathname).toBe("/studio/22222222-2222-2222-2222-222222222222");
+      expect(screen.getByText("Hi! Explain Raft to me in plain words.")).toBeInTheDocument();
+    });
+
+    getSourceDetailSpy.mockRestore();
+    createSessionSpy.mockRestore();
+    getSessionSpy.mockRestore();
   });
 });
