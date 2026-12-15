@@ -285,3 +285,30 @@ async def test_create_source_when_groq_fails_returns_503(
     data = res.json()
     assert data["status"] == 503
     assert "upstream error" in data["detail"].lower()
+
+
+async def test_ensure_curated_sources_seeded_syncs_stale_markdown_and_title(
+    source_context: Any,
+) -> None:
+    from app.modules.sources.models import Source
+    from app.modules.sources.public import seed_curated_sources
+
+    target_article = CURATED_ARTICLES[4]
+    target_id = UUID(target_article["id"])
+    session_factory = source_context.application.state.session_factory
+
+    async with session_factory() as session:
+        existing = await session.scalar(select(Source).where(Source.id == target_id))
+        assert existing is not None
+        existing.title = "Stale Curated Title"
+        existing.content_markdown = "Stale $S$ and $P$ markdown content."
+        await session.commit()
+
+    async with session_factory() as session:
+        await seed_curated_sources(session)
+
+    async with session_factory() as session:
+        refreshed = await session.scalar(select(Source).where(Source.id == target_id))
+        assert refreshed is not None
+        assert refreshed.title == target_article["title"]
+        assert refreshed.content_markdown == target_article["content_markdown"]

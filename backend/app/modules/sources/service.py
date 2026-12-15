@@ -74,6 +74,17 @@ class SourceService:
                         await self.repository.create_rubric(rubric)
                     else:
                         existing_source, existing_rubric = row
+                        if (
+                            existing_source.title != article["title"]
+                            or existing_source.content_markdown != article["content_markdown"]
+                            or existing_source.domain != article["domain"]
+                            or existing_source.url != article.get("url")
+                        ):
+                            existing_source.title = article["title"]
+                            existing_source.content_markdown = article["content_markdown"]
+                            existing_source.domain = article["domain"]
+                            existing_source.url = article.get("url")
+                            await self.session.flush()
                         if existing_rubric is None:
                             rubric = Rubric(
                                 source_id=existing_source.id,
@@ -87,6 +98,11 @@ class SourceService:
                         elif (
                             not existing_rubric.topic_hooks
                             or existing_rubric.core_concepts != rubric_data["core_concepts"]
+                            or existing_rubric.topic_hooks != rubric_data["topic_hooks"]
+                            or existing_rubric.causal_claims != rubric_data["causal_claims"]
+                            or existing_rubric.target_jargon != rubric_data["target_jargon"]
+                            or existing_rubric.common_misconceptions
+                            != rubric_data["common_misconceptions"]
                         ):
                             existing_rubric.core_concepts = rubric_data["core_concepts"]
                             existing_rubric.topic_hooks = rubric_data["topic_hooks"]
