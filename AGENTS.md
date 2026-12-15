@@ -30,8 +30,8 @@
 - Never introduce hardcoded fake AI fallbacks in production code (mock external HTTP only in tests).
 
 ## Frontend & Design Preferences
-- Read `frontend/src/styles.css` and nearby components to match current tokens—or update theme tokens in `styles.css` when I ask for a visual redesign instead of scattering raw hex values.
-- Use Lucide React for UI icons; **never use emojis as UI icons**.
-- Keep UI crisp and intentional: avoid generic AI-slop (unrequested decorative gradients, excessive glows, nested card-in-card clutter, decorative eyebrow tags, or fabricated metrics/gamification like XP/percentages unless I ask for them).
-- Use `font-sans` for UI, `font-mono` only for numeric telemetry/timers/code, and `font-serif` only for long-form reading surfaces.
+- Use the Option B Oil-Sketchbook semantic tokens (`[data-theme="linen"]` / `[data-theme="nocturne"]`) and utility classes (`.sketch-box`, `.btn-brush`, `.btn-ink`, `.pigment-tag`) in `frontend/src/styles.css` instead of scattering raw hex values.
+- Font roles: `Lora` (`font-display`/`font-serif`/`font-sans`) for unified titles, prose, dialogue, and controls; `Caveat` (`font-hand`) strictly for hand-inked signature accents (wordmark, journal page headings, Reader margin notes, Atlas SVG labels); and `JetBrains Mono` (`font-mono`) strictly for numeric telemetry, timers, and code.
+- Use Lucide React for UI icons (never emojis), Radix primitives (`@radix-ui/react-dialog`, `@radix-ui/react-popover`) for overlays, and restrained ink/paper `motion` transitions (no harsh neon glows or 3D tilt gimmicks).
+- Keep UI crisp and intentional: avoid generic AI-slop, nested card-in-card clutter, decorative eyebrow tags, or fabricated gamification metrics (XP/percentages).
 - Handle loading, empty, error, and disabled states explicitly; maintain WCAG AA contrast, semantic HTML, and desktop + mobile responsiveness.
