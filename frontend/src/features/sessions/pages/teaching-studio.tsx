@@ -35,6 +35,7 @@ interface TeachingStudioProps {
   onBack: () => void;
   onEvaluate?: (session: TeachingSessionDetail) => void;
   onProfileRefresh?: () => void;
+  onSessionCreated?: (session: TeachingSessionDetail) => void;
   onViewInGraph?: () => void;
   onReReadSource?: (sourceId: string) => void;
   vaultTelemetry?: VaultTelemetryResponse;
@@ -82,6 +83,7 @@ export function TeachingStudio({
   onBack,
   onEvaluate,
   onProfileRefresh,
+  onSessionCreated,
   onViewInGraph,
   onReReadSource,
   vaultTelemetry,
@@ -334,6 +336,7 @@ export function TeachingStudio({
       });
       onProfileRefresh?.();
       applySessionDetail(newSession);
+      onSessionCreated?.(newSession);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to start new session.";
       setTurnError(msg);
@@ -478,6 +481,34 @@ export function TeachingStudio({
                 <span>View Debrief</span>
               </button>
             )}
+          </div>
+        ) : !canContinueInSession ? (
+          <div
+            role="status"
+            className="sketch-box p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left border-[var(--oil-ochre-border)] bg-[var(--oil-ochre-wash)]"
+          >
+            <span className="font-serif text-sm text-[var(--ink-primary)]">
+              Turn budget reached — click Finish &amp; Verify to lock your session and view your
+              debrief.
+            </span>
+            <button
+              type="button"
+              onClick={handleFinishVerifyClick}
+              disabled={userTurnCount === 0 || isEvaluating}
+              className="btn-brush text-sm py-1.5 px-4 shrink-0 disabled:opacity-60"
+            >
+              {isEvaluating ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Verifying...</span>
+                </>
+              ) : (
+                <>
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>Finish &amp; Verify</span>
+                </>
+              )}
+            </button>
           </div>
         ) : (
           <StudioInput

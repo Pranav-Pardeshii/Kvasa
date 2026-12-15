@@ -563,6 +563,35 @@ describe("TeachingStudio & Pre-Flight Checkpoint", () => {
     expect(onProfileRefresh).toHaveBeenCalledTimes(1);
     createSpy.mockRestore();
   });
+
+  it("replaces StudioInput with turn-budget notice and Finish & Verify button when can_continue_in_session is false", () => {
+    const exhaustedSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      status: "active",
+      can_continue_in_session: false,
+      turns: [
+        ...MOCK_SESSION.turns,
+        {
+          id: "turn-2",
+          role: "user",
+          content: "Final explanation.",
+          flagged_jargon: [],
+          input_mode: "text",
+          turn_order: 2,
+          created_at: "2026-11-10T00:00:05Z",
+        },
+      ],
+    };
+
+    render(<TeachingStudio initialSession={exhaustedSession} onBack={vi.fn()} />);
+
+    expect(screen.queryByLabelText(/Teacher explanation input/i)).not.toBeInTheDocument();
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent(
+      /Turn budget reached — click Finish & Verify to lock your session and view your debrief\./i,
+    );
+    expect(within(notice).getByRole("button", { name: /Finish & Verify/i })).toBeEnabled();
+  });
 });
 
 describe("EvaluationScorecard (Epistemic Debrief)", () => {
