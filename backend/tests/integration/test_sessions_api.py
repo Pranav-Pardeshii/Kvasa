@@ -1,9 +1,11 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
@@ -14,7 +16,8 @@ from app.infrastructure.integrations.ai.rubric_fallback import (
     PillarVerdict,
     StudentTurnPayload,
 )
-from app.modules.sessions.models import TeachingSession
+from app.modules.sessions.models import SessionTurn, TeachingSession
+from app.modules.sessions.service import SessionService
 
 pytestmark = pytest.mark.skipif(
     not Settings().test_database_url,
@@ -921,3 +924,481 @@ async def test_short_greeting_never_leaks_topic_hook_on_turn_1(
     assert turn_res.status_code == 200
     assert captured["director_directive"] == "PROBE_MECHANISM_GAP"
     assert captured["target_topic_hook"] is None
+
+
+async def test_catalog_synthesized_node_status_persists_across_evaluate_and_get(
+    source_context: Any,
+) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+
+    art1 = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    custom_res = await client.post(
+        "/api/v1/sources",
+        json={
+            "title": "Paxos Distributed Consensus Protocol",
+            "domain": "tech",
+            "content_markdown": (
+                "# Paxos Distributed Consensus Protocol\n\n"
+                "Paxos achieves distributed agreement through prepare-promise and accept-accepted phases. "
+                "Because majorities intersect by at least one common acceptor, accepted proposals survive failures."
+            ),
+        },
+    )
+    assert custom_res.status_code == 201
+    art2 = custom_res.json()
+
+    # Ground art1 first so catalog synthesis can connect art2 -> art1
+    sess1_id = (await client.post("/api/v1/sessions", json={"source_id": art1["id"]})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{sess1_id}/turns",
+        json={
+            "content": (
+                "The mechanism works because sequential entries are flushed to disk before mutating memory, "
+                "therefore ensuring crash durability and consistent state recovery."
+            )
+        },
+    )
+    eval1 = (await client.post(f"/api/v1/sessions/{sess1_id}/evaluate")).json()
+    assert eval1["node_status"] == "grounded"
+
+    # Session 2 explains art2 without referencing art1 by name -> referenced_prior_node_ids is empty,
+    # yet catalog synthesis mints semantic edges so node_status must be "synthesized" everywhere.
+    sess2_id = (await client.post("/api/v1/sessions", json={"source_id": art2["id"]})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{sess2_id}/turns",
+        json={
+            "content": (
+                "This protocol guarantees replica agreement because every accepted proposal requires "
+                "overlapping majority quorums, therefore preserving chosen values across minority outages."
+            )
+        },
+    )
+
+    eval2_first = (await client.post(f"/api/v1/sessions/{sess2_id}/evaluate")).json()
+    assert eval2_first["referenced_prior_node_ids"] == []
+    assert eval2_first["node_status"] == "synthesized"
+    assert eval2_first["grounded"] is True
+
+    eval2_second = (await client.post(f"/api/v1/sessions/{sess2_id}/evaluate")).json()
+    assert eval2_second["node_status"] == "synthesized"
+    assert eval2_second["grounded"] is True
+
+    detail = (await client.get(f"/api/v1/sessions/{sess2_id}")).json()
+    assert detail["node_status"] == "synthesized"
+    assert detail["referenced_prior_node_ids"] == []
+
+    sessions_list = (await client.get("/api/v1/sessions?limit=10")).json()["items"]
+    sess2_item = next(item for item in sessions_list if item["id"] == sess2_id)
+    assert sess2_item["node_status"] == "synthesized"
+
+    async with session_factory() as db_session:
+        row = await db_session.scalar(
+            select(TeachingSession).where(TeachingSession.id == UUID(sess2_id))
+        )
+        assert row is not None
+        assert row.node_status == "synthesized"
+        assert row.evaluating_started_at is None
+
+
+async def test_low_effort_retry_of_grounded_concept_idempotently_returns_grounded(
+    source_context: Any,
+) -> None:
+    client = source_context.client
+
+    source_id = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]["id"]
+
+    sess1_id = (await client.post("/api/v1/sessions", json={"source_id": source_id})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{sess1_id}/turns",
+        json={
+            "content": (
+                "Sequential log entries are flushed to disk before memory pages mutate because durability is ensured "
+                "and write-ahead logging guarantees atomic crash recovery for database transactions."
+            )
+        },
+    )
+    eval1 = (await client.post(f"/api/v1/sessions/{sess1_id}/evaluate")).json()
+    assert eval1["node_status"] == "grounded"
+
+    # Low-effort retry on already-grounded concept
+    sess2_id = (await client.post("/api/v1/sessions", json={"source_id": source_id})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{sess2_id}/turns",
+        json={"content": "It writes data."},
+    )
+
+    retry_eval1 = (await client.post(f"/api/v1/sessions/{sess2_id}/evaluate")).json()
+    assert retry_eval1["node_status"] == "grounded"
+    assert retry_eval1["grounded"] is True
+
+    retry_eval2 = (await client.post(f"/api/v1/sessions/{sess2_id}/evaluate")).json()
+    assert retry_eval2["node_status"] == "grounded"
+    assert retry_eval2["grounded"] is True
+
+    detail = (await client.get(f"/api/v1/sessions/{sess2_id}")).json()
+    assert detail["node_status"] == "grounded"
+
+    sessions_list = (await client.get("/api/v1/sessions?limit=10")).json()["items"]
+    sess2_item = next(item for item in sessions_list if item["id"] == sess2_id)
+    assert sess2_item["node_status"] == "grounded"
+
+
+async def test_evaluate_session_reclaims_stale_evaluating_row(source_context: Any) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    session_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()[
+        "id"
+    ]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={
+            "content": (
+                "Write-ahead logging works because sequential entries hit durable disk storage before "
+                "data pages mutate in memory, therefore guaranteeing crash recovery."
+            )
+        },
+    )
+
+    stale_ts = datetime.now(UTC) - timedelta(seconds=125)
+    async with session_factory() as db_session:
+        await db_session.execute(
+            update(TeachingSession)
+            .where(TeachingSession.id == UUID(session_id))
+            .values(
+                status="evaluating",
+                evaluating_started_at=stale_ts,
+                updated_at=stale_ts,
+            )
+        )
+        await db_session.commit()
+
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 200
+    data = eval_res.json()
+    assert data["status"] == "completed"
+    assert data["node_status"] == "grounded"
+
+    async with session_factory() as db_session:
+        row = await db_session.scalar(
+            select(TeachingSession).where(TeachingSession.id == UUID(session_id))
+        )
+        assert row is not None
+        assert row.status == "completed"
+        assert row.node_status == "grounded"
+        assert row.evaluating_started_at is None
+
+
+async def test_evaluate_session_recovers_on_cancelled_error(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+    owner_subject = source_context.principal.subject
+
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    session_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()[
+        "id"
+    ]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "Explaining the core mechanism before simulated task cancellation."},
+    )
+
+    async def raise_cancelled(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(GroqClient, "evaluate_session", raise_cancelled)
+
+    async with session_factory() as db_session:
+        service = SessionService(db_session)
+        with pytest.raises(asyncio.CancelledError):
+            await service.evaluate_session(owner_subject, UUID(session_id))
+
+    async with session_factory() as db_session:
+        row = await db_session.scalar(
+            select(TeachingSession).where(TeachingSession.id == UUID(session_id))
+        )
+        assert row is not None
+        assert row.status == "active"
+        assert row.evaluating_started_at is None
+
+
+async def test_submit_turn_enforces_max_user_turns_before_groq(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    created = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    session_id = created["id"]
+    max_turns = created["max_user_turns"]
+
+    async def fast_director(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        return DirectorTurnPayload(
+            pillar_states={"0": "shaky"},
+            next_directive="PROBE_MECHANISM_GAP",
+            target_pillar_index=0,
+        )
+
+    async def fast_student(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        return StudentTurnPayload(
+            reply="Can you clarify how that mechanism works?",
+            flagged_jargon=[],
+            comprehension_stage="grasping_basics",
+        )
+
+    monkeypatch.setattr(GroqClient, "analyze_turn_director", fast_director)
+    monkeypatch.setattr(GroqClient, "generate_student_turn", fast_student)
+
+    for idx in range(max_turns):
+        res = await client.post(
+            f"/api/v1/sessions/{session_id}/turns",
+            json={"content": f"Explanation attempt number {idx + 1} with plain words."},
+        )
+        assert res.status_code == 200
+
+    async def fail_if_groq_called(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("Groq must not be called once max_user_turns is reached")
+
+    monkeypatch.setattr(GroqClient, "analyze_turn_director", fail_if_groq_called)
+    monkeypatch.setattr(GroqClient, "generate_student_turn", fail_if_groq_called)
+
+    over_budget_turn = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "One turn too many."},
+    )
+    assert over_budget_turn.status_code == 400
+    assert "maximum turn budget" in over_budget_turn.json()["detail"].lower()
+
+    over_budget_nudge = await client.post(f"/api/v1/sessions/{session_id}/nudge")
+    assert over_budget_nudge.status_code == 400
+    assert "maximum turn budget" in over_budget_nudge.json()["detail"].lower()
+
+
+async def test_submit_turn_and_nudge_concurrent_stale_turn_returns_409(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    # 1. Concurrent turn arrives during submit_turn -> 409 Conflict
+    s1_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+
+    async def racing_student_for_turn(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        async with session_factory() as other_db:
+            other_db.add(
+                SessionTurn(
+                    session_id=UUID(s1_id),
+                    role="user",
+                    content="Concurrent turn committed first.",
+                    flagged_jargon=[],
+                    input_mode="text",
+                    turn_order=2,
+                )
+            )
+            await other_db.commit()
+        return StudentTurnPayload(
+            reply="Follow-up question.",
+            flagged_jargon=[],
+            comprehension_stage="grasping_basics",
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "generate_student_turn", racing_student_for_turn)
+        conflict_turn = await client.post(
+            f"/api/v1/sessions/{s1_id}/turns",
+            json={"content": "My lagging turn submission."},
+        )
+    assert conflict_turn.status_code == 409
+    assert conflict_turn.headers.get("content-type") == "application/problem+json"
+    assert conflict_turn.json()["code"] == "resource_conflict"
+    assert "concurrently" in conflict_turn.json()["detail"].lower()
+
+    s1_turns = (await client.get(f"/api/v1/sessions/{s1_id}")).json()["turns"]
+    assert [t["turn_order"] for t in s1_turns] == [1, 2]
+
+    # 2. Concurrent turn arrives during nudge_session -> 409 Conflict
+    s2_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+
+    async def racing_student_for_nudge(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        async with session_factory() as other_db:
+            other_db.add(
+                SessionTurn(
+                    session_id=UUID(s2_id),
+                    role="user",
+                    content="Concurrent user turn during nudge.",
+                    flagged_jargon=[],
+                    input_mode="text",
+                    turn_order=2,
+                )
+            )
+            await other_db.commit()
+        return StudentTurnPayload(
+            reply="Nudge prompt.",
+            flagged_jargon=[],
+            comprehension_stage="probing_mechanisms",
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "generate_student_turn", racing_student_for_nudge)
+        conflict_nudge = await client.post(f"/api/v1/sessions/{s2_id}/nudge")
+    assert conflict_nudge.status_code == 409
+    assert conflict_nudge.json()["code"] == "resource_conflict"
+
+
+async def test_submit_turn_rejects_post_completion_writes(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    # 1. Session completed before submit_turn -> 400
+    s1_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Complete explanation with causal reasoning and clear outcomes."},
+    )
+    eval_res = await client.post(f"/api/v1/sessions/{s1_id}/evaluate")
+    assert eval_res.status_code == 200
+
+    post_complete_res = await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Trying to write after completion."},
+    )
+    assert post_complete_res.status_code == 400
+    assert "no longer active" in post_complete_res.json()["detail"].lower()
+
+    # 2. Session completed concurrently while Groq call is in-flight -> 400 on FOR UPDATE re-check
+    s2_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+
+    async def complete_session_mid_flight(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        async with session_factory() as other_db:
+            await other_db.execute(
+                update(TeachingSession)
+                .where(TeachingSession.id == UUID(s2_id))
+                .values(status="completed", evaluated_at=datetime.now(UTC))
+            )
+            await other_db.commit()
+        return StudentTurnPayload(
+            reply="This turn must not be persisted.",
+            flagged_jargon=[],
+            comprehension_stage="grasping_basics",
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "generate_student_turn", complete_session_mid_flight)
+        raced_res = await client.post(
+            f"/api/v1/sessions/{s2_id}/turns",
+            json={"content": "In-flight turn raced by completion."},
+        )
+    assert raced_res.status_code == 400
+    assert "no longer active" in raced_res.json()["detail"].lower()
+    assert len((await client.get(f"/api/v1/sessions/{s2_id}")).json()["turns"]) == 1
+
+
+async def test_contradicting_prior_pillar_on_forming_node_demotes_verified_indices(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    # Session 1: verify pillars [0, 1] -> forming node with verified_pillar_indices=[0, 1]
+    s1_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Explaining the first two pillars clearly in plain terms."},
+    )
+
+    async def mock_s1_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        return JudgeEvaluationPayload(
+            pillar_verdicts=[
+                PillarVerdict(pillar_index=0, pillar_name="P0", status="solid", gap_note="OK"),
+                PillarVerdict(pillar_index=1, pillar_name="P1", status="solid", gap_note="OK"),
+                PillarVerdict(
+                    pillar_index=2, pillar_name="P2", status="untouched", gap_note="Missing"
+                ),
+                PillarVerdict(
+                    pillar_index=3, pillar_name="P3", status="untouched", gap_note="Missing"
+                ),
+            ],
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=False,
+            debrief_summary="Two pillars verified; two remain.",
+            referenced_prior_node_ids=[],
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "evaluate_session", mock_s1_eval)
+        eval1 = (await client.post(f"/api/v1/sessions/{s1_id}/evaluate")).json()
+    assert eval1["node_status"] == "forming"
+
+    nodes_after_s1 = (await client.get("/api/v1/graph")).json()["nodes"]
+    assert len(nodes_after_s1) == 1
+    assert nodes_after_s1[0]["status"] == "forming"
+    assert nodes_after_s1[0]["verified_pillar_indices"] == [0, 1]
+
+    # Session 2: resumed session contradicts pillar 0 -> Judge demotes pillar 0 to "shaky"
+    s2_data = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    s2_id = s2_data["id"]
+    assert s2_data["covered_pillars_count"] == 2
+
+    await client.post(
+        f"/api/v1/sessions/{s2_id}/turns",
+        json={"content": "Actually the first mechanism does the opposite and skips replication."},
+    )
+
+    captured_prior: list[int] = []
+
+    async def mock_s2_demote_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        captured_prior.extend(kwargs.get("prior_verified_indices") or [])
+        return JudgeEvaluationPayload(
+            pillar_verdicts=[
+                PillarVerdict(
+                    pillar_index=0,
+                    pillar_name="P0",
+                    status="shaky",
+                    gap_note="Contradicted previously verified causal mechanism.",
+                ),
+                PillarVerdict(
+                    pillar_index=1,
+                    pillar_name="P1",
+                    status="previously_verified",
+                    gap_note="Verified in an earlier session.",
+                ),
+                PillarVerdict(
+                    pillar_index=2, pillar_name="P2", status="untouched", gap_note="Missing"
+                ),
+                PillarVerdict(
+                    pillar_index=3, pillar_name="P3", status="untouched", gap_note="Missing"
+                ),
+            ],
+            misconception_caught="Contradicted pillar 0 by claiming replication can be skipped.",
+            unresolved_jargon=[],
+            stress_test_passed=False,
+            debrief_summary="Contradiction detected on pillar 0; only pillar 1 remains verified.",
+            referenced_prior_node_ids=[],
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "evaluate_session", mock_s2_demote_eval)
+        eval2 = (await client.post(f"/api/v1/sessions/{s2_id}/evaluate")).json()
+
+    assert captured_prior == [0, 1]
+    assert eval2["node_status"] == "misaligned"
+    assert eval2["covered_pillars_count"] == 1
+
+    nodes_after_s2 = (await client.get("/api/v1/graph")).json()["nodes"]
+    assert len(nodes_after_s2) == 1
+    assert nodes_after_s2[0]["status"] == "misaligned"
+    assert nodes_after_s2[0]["verified_pillar_indices"] == [1]
+
+    # Session 3 only seeds the surviving verified pillar [1]
+    s3_data = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    assert s3_data["covered_pillars_count"] == 1
