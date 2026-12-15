@@ -294,10 +294,10 @@ What does it mean to truly know something rather than merely having a lucky hunc
 
 ## The Classical Tripartite Definition (JTB)
 
-Under the standard tripartite analysis, an agent $S$ knows proposition $P$ if and only if three conditions are satisfied:
-1. **Belief Condition:** $S$ believes $P$. (You cannot know something you do not believe.)
-2. **Truth Condition:** $P$ is true. (You cannot know a falsehood; you can only falsely believe it.)
-3. **Justification Condition:** $S$ has adequate evidence or rational justification for believing $P$. (A lucky guess on a lottery ticket does not constitute knowledge, even if it happens to be true.)
+Under the standard tripartite analysis, an agent *S* knows proposition *P* if and only if three conditions are satisfied:
+1. **Belief Condition:** *S* believes *P*. (You cannot know something you do not believe.)
+2. **Truth Condition:** *P* is true. (You cannot know a falsehood; you can only falsely believe it.)
+3. **Justification Condition:** *S* has adequate evidence or rational justification for believing *P*. (A lucky guess on a lottery ticket does not constitute knowledge, even if it happens to be true.)
 
 For centuries, these three criteria were believed to be jointly necessary and sufficient. Justification appeared to be the vital ingredient that bridged subjective mental states and objective reality.
 
@@ -325,7 +325,7 @@ The Gettier problem proves that the link between an agent's justification and th
 In response, contemporary epistemologists proposed modifications to the tripartite account:
 - **No False Lemmas:** A belief is knowledge only if the agent's justification did not rely on any false premise along the inferential chain (Smith inferred B from the false premise that Jones would get the job).
 - **Causal Theories:** A belief constitutes knowledge only if the fact that makes the belief true causally produced the agent's belief.
-- **Truth-Tracking (Nozick):** Knowledge requires counterfactual sensitivity: if $P$ were false, the agent would not believe $P$; and if $P$ were true in nearby possible worlds, the agent would still believe $P$.
+- **Truth-Tracking (Nozick):** Knowledge requires counterfactual sensitivity: if *P* were false, the agent would not believe *P*; and if *P* were true in nearby possible worlds, the agent would still believe *P*.
 
 Gettier's insight fundamentally reshaped modern philosophy by proving that rational justification alone cannot completely inoculate a learner against chance.""",
         "rubric": {
