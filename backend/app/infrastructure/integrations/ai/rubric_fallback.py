@@ -31,6 +31,7 @@ class RubricPayload(BaseModel):
 
 
 class DirectorTurnPayload(BaseModel):
+    pillar_evidence: dict[str, str] = Field(default_factory=dict)
     pillar_states: dict[str, PillarStateValue] = Field(default_factory=dict)
     flagged_jargon: list[str] = Field(default_factory=list)
     suspected_misconception: str | None = None

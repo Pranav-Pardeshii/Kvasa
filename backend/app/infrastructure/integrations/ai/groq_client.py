@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from typing import Any, NoReturn, cast
@@ -215,13 +215,14 @@ class GroqClient:
                 status_code=503,
             )
 
+        resolved_model = model or self.model
         url = f"{self.base_url}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        body = {
-            "model": model or self.model,
+        body: dict[str, Any] = {
+            "model": resolved_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -229,9 +230,26 @@ class GroqClient:
             "response_format": {"type": "json_object"},
             "temperature": temperature,
         }
+        if "gpt-oss" in resolved_model.lower():
+            body["reasoning_effort"] = "low"
 
         try:
-            response = await self._post_with_retry(url, headers=headers, json=body)
+            try:
+                response = await self._post_with_retry(url, headers=headers, json=body)
+            except httpx.HTTPStatusError as err:
+                if (
+                    err.response.status_code == 400
+                    and "json_validate_failed" in err.response.text
+                    and "response_format" in body
+                ):
+                    logger.warning(
+                        "Groq AI json_validate_failed for model %s; retrying without response_format.",
+                        resolved_model,
+                    )
+                    fallback_body = {k: v for k, v in body.items() if k != "response_format"}
+                    response = await self._post_with_retry(url, headers=headers, json=fallback_body)
+                else:
+                    raise
             data = response.json()
             choices = data.get("choices", [])
             if not choices:
@@ -326,10 +344,12 @@ class GroqClient:
         input_mode: str,
         user_turn_count: int,
         max_user_turns: int,
+        causal_claims: Sequence[str] = (),
     ) -> DirectorTurnPayload:
         """Analyze turn progress behind the one-way mirror using fast director model."""
         prompt = build_director_turn_prompt(
             core_concepts=core_concepts,
+            causal_claims=causal_claims,
             topic_hooks=topic_hooks,
             target_jargon=target_jargon,
             common_misconceptions=common_misconceptions,
@@ -364,14 +384,26 @@ class GroqClient:
             "WRAP_UP_FOR_VERIFICATION",
         }
 
+        num_pillars = len(core_concepts)
+        raw_evidence = parsed.get("pillar_evidence", {})
+        pillar_evidence: dict[str, str] = {}
+        if isinstance(raw_evidence, dict):
+            raw_ev_dict = cast(dict[str, Any], raw_evidence)
+            for k, v in raw_ev_dict.items():
+                try:
+                    idx = int(k)
+                except (ValueError, TypeError):
+                    continue
+                if 0 <= idx < num_pillars and isinstance(v, str) and v.strip():
+                    pillar_evidence[str(idx)] = v.strip()
+
         raw_states = parsed.get("pillar_states", {})
         pillar_states: dict[str, PillarStateValue] = {}
-        num_pillars = len(core_concepts)
         if isinstance(raw_states, dict):
             raw_dict = cast(dict[str, Any], raw_states)
             for k, v in raw_dict.items():
                 try:
-                    idx = int(str(k))
+                    idx = int(k)
                 except (ValueError, TypeError):
                     continue
                 if 0 <= idx < num_pillars:
@@ -394,7 +426,7 @@ class GroqClient:
         ]
         raw_misconception = parsed.get("suspected_misconception")
         suspected_misconception = (
-            str(raw_misconception).strip()
+            raw_misconception.strip()
             if isinstance(raw_misconception, str) and raw_misconception.strip()
             else None
         )
@@ -417,17 +449,14 @@ class GroqClient:
         target_topic_hook: str | None = None
         if target_pillar_index is not None and target_pillar_index < len(topic_hooks):
             target_topic_hook = topic_hooks[target_pillar_index]
-        elif (
-            isinstance(parsed.get("target_topic_hook"), str) and parsed["target_topic_hook"].strip()
-        ):
-            target_topic_hook = str(parsed["target_topic_hook"]).strip()
+        elif isinstance(raw_hook := parsed.get("target_topic_hook"), str) and raw_hook.strip():
+            target_topic_hook = raw_hook.strip()
 
         raw_ref_id = parsed.get("referenced_prior_node_id")
-        ref_id = (
-            str(raw_ref_id).strip() if isinstance(raw_ref_id, str) and raw_ref_id.strip() else None
-        )
+        ref_id = raw_ref_id.strip() if isinstance(raw_ref_id, str) and raw_ref_id.strip() else None
 
         return DirectorTurnPayload(
+            pillar_evidence=pillar_evidence,
             pillar_states=pillar_states,
             flagged_jargon=flagged_jargon,
             suspected_misconception=suspected_misconception,
@@ -451,6 +480,8 @@ class GroqClient:
         director_directive: str = "PROBE_MECHANISM_GAP",
         target_topic_hook: str | None = None,
         analogous_prior_node: dict[str, Any] | None = None,
+        repair_note: str | None = None,
+        active_flagged_jargon: list[str] | None = None,
     ) -> StudentTurnPayload:
         """Generate epistemically isolated Student AI dialogue turn."""
         user_prompt = build_student_turn_prompt(
@@ -464,6 +495,8 @@ class GroqClient:
             director_directive=director_directive,
             target_topic_hook=target_topic_hook,
             analogous_prior_node=analogous_prior_node,
+            repair_note=repair_note,
+            active_flagged_jargon=active_flagged_jargon,
         )
 
         parsed = await self.complete_json(
@@ -582,7 +615,7 @@ class GroqClient:
                     name = str(item_dict.get("pillar_name", "")).strip() or core_concepts[p_idx]
                     raw_quote = item_dict.get("evidence_quote")
                     quote = (
-                        str(raw_quote).strip()
+                        raw_quote.strip()
                         if isinstance(raw_quote, str) and raw_quote.strip()
                         else None
                     )
@@ -627,7 +660,7 @@ class GroqClient:
 
             raw_misconception = parsed.get("misconception_caught")
             misconception_caught = (
-                str(raw_misconception).strip()
+                raw_misconception.strip()
                 if isinstance(raw_misconception, str) and raw_misconception.strip()
                 else None
             )

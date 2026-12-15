@@ -5,7 +5,9 @@ import pytest
 
 from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
 from app.infrastructure.integrations.ai.prompts import (
+    DIRECTOR_SYSTEM_PROMPT,
     STUDENT_SYSTEM_PROMPT,
+    build_director_turn_prompt,
     build_student_turn_prompt,
 )
 from tests.conftest import create_mock_groq_transport
@@ -129,6 +131,10 @@ async def test_analyze_turn_director_returns_structured_state() -> None:
             "Pillar 0: Sequential logs ensure durability.",
             "Pillar 1: Checkpoints bound recovery time.",
         ],
+        causal_claims=[
+            "Log flushed before data page update -> crash recovery replays log -> no lost commits",
+            "Periodic checkpoints truncate old log -> bounded replay -> fast restart",
+        ],
         topic_hooks=["log-first durability", "checkpoint truncation"],
         target_jargon=["wal", "checkpoint"],
         common_misconceptions=["WAL is just a backup"],
@@ -149,6 +155,7 @@ async def test_analyze_turn_director_returns_structured_state() -> None:
         max_user_turns=4,
     )
     assert director.pillar_states["0"] == "solid"
+    assert director.pillar_evidence["0"]
     assert director.next_directive in {
         "CALL_OUT_JARGON",
         "PROBE_MECHANISM_GAP",
@@ -158,6 +165,90 @@ async def test_analyze_turn_director_returns_structured_state() -> None:
         "PARK_STALLED_AND_MOVE_ON",
         "WRAP_UP_FOR_VERIFICATION",
     }
+
+
+def test_director_prompt_includes_causal_claims_and_evidence_before_states() -> None:
+    prompt = build_director_turn_prompt(
+        core_concepts=["Pillar 0"],
+        causal_claims=["Trigger -> Mechanism -> Outcome"],
+        topic_hooks=["surface hook"],
+        target_jargon=["quorum"],
+        common_misconceptions=["Misconception 1"],
+        prior_verified_indices=[],
+        existing_pillar_states={"0": "untouched"},
+        matched_prior_nodes=[],
+        transcript=[{"role": "user", "content": "First step, second step, third step."}],
+        input_mode="voice",
+        user_turn_count=1,
+        max_user_turns=4,
+    )
+
+    assert "<causal_claims>\n- Trigger -> Mechanism -> Outcome\n</causal_claims>" in prompt
+    assert DIRECTOR_SYSTEM_PROMPT.index('"pillar_evidence"') < DIRECTOR_SYSTEM_PROMPT.index(
+        '"pillar_states"'
+    )
+    assert "Surface-level step lists or summaries MUST be marked" in DIRECTOR_SYSTEM_PROMPT
+    assert "literally appear verbatim" in DIRECTOR_SYSTEM_PROMPT
+
+
+def test_student_prompt_renders_repair_note_and_forbids_invented_analogies() -> None:
+    assert "NEVER invent analogies" in STUDENT_SYSTEM_PROMPT
+    assert "CONVERSATION REPAIR & META-QUESTIONS" in STUDENT_SYSTEM_PROMPT
+    assert "if they feel they've covered everything" in STUDENT_SYSTEM_PROMPT
+
+    prompt_with_repair = build_student_turn_prompt(
+        source_title="Raft Consensus",
+        domain="tech",
+        target_jargon=["quorum"],
+        history=[],
+        latest_user_explanation="From where does this thermostat come from?",
+        director_directive="NUDGE_MISSING_SCOPE",
+        target_topic_hook="preventing election ties",
+        repair_note="Calmly apologize without repeating the disputed term.",
+    )
+    expected_repair = (
+        "<repair_note>\nCalmly apologize without repeating the disputed term.\n</repair_note>"
+    )
+    assert expected_repair in prompt_with_repair
+
+    prompt_without_repair = build_student_turn_prompt(
+        source_title="Raft Consensus",
+        domain="tech",
+        target_jargon=["quorum"],
+        history=[],
+        latest_user_explanation="Nodes vote.",
+    )
+    assert "<repair_note>" not in prompt_without_repair
+    assert "<active_flagged_jargon>" not in prompt_without_repair
+
+
+def test_build_student_turn_prompt_includes_active_flagged_jargon_only_on_call_out() -> None:
+    call_out_prompt = build_student_turn_prompt(
+        source_title="Gettier Problem",
+        domain="philosophy",
+        target_jargon=["tripartite analysis", "epistemic justification"],
+        history=[],
+        latest_user_explanation="The tripartite analysis relies on epistemic justification.",
+        director_directive="CALL_OUT_JARGON",
+        active_flagged_jargon=["epistemic justification", "tripartite analysis"],
+    )
+    assert (
+        '<active_flagged_jargon>\n["epistemic justification", "tripartite analysis"]\n</active_flagged_jargon>'
+        in call_out_prompt
+    )
+    assert "<active_flagged_jargon>" in STUDENT_SYSTEM_PROMPT
+    assert "do NOT copy <target_topic_hook> verbatim" in STUDENT_SYSTEM_PROMPT
+
+    probe_prompt = build_student_turn_prompt(
+        source_title="Gettier Problem",
+        domain="philosophy",
+        target_jargon=["tripartite analysis"],
+        history=[],
+        latest_user_explanation="The tripartite analysis fails.",
+        director_directive="PROBE_MECHANISM_GAP",
+        active_flagged_jargon=["tripartite analysis"],
+    )
+    assert "<active_flagged_jargon>" not in probe_prompt
 
 
 async def test_student_turn_flags_unexplained_jargon_with_mock_transport() -> None:

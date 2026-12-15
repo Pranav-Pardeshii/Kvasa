@@ -412,3 +412,41 @@ async def test_groq_client_500_does_not_retry_and_503_exhausts_cleanly() -> None
     assert exc_503.value.status_code == 503
     assert attempts_503 == 3
     assert delays_503 == [1.0, 2.0]
+
+
+async def test_groq_client_gpt_oss_sets_low_reasoning_and_recovers_from_json_validate_failed() -> (
+    None
+):
+    recorded_bodies: list[dict[str, object]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        recorded_bodies.append(body)
+        if len(recorded_bodies) == 1:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Failed to validate JSON.",
+                        "code": "json_validate_failed",
+                    }
+                },
+                request=req,
+            )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"ok": true}'}}]},
+            request=req,
+        )
+
+    client = GroqClient(
+        api_key="test-key",
+        model="openai/gpt-oss-120b",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.complete_json("sys", "usr")
+    assert result == {"ok": True}
+    assert len(recorded_bodies) == 2
+    assert recorded_bodies[0].get("reasoning_effort") == "low"
+    assert "response_format" in recorded_bodies[0]
+    assert "response_format" not in recorded_bodies[1]
