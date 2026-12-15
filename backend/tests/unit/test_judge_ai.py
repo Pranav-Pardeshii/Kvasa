@@ -15,6 +15,8 @@ from app.infrastructure.integrations.ai.prompts import (
     JUDGE_SYSTEM_PROMPT,
     build_judge_evaluation_prompt,
 )
+from app.modules.sessions.schemas import PillarVerdictResponse
+from app.modules.sessions.service import _normalize_pillar_verdict
 from tests.conftest import create_mock_groq_transport
 
 
@@ -224,3 +226,30 @@ async def test_judge_evaluation_upstream_error_raises_503() -> None:
             turns=[{"role": "user", "content": "Explanation"}],
         )
     assert exc_info.value.status_code == 503
+
+
+def test_normalize_legacy_pillar_verdicts() -> None:
+    raw_verdicts = [
+        {"pillar_index": 0, "pillar_name": "P0", "status": "mastered", "evidence_quote": "Clear"},
+        {"pillar_index": 1, "pillar_name": "P1", "status": "partial", "gap_note": "Needs depth"},
+        {"pillar_index": 2, "pillar_name": "P2", "status": "missed"},
+        {"pillar_index": 3, "pillar_name": "P3", "status": "unexpected_legacy_value"},
+        {"pillar_index": 4, "pillar_name": "P4", "status": "previously_verified"},
+    ]
+
+    parsed = [
+        PillarVerdictResponse.model_validate(_normalize_pillar_verdict(v)) for v in raw_verdicts
+    ]
+
+    assert [v.status for v in parsed] == [
+        "solid",
+        "shaky",
+        "untouched",
+        "untouched",
+        "previously_verified",
+    ]
+    assert parsed[0].evidence_quote == "Clear"
+    assert parsed[0].gap_note == ""
+    assert parsed[1].evidence_quote is None
+    assert parsed[1].gap_note == "Needs depth"
+    assert parsed[2].gap_note == ""

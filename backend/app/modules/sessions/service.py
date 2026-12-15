@@ -43,6 +43,30 @@ logger = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
 
 
+_LEGACY_PILLAR_STATUS_MAP: dict[str, str] = {
+    "solid": "solid",
+    "shaky": "shaky",
+    "untouched": "untouched",
+    "previously_verified": "previously_verified",
+    "mastered": "solid",
+    "partial": "shaky",
+    "missed": "untouched",
+}
+
+
+def _normalize_pillar_verdict(raw: dict[str, Any]) -> dict[str, Any]:
+    raw_status = str(raw.get("status", "untouched"))
+    normalized_status = _LEGACY_PILLAR_STATUS_MAP.get(raw_status, "untouched")
+    gap_note = raw.get("gap_note")
+    return {
+        "pillar_index": int(raw.get("pillar_index", 0)),
+        "pillar_name": str(raw.get("pillar_name", "")),
+        "status": normalized_status,
+        "evidence_quote": raw.get("evidence_quote"),
+        "gap_note": "" if gap_note is None else str(gap_note),
+    }
+
+
 def _compute_max_user_turns(total_pillars: int) -> int:
     return min(8, max(4, 2 * total_pillars))
 
@@ -248,12 +272,12 @@ class SessionService:
             pillar_map, topic_hooks, teaching_session.total_pillars
         )
 
+        verdicts = [
+            PillarVerdictResponse.model_validate(_normalize_pillar_verdict(v))
+            for v in (teaching_session.pillar_verdicts or [])
+        ]
         node_status: NodeEpistemicStatus | None = None
         if teaching_session.status == "completed":
-            verdicts = [
-                PillarVerdictResponse.model_validate(v)
-                for v in (teaching_session.pillar_verdicts or [])
-            ]
             verified_indices = [
                 v.pillar_index for v in verdicts if v.status in ("solid", "previously_verified")
             ]
@@ -288,10 +312,7 @@ class SessionService:
             stress_test_passed=teaching_session.stress_test_passed,
             debrief_summary=teaching_session.feedback_summary,
             evaluated_at=teaching_session.evaluated_at,
-            pillar_verdicts=[
-                PillarVerdictResponse.model_validate(v)
-                for v in (teaching_session.pillar_verdicts or [])
-            ],
+            pillar_verdicts=verdicts,
             referenced_prior_node_ids=list(teaching_session.referenced_prior_node_ids or []),
             created_at=teaching_session.created_at,
             updated_at=teaching_session.updated_at,
@@ -434,7 +455,7 @@ class SessionService:
         if teaching_session.status == "completed" and teaching_session.evaluated_at is not None:
             telemetry_resp = await self.get_vault_telemetry(owner_subject)
             verdicts = [
-                PillarVerdictResponse.model_validate(v)
+                PillarVerdictResponse.model_validate(_normalize_pillar_verdict(v))
                 for v in (teaching_session.pillar_verdicts or [])
             ]
             verified_indices = [
@@ -663,9 +684,12 @@ class SessionService:
         for r in page_rows:
             node_status: NodeEpistemicStatus | None = None
             if r.status == "completed":
+                normalized_verdicts = [
+                    _normalize_pillar_verdict(v) for v in (r.pillar_verdicts or [])
+                ]
                 verified_indices = [
                     int(v["pillar_index"])
-                    for v in (r.pillar_verdicts or [])
+                    for v in normalized_verdicts
                     if v.get("status") in ("solid", "previously_verified")
                 ]
                 node_status = determine_node_status(
@@ -889,6 +913,17 @@ class SessionService:
             )
             if ready_to_verify:
                 next_directive = "WRAP_UP_FOR_VERIFICATION"
+
+            word_count = len(clean_content.split())
+            if word_count < 6:
+                if not ready_to_verify:
+                    next_directive = "PROBE_MECHANISM_GAP"
+                target_hook = None
+            elif next_directive == "NUDGE_MISSING_SCOPE" and (
+                user_turn_count < 2 or not has_solid_or_shaky
+            ):
+                next_directive = "PROBE_MECHANISM_GAP"
+                target_hook = None
 
             # Strict Epistemic Isolation:
             # - target_topic_hook ONLY passed when directive == "NUDGE_MISSING_SCOPE"
