@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
   ArrowRight,
@@ -31,25 +32,18 @@ interface NodePosition {
 }
 
 const DOMAIN_COLORS: Record<string, string> = {
-  tech: "#38BDF8",
-  science: "#06B6D4",
-  psychology: "#A855F7",
-  economics: "#10B981",
-  philosophy: "#F59E0B",
+  tech: "var(--oil-prussian)",
+  science: "var(--oil-viridian)",
+  psychology: "var(--oil-ochre)",
+  economics: "var(--oil-umber)",
+  philosophy: "var(--oil-sienna)",
 };
 
 const STATUS_BORDER_COLORS: Record<ConceptNodeStatus, string> = {
-  synthesized: "#10B981",
-  grounded: "#10B981",
-  forming: "#F59E0B",
-  misaligned: "#F43F5E",
-};
-
-const STATUS_GLOW_COLORS: Record<ConceptNodeStatus, string> = {
-  synthesized: "rgba(16, 185, 129, 0.45)",
-  grounded: "rgba(16, 185, 129, 0.3)",
-  forming: "rgba(245, 158, 11, 0.3)",
-  misaligned: "rgba(244, 63, 94, 0.35)",
+  synthesized: "var(--oil-viridian)",
+  grounded: "var(--oil-viridian)",
+  forming: "var(--oil-ochre)",
+  misaligned: "var(--oil-sienna)",
 };
 
 const STATUS_LABELS: Record<ConceptNodeStatus, string> = {
@@ -58,6 +52,42 @@ const STATUS_LABELS: Record<ConceptNodeStatus, string> = {
   forming: "Forming",
   misaligned: "Misaligned",
 };
+
+function wrapNodeLabel(text: string, maxCharsPerLine = 20, maxLines = 2): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [text];
+
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else if (current) {
+      lines.push(current);
+      if (lines.length === maxLines) {
+        const last = lines[maxLines - 1];
+        lines[maxLines - 1] =
+          last.length >= maxCharsPerLine ? `${last.slice(0, maxCharsPerLine - 1)}…` : `${last}…`;
+        return lines;
+      }
+      current = word;
+    } else {
+      lines.push(`${word.slice(0, maxCharsPerLine - 1)}…`);
+      if (lines.length === maxLines) return lines;
+      current = "";
+    }
+  }
+
+  if (current) {
+    lines.push(
+      current.length > maxCharsPerLine ? `${current.slice(0, maxCharsPerLine - 1)}…` : current,
+    );
+  }
+
+  return lines.slice(0, maxLines);
+}
 
 export function KnowledgeGraphCanvas({
   initialStatusFilter = "all",
@@ -101,8 +131,8 @@ export function KnowledgeGraphCanvas({
   });
 
   const graphData = graphQuery.data;
-  const nodes = graphData?.nodes ?? [];
-  const edges = graphData?.edges ?? [];
+  const nodes = useMemo(() => graphData?.nodes ?? [], [graphData?.nodes]);
+  const edges = useMemo(() => graphData?.edges ?? [], [graphData?.edges]);
   const stats = graphData?.stats ?? {
     total_nodes: 0,
     synthesized_count: 0,
@@ -256,15 +286,15 @@ export function KnowledgeGraphCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative w-full min-h-[660px] h-[720px] rounded-2xl border border-[#27272A] overflow-hidden bg-[#09090B] select-none font-sans"
+      className="sketch-box relative w-full h-[calc(100vh-148px)] min-h-[500px] max-h-[680px] overflow-hidden select-none font-sans"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* 1. Responsive Top HUD: Filters & Real-Time Vault Telemetry */}
-      <div className="absolute top-4 left-4 right-4 z-20 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-[#121215]/90 backdrop-blur-md p-2 rounded-xl border border-[#27272A] shadow-xl">
+      {/* 1. Responsive Top HUD: Filters & Real-Time Atlas Telemetry */}
+      <div className="absolute top-4 left-4 right-4 z-20 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <div
-            className="flex flex-wrap items-center gap-1"
+            className="sketch-box flex flex-wrap items-center gap-1 p-1.5"
             role="radiogroup"
             aria-label="Status filter"
           >
@@ -273,8 +303,8 @@ export function KnowledgeGraphCanvas({
               onClick={() => setStatusFilter("all")}
               className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
                 statusFilter === "all"
-                  ? "bg-[#27272A] text-[#FAFAFA]"
-                  : "text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
+                  ? "bg-[var(--oil-primary)] text-[var(--oil-on-primary)]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]"
               }`}
             >
               All
@@ -282,60 +312,58 @@ export function KnowledgeGraphCanvas({
             <button
               type="button"
               onClick={() => setStatusFilter("synthesized")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "synthesized"
-                  ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
-                  : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
+                  ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--oil-viridian)] hover:bg-[var(--surface-hover)]"
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+              <span className="w-2 h-2 rounded-full bg-[var(--oil-viridian)]" />
               Synthesized
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter("grounded")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "grounded"
-                  ? "bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40"
-                  : "text-[#A1A1AA] hover:text-[#10B981] hover:bg-[#18181B]"
+                  ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--oil-viridian)] hover:bg-[var(--surface-hover)]"
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+              <span className="w-2 h-2 rounded-full bg-[var(--oil-viridian)]" />
               Grounded
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter("forming")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "forming"
-                  ? "bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/40"
-                  : "text-[#A1A1AA] hover:text-[#F59E0B] hover:bg-[#18181B]"
+                  ? "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)] border-[var(--oil-ochre-border)]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--oil-ochre)] hover:bg-[var(--surface-hover)]"
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+              <span className="w-2 h-2 rounded-full bg-[var(--oil-ochre)]" />
               Forming
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter("misaligned")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "misaligned"
-                  ? "bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]/40"
-                  : "text-[#A1A1AA] hover:text-[#F43F5E] hover:bg-[#18181B]"
+                  ? "bg-[var(--oil-sienna-wash)] text-[var(--oil-sienna)] border-[var(--oil-sienna-border)]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:text-[var(--oil-sienna)] hover:bg-[var(--surface-hover)]"
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
+              <span className="w-2 h-2 rounded-full bg-[var(--oil-sienna)]" />
               Misaligned
             </button>
           </div>
-
-          <div className="h-4 w-px bg-[#27272A] mx-1 hidden sm:block" />
 
           <select
             value={domainFilter}
             onChange={(e) => setDomainFilter(e.target.value as DomainType | "all")}
             aria-label="Filter by Domain"
-            className="bg-[#18181B] text-xs text-[#FAFAFA] border border-[#27272A] rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
+            className="sketch-box bg-[var(--surface-card)] text-xs text-[var(--ink-primary)] px-3 py-2 focus:outline-none focus:border-[var(--oil-primary)]"
           >
             <option value="all">All Domains</option>
             <option value="tech">tech</option>
@@ -347,32 +375,32 @@ export function KnowledgeGraphCanvas({
         </div>
 
         {/* Real-time Vault Telemetry HUD */}
-        <div className="pointer-events-auto flex items-center gap-3 bg-[#121215]/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-[#27272A] text-xs shadow-xl self-start sm:self-auto">
-          <span className="text-[#10B981] font-medium flex items-center gap-1.5">
+        <div className="pointer-events-auto sketch-box-alt flex items-center gap-3 px-3.5 py-2 text-xs self-start lg:self-auto shrink-0">
+          <span className="text-[var(--oil-viridian)] font-medium flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span className="font-mono">{totalGrounded}</span> Grounded
           </span>
-          <span className="text-[#27272A]">•</span>
-          <span className="text-[#F59E0B] font-medium flex items-center gap-1.5">
+          <span className="text-[var(--border-hairline)]">•</span>
+          <span className="text-[var(--oil-ochre)] font-medium flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5" />
             <span className="font-mono">{stats.forming_count}</span> Forming
           </span>
-          <span className="text-[#27272A]">•</span>
-          <span className="text-[#FAFAFA] font-medium flex items-center gap-1.5">
-            <Network className="w-3.5 h-3.5 text-[#10B981]" />
+          <span className="text-[var(--border-hairline)]">•</span>
+          <span className="text-[var(--ink-primary)] font-medium flex items-center gap-1.5">
+            <Network className="w-3.5 h-3.5 text-[var(--oil-primary)]" />
             <span className="font-mono">{stats.total_edges}</span> Synapses
           </span>
         </div>
       </div>
 
       {/* 2. Camera Controls */}
-      <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-[#121215]/90 backdrop-blur-md p-1.5 rounded-xl border border-[#27272A] shadow-xl">
+      <div className="absolute bottom-4 right-4 z-20 sketch-box flex items-center gap-1 p-1.5">
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(2.5, z + 0.15))}
           title="Zoom In"
           aria-label="Zoom In"
-          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
+          className="p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -381,7 +409,7 @@ export function KnowledgeGraphCanvas({
           onClick={() => setZoom((z) => Math.max(0.4, z - 0.15))}
           title="Zoom Out"
           aria-label="Zoom Out"
-          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
+          className="p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -390,15 +418,48 @@ export function KnowledgeGraphCanvas({
           onClick={resetCamera}
           title="Reset Camera"
           aria-label="Reset Camera"
-          className="p-1.5 text-[#A1A1AA] hover:text-white hover:bg-[#18181B] rounded-lg transition-colors"
+          className="p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 3. Canvas SVG Surface */}
+      {/* Subtle Hand-Drawn Corner Compass Sketch (always anchored bottom-left) */}
+      <svg
+        width="64"
+        height="72"
+        viewBox="0 0 64 72"
+        aria-hidden="true"
+        className="absolute bottom-3 left-3 z-10 pointer-events-none select-none opacity-35"
+      >
+        <text
+          x={32}
+          y={15}
+          textAnchor="middle"
+          fill="var(--ink-line)"
+          fontFamily="Caveat, cursive"
+          fontSize={16}
+          fontWeight="700"
+        >
+          N
+        </text>
+        <g transform="translate(32, 44)" filter="url(#hand-ink)">
+          <circle
+            cx={0}
+            cy={0}
+            r={18}
+            fill="none"
+            stroke="var(--ink-line)"
+            strokeWidth={1.2}
+            strokeDasharray="3,3"
+          />
+          <path d="M 0 -22 L 0 22 M -22 0 L 22 0" stroke="var(--ink-line)" strokeWidth={1} />
+        </g>
+      </svg>
+
+      {/* 3. Knowledge Atlas SVG Surface */}
       <div
-        className="w-full h-full bg-cognitive-grid cursor-grab active:cursor-grabbing"
+        className="w-full h-full bg-atlas-paper cursor-grab active:cursor-grabbing"
         onPointerDown={handleCanvasPointerDown}
       >
         <svg
@@ -414,6 +475,50 @@ export function KnowledgeGraphCanvas({
           }}
         >
           <defs>
+            <filter id="hand-ink" x="-20%" y="-20%" width="140%" height="140%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.045"
+                numOctaves="3"
+                seed="11"
+                result="noise"
+              />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" />
+            </filter>
+
+            <filter id="paint-dab" x="-25%" y="-25%" width="150%" height="150%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.07"
+                numOctaves="3"
+                seed="4"
+                result="noise"
+              />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.2" />
+            </filter>
+
+            <radialGradient id="dab-viridian" cx="35%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="var(--oil-viridian)" stopOpacity="0.82" />
+              <stop offset="70%" stopColor="var(--oil-viridian)" stopOpacity="0.96" />
+              <stop offset="100%" stopColor="var(--oil-viridian-hover)" stopOpacity="1" />
+            </radialGradient>
+
+            <radialGradient id="dab-prussian" cx="35%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="var(--oil-primary)" stopOpacity="0.82" />
+              <stop offset="70%" stopColor="var(--oil-primary)" stopOpacity="0.96" />
+              <stop offset="100%" stopColor="var(--oil-primary-hover)" stopOpacity="1" />
+            </radialGradient>
+
+            <radialGradient id="dab-ochre" cx="35%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="var(--oil-ochre)" stopOpacity="0.78" />
+              <stop offset="100%" stopColor="var(--oil-ochre)" stopOpacity="1" />
+            </radialGradient>
+
+            <radialGradient id="dab-sienna" cx="35%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="var(--oil-sienna)" stopOpacity="0.8" />
+              <stop offset="100%" stopColor="var(--oil-sienna)" stopOpacity="1" />
+            </radialGradient>
+
             <marker
               id="edge-arrow"
               viewBox="0 0 10 10"
@@ -423,7 +528,7 @@ export function KnowledgeGraphCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#3F3F46" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--ink-line)" />
             </marker>
             <marker
               id="edge-arrow-active"
@@ -434,7 +539,7 @@ export function KnowledgeGraphCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10B981" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--oil-primary)" />
             </marker>
           </defs>
 
@@ -480,7 +585,9 @@ export function KnowledgeGraphCanvas({
               const pathD = `M ${startX} ${startY} Q ${curveX} ${curveY} ${endX} ${endY}`;
 
               const strokeColor =
-                isEdgeSelected || isConnectedToSelectedNode ? "#10B981" : "#3F3F46";
+                isEdgeSelected || isConnectedToSelectedNode
+                  ? "var(--oil-primary)"
+                  : "var(--ink-line)";
               const strokeWidth = isEdgeSelected ? 2.5 : isConnectedToSelectedNode ? 2.0 : 1.5;
               const markerId =
                 isEdgeSelected || isConnectedToSelectedNode
@@ -504,6 +611,7 @@ export function KnowledgeGraphCanvas({
                     stroke={strokeColor}
                     strokeWidth={strokeWidth}
                     markerEnd={markerId}
+                    filter="url(#hand-ink)"
                     strokeDasharray={edge.relation_type === "contrasts_with" ? "4,4" : undefined}
                     onClick={(e) => handleEdgeClick(e, edge)}
                   />
@@ -511,9 +619,10 @@ export function KnowledgeGraphCanvas({
                     <text
                       x={curveX}
                       y={curveY}
-                      fill="#A1A1AA"
-                      fontSize={9}
-                      fontFamily="JetBrains Mono, monospace"
+                      fill="var(--ink-secondary)"
+                      fontSize={14}
+                      fontFamily="Caveat, cursive"
+                      fontWeight="700"
                       textAnchor="middle"
                       className="pointer-events-none select-none"
                     >
@@ -528,11 +637,9 @@ export function KnowledgeGraphCanvas({
             {nodes.map((node) => {
               const pos = nodePositions[node.id] ?? { x: 450, y: 320 };
               const isSelected = node.id === selectedNodeId;
-              const borderColor = STATUS_BORDER_COLORS[node.status] ?? "#F59E0B";
-              const glowColor = STATUS_GLOW_COLORS[node.status] ?? "rgba(245, 158, 11, 0.3)";
-              const domainColor = DOMAIN_COLORS[node.domain] ?? "#38BDF8";
+              const borderColor = STATUS_BORDER_COLORS[node.status] ?? "var(--oil-ochre)";
+              const domainColor = DOMAIN_COLORS[node.domain] ?? "var(--oil-prussian)";
 
-              // Scale node radius by connection centrality (edge_count)
               const radius = 20 + Math.min(10, (node.edge_count ?? 0) * 2);
               const totalPillars = node.total_pillars ?? 0;
               const verifiedSet = new Set(node.verified_pillar_indices ?? []);
@@ -558,24 +665,42 @@ export function KnowledgeGraphCanvas({
                     didMoveRef.current = false;
                   }}
                 >
+                  {/* Selected ink halo */}
+                  {isSelected && (
+                    <circle
+                      r={ringRadius + 4}
+                      fill="none"
+                      stroke="var(--oil-primary)"
+                      strokeWidth={1.5}
+                      strokeDasharray="4,3"
+                      filter="url(#hand-ink)"
+                    />
+                  )}
+
+                  {/* Synthesized double dashed halo */}
+                  {node.status === "synthesized" && (
+                    <circle
+                      r={ringRadius + 2}
+                      fill="none"
+                      stroke="var(--oil-viridian)"
+                      strokeWidth={1.2}
+                      strokeDasharray="4,3"
+                      opacity={0.65}
+                      filter="url(#hand-ink)"
+                    />
+                  )}
+
                   {/* Outer segmented pillar verification ring */}
                   {totalPillars > 0 ? (
-                    <g
-                      data-testid={`segmented-ring-${node.id}`}
-                      style={{
-                        filter: isSelected
-                          ? `drop-shadow(0 0 10px ${glowColor})`
-                          : `drop-shadow(0 0 4px ${glowColor})`,
-                      }}
-                    >
+                    <g data-testid={`segmented-ring-${node.id}`} filter="url(#hand-ink)">
                       {Array.from({ length: totalPillars }, (_, idx) => {
                         const isVerified = verifiedSet.has(idx);
                         const angle = -90 + (360 / totalPillars) * idx;
                         const segColor = isVerified
-                          ? "#10B981"
+                          ? "var(--oil-viridian)"
                           : node.status === "misaligned"
-                            ? "#F43F5E"
-                            : "#27272A";
+                            ? "var(--oil-sienna)"
+                            : "var(--border-hairline)";
                         return (
                           <circle
                             key={idx}
@@ -596,36 +721,44 @@ export function KnowledgeGraphCanvas({
                       fill="none"
                       stroke={borderColor}
                       strokeWidth={isSelected ? 3 : 1.5}
-                      style={{
-                        filter: `drop-shadow(0 0 ${isSelected ? "10px" : "5px"} ${glowColor})`,
-                      }}
+                      filter="url(#hand-ink)"
                     />
                   )}
 
-                  {/* Node solid obsidian body */}
-                  <circle
-                    r={radius}
-                    fill="#121215"
-                    stroke={borderColor}
-                    strokeWidth={1.5}
-                    className="transition-transform duration-150 hover:scale-105"
-                  />
+                  {/* Painted Oil-Dab Node Core */}
+                  {isGroundedOrSynth ? (
+                    <circle
+                      r={radius}
+                      fill="url(#dab-viridian)"
+                      stroke="var(--ink-line)"
+                      strokeWidth={1.4}
+                      filter="url(#paint-dab)"
+                    />
+                  ) : (
+                    <circle
+                      r={radius}
+                      fill="var(--surface-card)"
+                      stroke={borderColor}
+                      strokeWidth={1.6}
+                      filter="url(#hand-ink)"
+                    />
+                  )}
 
                   {/* Domain color pip */}
                   <circle
                     cx={0}
                     cy={-radius + 7}
                     r={2.5}
-                    fill={domainColor}
+                    fill={isGroundedOrSynth ? "var(--oil-on-viridian)" : domainColor}
                     className="pointer-events-none"
                   />
 
-                  {/* Inside Node Indicator: Minimal geometric SVG glyph per epistemic state */}
+                  {/* Inside Node Indicator */}
                   {isGroundedOrSynth ? (
                     node.status === "synthesized" ? (
                       <g
                         transform="translate(-7, -5)"
-                        stroke="#10B981"
+                        stroke="var(--oil-on-viridian)"
                         strokeWidth={2}
                         fill="none"
                         strokeLinecap="round"
@@ -640,7 +773,7 @@ export function KnowledgeGraphCanvas({
                       <path
                         d="M -5 1 L -1.5 4.5 L 5.5 -3"
                         fill="none"
-                        stroke="#10B981"
+                        stroke="var(--oil-on-viridian)"
                         strokeWidth={2.2}
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -649,10 +782,10 @@ export function KnowledgeGraphCanvas({
                     )
                   ) : node.status === "misaligned" ? (
                     <path
-                      d="M -4 -3 L 4 5 M 4 -3 L -4 5"
+                      d="M -5 -4 L 5 6 M 5 -4 L -5 6"
                       fill="none"
-                      stroke="#F43F5E"
-                      strokeWidth={2}
+                      stroke="var(--oil-sienna)"
+                      strokeWidth={2.2}
                       strokeLinecap="round"
                       className="pointer-events-none"
                     />
@@ -660,28 +793,40 @@ export function KnowledgeGraphCanvas({
                     <circle
                       cx={0}
                       cy={1}
-                      r={5}
-                      fill="none"
-                      stroke="#F59E0B"
-                      strokeWidth={2}
+                      r={10}
+                      fill="url(#dab-ochre)"
+                      filter="url(#paint-dab)"
                       className="pointer-events-none"
                     />
                   )}
 
-                  {/* Node Title Label */}
-                  <text
-                    x={0}
-                    y={radius + 18}
-                    fill={isSelected ? "#FAFAFA" : "#A1A1AA"}
-                    fontSize={11}
-                    fontWeight={isSelected ? "600" : "500"}
-                    textAnchor="middle"
-                    className="pointer-events-none select-none drop-shadow-md"
-                  >
-                    {node.concept_name.length > 24
-                      ? `${node.concept_name.slice(0, 22)}…`
-                      : node.concept_name}
-                  </text>
+                  {/* Node Title Label (Caveat hand-inked, wrapped cleanly up to 2 lines) */}
+                  {(() => {
+                    const labelLines = wrapNodeLabel(node.concept_name);
+                    return (
+                      <>
+                        {labelLines.length > 1 && <title>{node.concept_name}</title>}
+                        <text
+                          x={0}
+                          y={radius + 22}
+                          fill="var(--ink-primary)"
+                          fontFamily="Caveat, cursive"
+                          fontSize={19}
+                          fontWeight="700"
+                          textAnchor="middle"
+                          className="pointer-events-none select-none"
+                        >
+                          {labelLines.length === 1
+                            ? labelLines[0]
+                            : labelLines.map((line, lineIdx) => (
+                                <tspan key={lineIdx} x={0} dy={lineIdx === 0 ? 0 : 18}>
+                                  {line}
+                                </tspan>
+                              ))}
+                        </text>
+                      </>
+                    );
+                  })()}
                 </g>
               );
             })}
@@ -693,24 +838,20 @@ export function KnowledgeGraphCanvas({
       {graphQuery.isError && (
         <div
           role="alert"
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/90 backdrop-blur-sm"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[var(--bg-canvas)]/90 backdrop-blur-xs"
         >
-          <div className="p-4 rounded-2xl bg-[#121215] border border-rose-900/60 mb-4 text-[#F43F5E] shadow-xl">
+          <div className="sketch-box p-4 mb-4 text-[var(--oil-sienna)] border-[var(--oil-sienna-border)]">
             <AlertCircle className="w-10 h-10" />
           </div>
-          <h3 className="text-lg font-bold text-[#FAFAFA] tracking-tight">
+          <h3 className="font-display text-2xl font-bold text-[var(--ink-primary)] tracking-tight">
             Failed to Load Knowledge Graph
           </h3>
-          <p className="mt-2 text-xs sm:text-sm text-[#A1A1AA] max-w-md leading-relaxed">
+          <p className="mt-2 font-serif text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
             {graphQuery.error instanceof Error
               ? graphQuery.error.message
               : "An unexpected error occurred while loading your graph."}
           </p>
-          <button
-            type="button"
-            onClick={() => void graphQuery.refetch()}
-            className="mt-6 flex items-center gap-2 px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-[#FAFAFA] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
-          >
+          <button type="button" onClick={() => void graphQuery.refetch()} className="mt-6 btn-ink">
             <RotateCcw className="w-4 h-4" />
             <span>Retry</span>
           </button>
@@ -719,23 +860,19 @@ export function KnowledgeGraphCanvas({
 
       {/* 5. Empty State */}
       {nodes.length === 0 && !graphQuery.isPending && !graphQuery.isError && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[#09090B]/85 backdrop-blur-sm">
-          <div className="p-4 rounded-2xl bg-[#121215] border border-[#27272A] mb-4 text-[#10B981] shadow-xl">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-[var(--bg-canvas)]/88 backdrop-blur-xs">
+          <div className="sketch-box p-4 mb-4 text-[var(--oil-primary)]">
             <Network className="w-10 h-10" />
           </div>
-          <h3 className="text-lg font-bold text-[#FAFAFA] tracking-tight">
+          <h3 className="font-display text-2xl font-bold text-[var(--ink-primary)] tracking-tight">
             Personal Knowledge Graph Empty
           </h3>
-          <p className="mt-2 text-xs sm:text-sm text-[#A1A1AA] max-w-md leading-relaxed">
-            Mint your first conceptual nodes into this obsidian canvas by teaching any concept from
-            the Curated Feed to the Student AI.
+          <p className="mt-2 font-serif text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
+            Mint your first conceptual nodes into this atlas by teaching any concept from the
+            Curated Feed to the Student AI.
           </p>
           {onNavigateCurated && (
-            <button
-              type="button"
-              onClick={onNavigateCurated}
-              className="mt-6 flex items-center gap-2 px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
-            >
+            <button type="button" onClick={onNavigateCurated} className="mt-6 btn-brush">
               <Sparkles className="w-4 h-4" />
               <span>Explore Curated Feed</span>
             </button>
@@ -743,170 +880,194 @@ export function KnowledgeGraphCanvas({
         </div>
       )}
 
-      {/* 5. Node Inspector Slide-Over Panel */}
-      {selectedNode && (
-        <aside
-          aria-label="Node Inspector"
-          className="absolute top-16 right-4 bottom-16 z-30 w-80 sm:w-96 bg-[#121215]/95 backdrop-blur-lg border border-[#27272A] rounded-2xl p-5 shadow-2xl flex flex-col justify-between overflow-y-auto"
-        >
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-2 border-b border-[#18181B] pb-3">
-              <div>
-                <span className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-                  {selectedNode.domain}
+      {/* 6. Node Inspector Slide-Over Panel */}
+      <AnimatePresence>
+        {selectedNode && (
+          <motion.aside
+            key={selectedNode.id}
+            initial={{ opacity: 0, x: 12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 12 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            aria-label="Node Inspector"
+            className="sketch-box absolute top-16 right-4 bottom-16 z-30 w-80 sm:w-96 p-5 flex flex-col justify-between overflow-y-auto"
+          >
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-2 border-b border-dashed border-[var(--border-hairline)] pb-3">
+                <div>
+                  <span className="font-serif text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    {selectedNode.domain}
+                  </span>
+                  <h3 className="font-display text-xl font-bold text-[var(--ink-primary)] leading-snug">
+                    {selectedNode.concept_name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNodeId(null)}
+                  aria-label="Close Inspector"
+                  className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Epistemic Status & Mechanisms Verified Pills */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`pigment-tag text-sm ${
+                    selectedNode.status === "synthesized" || selectedNode.status === "grounded"
+                      ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)]"
+                      : selectedNode.status === "forming"
+                        ? "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)]"
+                        : "bg-[var(--oil-sienna-wash)] text-[var(--oil-sienna)]"
+                  }`}
+                >
+                  {selectedNode.status === "synthesized" ? (
+                    <GitMerge className="w-3.5 h-3.5" />
+                  ) : selectedNode.status === "grounded" ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : selectedNode.status === "forming" ? (
+                    <Clock className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>{STATUS_LABELS[selectedNode.status]}</span>
                 </span>
-                <h3 className="text-base font-bold text-[#FAFAFA] leading-snug">
-                  {selectedNode.concept_name}
-                </h3>
+
+                {(selectedNode.total_pillars ?? 0) > 0 && (
+                  <span className="text-xs px-2.5 py-1 bg-[var(--surface-well)] border border-[var(--border-hairline)] rounded-full text-[var(--ink-primary)]">
+                    <span className="font-mono font-semibold">
+                      {selectedNode.verified_pillar_indices?.length ?? 0} /{" "}
+                      {selectedNode.total_pillars}
+                    </span>{" "}
+                    Mechanisms Verified
+                  </span>
+                )}
+              </div>
+
+              {/* Core Synthesis */}
+              <div className="space-y-1.5">
+                <span className="font-serif text-xs font-semibold text-[var(--ink-muted)] block">
+                  Core Synthesis
+                </span>
+                <p className="font-serif text-sm text-[var(--ink-primary)] leading-relaxed bg-[var(--surface-well)] p-3 rounded-xl border border-[var(--border-faint)]">
+                  {selectedNode.summary}
+                </p>
+              </div>
+
+              {/* Connected Synapses */}
+              <div className="space-y-2">
+                <span className="font-serif text-xs font-semibold text-[var(--ink-muted)] block">
+                  Connected Synapses (
+                  <span className="font-mono">{connectedEdgesForSelectedNode.length}</span>)
+                </span>
+                {connectedEdgesForSelectedNode.length === 0 ? (
+                  <p className="font-serif text-xs text-[var(--ink-muted)] italic">
+                    No semantic synapses linked yet. Ground related concepts to synthesize edges.
+                  </p>
+                ) : (
+                  <ul className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    {connectedEdgesForSelectedNode.map((edge) => {
+                      const isSource = edge.source_node_id === selectedNode.id;
+                      const peerName = isSource
+                        ? edge.target_concept_name
+                        : edge.source_concept_name;
+                      return (
+                        <li key={edge.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEdgeId(edge.id)}
+                            className="w-full text-left p-2.5 bg-[var(--surface-well)] hover:bg-[var(--surface-hover)] rounded-xl border border-[var(--border-faint)] cursor-pointer transition-colors space-y-1 focus:outline-none focus:ring-1 focus:ring-[var(--oil-primary)]"
+                          >
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-medium text-[var(--ink-primary)] truncate">
+                                {peerName}
+                              </span>
+                              <span className="font-serif text-[11px] font-semibold text-[var(--oil-primary)] shrink-0">
+                                {edge.relation_type}
+                              </span>
+                            </div>
+                            <p className="font-serif text-xs text-[var(--ink-secondary)] line-clamp-2">
+                              {edge.explanation}
+                            </p>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            {/* Action CTA */}
+            {selectedNode.source_id && onStartTeachingSource && (
+              <div className="pt-4 border-t border-dashed border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  onClick={() => onStartTeachingSource(selectedNode.source_id!)}
+                  className="w-full btn-brush"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {selectedNode.status === "grounded" || selectedNode.status === "synthesized"
+                      ? "Reinforce Concept"
+                      : "Continue & Ground"}
+                  </span>
+                </button>
+              </div>
+            )}
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* 7. Relationship Inspector Card */}
+      <AnimatePresence>
+        {selectedEdge && (
+          <motion.aside
+            key={selectedEdge.id}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            aria-label="Relationship Inspector"
+            className="sketch-box-alt absolute bottom-4 left-4 z-30 max-w-sm sm:max-w-md p-4 space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-dashed border-[var(--border-hairline)] pb-2">
+              <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--ink-primary)]">
+                <span className="text-[var(--oil-primary)]">
+                  {selectedEdge.source_concept_name}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
+                <span className="text-[var(--oil-primary)]">
+                  {selectedEdge.target_concept_name}
+                </span>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedNodeId(null)}
-                aria-label="Close Inspector"
-                className="p-1 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
+                onClick={() => setSelectedEdgeId(null)}
+                aria-label="Close Relationship Inspector"
+                className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Epistemic Status & Mechanisms Verified Pills */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
-                  selectedNode.status === "synthesized" || selectedNode.status === "grounded"
-                    ? "bg-[#10B981]/20 text-[#10B981] border-[#10B981]/40"
-                    : selectedNode.status === "forming"
-                      ? "bg-[#F59E0B]/20 text-[#F59E0B] border-[#F59E0B]/40"
-                      : "bg-[#F43F5E]/20 text-[#F43F5E] border-[#F43F5E]/40"
-                }`}
-              >
-                {selectedNode.status === "synthesized" ? (
-                  <GitMerge className="w-3.5 h-3.5" />
-                ) : selectedNode.status === "grounded" ? (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                ) : selectedNode.status === "forming" ? (
-                  <Clock className="w-3.5 h-3.5" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5" />
-                )}
-                <span>{STATUS_LABELS[selectedNode.status]}</span>
+            <div className="flex items-center gap-2">
+              <span className="pigment-tag text-sm bg-[var(--oil-primary-wash)] text-[var(--oil-primary)]">
+                {selectedEdge.relation_type}
               </span>
-
-              {(selectedNode.total_pillars ?? 0) > 0 && (
-                <span className="text-xs px-2.5 py-1 bg-[#18181B] border border-[#27272A] rounded-full text-[#FAFAFA]">
-                  <span className="font-mono font-semibold">
-                    {selectedNode.verified_pillar_indices?.length ?? 0} /{" "}
-                    {selectedNode.total_pillars}
-                  </span>{" "}
-                  Mechanisms Verified
-                </span>
-              )}
-            </div>
-
-            {/* Core Synthesis */}
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-[#71717A] block">Core Synthesis</span>
-              <p className="text-xs text-[#FAFAFA] leading-relaxed bg-[#18181B] p-3 rounded-xl border border-[#27272A]">
-                {selectedNode.summary}
-              </p>
-            </div>
-
-            {/* Connected Synapses */}
-            <div className="space-y-2">
-              <span className="text-xs font-medium text-[#71717A] block">
-                Connected Synapses (
-                <span className="font-mono">{connectedEdgesForSelectedNode.length}</span>)
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                Weight: {selectedEdge.weight.toFixed(2)}
               </span>
-              {connectedEdgesForSelectedNode.length === 0 ? (
-                <p className="text-xs text-[#71717A] italic">
-                  No semantic synapses linked yet. Ground related concepts to synthesize edges.
-                </p>
-              ) : (
-                <ul className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                  {connectedEdgesForSelectedNode.map((edge) => {
-                    const isSource = edge.source_node_id === selectedNode.id;
-                    const peerName = isSource ? edge.target_concept_name : edge.source_concept_name;
-                    return (
-                      <li key={edge.id}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEdgeId(edge.id)}
-                          className="w-full text-left p-2.5 bg-[#18181B] hover:bg-[#27272A] rounded-xl border border-[#27272A] cursor-pointer transition-colors space-y-1 focus:outline-none focus:ring-1 focus:ring-[#10B981]"
-                        >
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-[#FAFAFA] truncate">{peerName}</span>
-                            <span className="text-[11px] text-[#10B981] shrink-0">
-                              {edge.relation_type}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#A1A1AA] line-clamp-2">
-                            {edge.explanation}
-                          </p>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
             </div>
-          </div>
 
-          {/* Action CTA */}
-          {selectedNode.source_id && onStartTeachingSource && (
-            <div className="pt-4 border-t border-[#18181B]">
-              <button
-                type="button"
-                onClick={() => onStartTeachingSource(selectedNode.source_id!)}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl text-xs font-semibold shadow-lg transition-all active:scale-[0.98]"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {selectedNode.status === "grounded" || selectedNode.status === "synthesized"
-                    ? "Reinforce Concept"
-                    : "Continue & Ground"}
-                </span>
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
-
-      {/* 6. Relationship Inspector Card */}
-      {selectedEdge && (
-        <aside
-          aria-label="Relationship Inspector"
-          className="absolute bottom-4 left-4 z-30 max-w-sm sm:max-w-md bg-[#121215]/95 backdrop-blur-lg border border-[#27272A] rounded-2xl p-4 shadow-2xl space-y-2.5"
-        >
-          <div className="flex items-start justify-between gap-2 border-b border-[#18181B] pb-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#FAFAFA]">
-              <span className="text-[#10B981]">{selectedEdge.source_concept_name}</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
-              <span className="text-[#10B981]">{selectedEdge.target_concept_name}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedEdgeId(null)}
-              aria-label="Close Relationship Inspector"
-              className="p-1 text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] rounded-lg transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] px-2 py-0.5 bg-[#18181B] border border-[#27272A] text-[#10B981] rounded-md font-medium">
-              {selectedEdge.relation_type}
-            </span>
-            <span className="font-mono text-[11px] text-[#A1A1AA]">
-              Weight: {selectedEdge.weight.toFixed(2)}
-            </span>
-          </div>
-
-          <p className="text-xs text-[#FAFAFA] leading-relaxed bg-[#18181B] p-2.5 rounded-xl border border-[#27272A]">
-            {selectedEdge.explanation}
-          </p>
-        </aside>
-      )}
+            <p className="font-serif text-xs sm:text-sm text-[var(--ink-primary)] leading-relaxed bg-[var(--surface-well)] p-2.5 rounded-xl border border-[var(--border-faint)]">
+              {selectedEdge.explanation}
+            </p>
+          </motion.aside>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
