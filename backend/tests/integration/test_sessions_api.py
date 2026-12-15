@@ -9,8 +9,10 @@ from app.api.v1.deps import AuthenticatedPrincipal, get_current_principal
 from app.core.config import Settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient
 from app.infrastructure.integrations.ai.rubric_fallback import (
+    DirectorTurnPayload,
     JudgeEvaluationPayload,
     PillarVerdict,
+    StudentTurnPayload,
 )
 from app.modules.sessions.models import TeachingSession
 
@@ -879,3 +881,43 @@ async def test_resume_active_cross_user_isolation_returns_404(source_context: An
         json={"source_id": private_source_id, "resume_active": True},
     )
     assert res.status_code == 404
+
+
+async def test_short_greeting_never_leaks_topic_hook_on_turn_1(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    session_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()[
+        "id"
+    ]
+
+    async def mock_director_with_nudge(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        return DirectorTurnPayload(
+            pillar_states={"0": "untouched"},
+            next_directive="NUDGE_MISSING_SCOPE",
+            target_pillar_index=0,
+            target_topic_hook="secret-rubric-hook-must-not-leak",
+        )
+
+    captured: dict[str, Any] = {}
+
+    async def spy_student_turn(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        captured["director_directive"] = kwargs.get("director_directive")
+        captured["target_topic_hook"] = kwargs.get("target_topic_hook")
+        return StudentTurnPayload(
+            reply="I'm ready whenever you are—how would you explain this concept in plain words?",
+            flagged_jargon=[],
+            comprehension_stage="confused",
+        )
+
+    monkeypatch.setattr(GroqClient, "analyze_turn_director", mock_director_with_nudge)
+    monkeypatch.setattr(GroqClient, "generate_student_turn", spy_student_turn)
+
+    turn_res = await client.post(
+        f"/api/v1/sessions/{session_id}/turns",
+        json={"content": "hi"},
+    )
+    assert turn_res.status_code == 200
+    assert captured["director_directive"] == "PROBE_MECHANISM_GAP"
+    assert captured["target_topic_hook"] is None
