@@ -193,7 +193,10 @@ class KnowledgeGraphService:
             {int(i) for i in (existing.verified_pillar_indices or [])} if existing else set()
         )
         new_indices: set[int] = {int(i) for i in verified_pillar_indices}
-        merged_indices: list[int] = sorted(prior_indices | new_indices)
+        if existing_status in ("grounded", "synthesized"):
+            merged_indices: list[int] = sorted(prior_indices | new_indices)
+        else:
+            merged_indices = sorted(new_indices)
         effective_total = (
             existing.total_pillars if (existing and existing.total_pillars > 0) else total_pillars
         )

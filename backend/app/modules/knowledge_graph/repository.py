@@ -118,9 +118,11 @@ class KnowledgeGraphRepository:
             existing.concept_name = concept_name
             existing.domain = domain
 
-            current_indices = set(existing.verified_pillar_indices or [])
-            merged_indices = sorted(current_indices | set(new_indices))
-            existing.verified_pillar_indices = merged_indices
+            if existing.status in ("grounded", "synthesized"):
+                current_indices = set(existing.verified_pillar_indices or [])
+                existing.verified_pillar_indices = sorted(current_indices | set(new_indices))
+            else:
+                existing.verified_pillar_indices = new_indices
             if total_pillars > 0:
                 existing.total_pillars = total_pillars
 
