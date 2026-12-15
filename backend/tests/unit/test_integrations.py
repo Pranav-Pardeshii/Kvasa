@@ -268,3 +268,147 @@ async def test_groq_client_reuses_http_client_and_respects_default_transport(
         assert res_mocked == {"ok": "transport"}
         assert transport_calls == 1
         assert shared_calls == 1
+
+
+async def test_groq_client_retries_transient_429_then_succeeds() -> None:
+    attempts = 0
+    recorded_delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        recorded_delays.append(seconds)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "12"},
+                text="rate limited",
+                request=req,
+            )
+        if attempts == 2:
+            return httpx.Response(
+                503,
+                text="temporarily unavailable",
+                request=req,
+            )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"recovered": true}'}}]},
+            request=req,
+        )
+
+    client = GroqClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+        sleep=fake_sleep,
+    )
+    result = await client.complete_json("sys", "usr")
+    assert result == {"recovered": True}
+    assert attempts == 3
+    # Attempt 1 honored Retry-After capped at 5s; attempt 2 fell back to 2s exponential backoff
+    assert recorded_delays == [5.0, 2.0]
+
+
+async def test_groq_client_retries_429_with_http_date_and_audio_endpoint() -> None:
+    attempts = 0
+    recorded_delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        recorded_delays.append(seconds)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "Thu, 01 Jan 1970 00:00:03 GMT"},
+                text="rate limited",
+                request=req,
+            )
+        return httpx.Response(200, json={"text": "clear voice transcript"}, request=req)
+
+    client = GroqClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+        sleep=fake_sleep,
+        clock=lambda: 0.0,
+    )
+    transcript = await client.transcribe_audio(b"audio-bytes")
+    assert transcript == "clear voice transcript"
+    assert attempts == 2
+    assert recorded_delays == [3.0]
+
+
+async def test_groq_client_exhausted_429_retries_raises_429() -> None:
+    attempts = 0
+    recorded_delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        recorded_delays.append(seconds)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(429, text="rate limit exceeded", request=req)
+
+    client = GroqClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+        sleep=fake_sleep,
+    )
+    with pytest.raises(GroqServiceError) as exc_info:
+        await client.complete_json("sys", "usr")
+
+    assert exc_info.value.status_code == 429
+    assert "rate limit" in exc_info.value.message.lower()
+    assert attempts == 3
+    assert recorded_delays == [1.0, 2.0]
+
+
+async def test_groq_client_500_does_not_retry_and_503_exhausts_cleanly() -> None:
+    attempts_500 = 0
+    delays_500: list[float] = []
+
+    async def sleep_500(seconds: float) -> None:
+        delays_500.append(seconds)
+
+    def handler_500(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts_500
+        attempts_500 += 1
+        return httpx.Response(500, text="Internal Server Error", request=req)
+
+    client_500 = GroqClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler_500),
+        sleep=sleep_500,
+    )
+    with pytest.raises(GroqServiceError) as exc_500:
+        await client_500.complete_json("sys", "usr")
+    assert exc_500.value.status_code == 503
+    assert attempts_500 == 1
+    assert delays_500 == []
+
+    attempts_503 = 0
+    delays_503: list[float] = []
+
+    async def sleep_503(seconds: float) -> None:
+        delays_503.append(seconds)
+
+    def handler_503(req: httpx.Request) -> httpx.Response:
+        nonlocal attempts_503
+        attempts_503 += 1
+        return httpx.Response(503, text="Service Unavailable", request=req)
+
+    client_503 = GroqClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler_503),
+        sleep=sleep_503,
+    )
+    with pytest.raises(GroqServiceError) as exc_503:
+        await client_503.complete_json("sys", "usr")
+    assert exc_503.value.status_code == 503
+    assert attempts_503 == 3
+    assert delays_503 == [1.0, 2.0]

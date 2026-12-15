@@ -1,6 +1,12 @@
+import asyncio
 import json
 import logging
-from typing import Any, cast
+import math
+import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC
+from email.utils import parsedate_to_datetime
+from typing import Any, NoReturn, cast
 
 import httpx
 
@@ -33,6 +39,14 @@ from app.infrastructure.integrations.ai.rubric_fallback import (
 
 logger = logging.getLogger(__name__)
 
+_TRANSIENT_RETRY_STATUS_CODES: frozenset[int] = frozenset({429, 502, 503, 504})
+_DEFAULT_BACKOFF_SECONDS: tuple[float, ...] = (1.0, 2.0)
+_MAX_TRANSIENT_RETRIES = 2
+_MAX_RETRY_AFTER_SECONDS = 5.0
+
+SleepFn = Callable[[float], Awaitable[None]]
+ClockFn = Callable[[], float]
+
 
 class GroqServiceError(Exception):
     def __init__(self, message: str, status_code: int = 503) -> None:
@@ -43,6 +57,7 @@ class GroqServiceError(Exception):
 
 class GroqClient:
     _default_transport: httpx.AsyncBaseTransport | None = None
+    _default_sleep: SleepFn | None = None
 
     def __init__(
         self,
@@ -54,6 +69,8 @@ class GroqClient:
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
         http_client: httpx.AsyncClient | None = None,
+        sleep: SleepFn | None = None,
+        clock: ClockFn | None = None,
     ) -> None:
         self.api_key = api_key
         self.model = model
@@ -63,6 +80,8 @@ class GroqClient:
         self.timeout = timeout
         self.transport = transport if transport is not None else self._default_transport
         self.http_client = http_client
+        self.sleep = sleep
+        self.clock = clock or time.time
 
     async def _post_request(self, url: str, **kwargs: Any) -> httpx.Response:
         effective_transport = (
@@ -75,6 +94,81 @@ class GroqClient:
             ) as client:
                 return await client.post(url, **kwargs)
         return await self.http_client.post(url, timeout=self.timeout, **kwargs)
+
+    def _resolve_sleep(self) -> SleepFn:
+        if self.sleep is not None:
+            return self.sleep
+        if self._default_sleep is not None:
+            return self._default_sleep
+        return asyncio.sleep
+
+    def _compute_retry_delay(self, response: httpx.Response, attempt: int) -> float:
+        default_delay = (
+            _DEFAULT_BACKOFF_SECONDS[attempt]
+            if attempt < len(_DEFAULT_BACKOFF_SECONDS)
+            else _DEFAULT_BACKOFF_SECONDS[-1]
+        )
+        raw_retry_after = response.headers.get("Retry-After")
+        if raw_retry_after is None:
+            return default_delay
+        cleaned = raw_retry_after.strip()
+        if not cleaned:
+            return default_delay
+        try:
+            numeric_delay = float(cleaned)
+            if math.isfinite(numeric_delay):
+                return min(_MAX_RETRY_AFTER_SECONDS, max(0.0, numeric_delay))
+        except ValueError:
+            pass
+        try:
+            parsed_dt = parsedate_to_datetime(cleaned)
+            if parsed_dt.tzinfo is None:
+                parsed_dt = parsed_dt.replace(tzinfo=UTC)
+            now_ts = self.clock()
+            delta = parsed_dt.timestamp() - now_ts
+            return min(_MAX_RETRY_AFTER_SECONDS, max(0.0, delta))
+        except (TypeError, ValueError):
+            return default_delay
+
+    async def _post_with_retry(self, url: str, **kwargs: Any) -> httpx.Response:
+        sleep_fn = self._resolve_sleep()
+        for attempt in range(_MAX_TRANSIENT_RETRIES + 1):
+            response = await self._post_request(url, **kwargs)
+            if (
+                response.status_code in _TRANSIENT_RETRY_STATUS_CODES
+                and attempt < _MAX_TRANSIENT_RETRIES
+            ):
+                delay = self._compute_retry_delay(response, attempt)
+                logger.warning(
+                    "Groq AI transient HTTP %s; retrying attempt %d/%d in %.2fs",
+                    response.status_code,
+                    attempt + 1,
+                    _MAX_TRANSIENT_RETRIES,
+                    delay,
+                )
+                await sleep_fn(delay)
+                continue
+            response.raise_for_status()
+            return response
+        raise RuntimeError("Unreachable retry loop termination.")  # pragma: no cover
+
+    @staticmethod
+    def _raise_for_http_status_error(err: httpx.HTTPStatusError, *, context: str) -> NoReturn:
+        logger.error(
+            "Groq AI %s HTTP error %s: %s",
+            context,
+            err.response.status_code,
+            err.response.text,
+        )
+        if err.response.status_code == 429:
+            raise GroqServiceError(
+                "Groq AI rate limit exceeded. Please wait a moment and try again.",
+                status_code=429,
+            ) from err
+        raise GroqServiceError(
+            "Groq AI service returned an upstream error. Please try again shortly.",
+            status_code=503,
+        ) from err
 
     @staticmethod
     def _parse_json_object(raw_text: str) -> dict[str, Any]:
@@ -137,8 +231,7 @@ class GroqClient:
         }
 
         try:
-            response = await self._post_request(url, headers=headers, json=body)
-            response.raise_for_status()
+            response = await self._post_with_retry(url, headers=headers, json=body)
             data = response.json()
             choices = data.get("choices", [])
             if not choices:
@@ -156,20 +249,7 @@ class GroqClient:
                 status_code=503,
             ) from err
         except httpx.HTTPStatusError as err:
-            logger.error(
-                "Groq AI HTTP error %s: %s",
-                err.response.status_code,
-                err.response.text,
-            )
-            if err.response.status_code == 429:
-                raise GroqServiceError(
-                    "Groq AI rate limit exceeded. Please wait a moment and try again.",
-                    status_code=429,
-                ) from err
-            raise GroqServiceError(
-                "Groq AI service returned an upstream error. Please try again shortly.",
-                status_code=503,
-            ) from err
+            self._raise_for_http_status_error(err, context="chat")
         except httpx.RequestError as err:
             logger.error("Groq AI request error: %s", err)
             raise GroqServiceError(
@@ -749,8 +829,7 @@ class GroqClient:
         }
 
         try:
-            response = await self._post_request(url, headers=headers, files=files, data=data)
-            response.raise_for_status()
+            response = await self._post_with_retry(url, headers=headers, files=files, data=data)
             result = response.json()
             return str(result.get("text", "")).strip()
         except httpx.TimeoutException as err:
@@ -760,15 +839,7 @@ class GroqClient:
                 status_code=503,
             ) from err
         except httpx.HTTPStatusError as err:
-            logger.error(
-                "Groq AI audio HTTP error %s: %s",
-                err.response.status_code,
-                err.response.text,
-            )
-            raise GroqServiceError(
-                "Groq AI service returned an upstream error. Please try again shortly.",
-                status_code=503,
-            ) from err
+            self._raise_for_http_status_error(err, context="audio")
         except httpx.RequestError as err:
             logger.error("Groq AI audio request error: %s", err)
             raise GroqServiceError(

@@ -581,11 +581,16 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
     return httpx.MockTransport(handler)
 
 
+async def _instant_test_sleep(_seconds: float) -> None:
+    return None
+
+
 @pytest.fixture(autouse=True)
 def configure_test_groq_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("APP_GROQ_API_KEY", "test-groq-key")
     get_settings.cache_clear()
     monkeypatch.setattr(GroqClient, "_default_transport", create_mock_groq_transport())
+    monkeypatch.setattr(GroqClient, "_default_sleep", staticmethod(_instant_test_sleep))
     yield
     get_settings.cache_clear()
 
