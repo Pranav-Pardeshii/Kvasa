@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { ArrowLeft, Clock, GraduationCap, Moon, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Clock, GraduationCap } from "lucide-react";
 import type { CuratedSource, SourceDetail } from "../api/sources-api";
+import { getDomainPigmentClass } from "../utils/domain-styles";
 
 interface EditorialReaderProps {
   article: CuratedSource | SourceDetail;
@@ -8,14 +9,28 @@ interface EditorialReaderProps {
   onStartTeaching?: (article: CuratedSource | SourceDetail) => void;
 }
 
-function renderInlineContent(text: string, isDark: boolean): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+function renderInlineContent(text: string): React.ReactNode[] {
+  const tokenRegex = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, index) => {
+    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part);
+    if (linkMatch) {
+      return (
+        <a
+          key={index}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noreferrer"
+          className="underline decoration-[var(--oil-primary)] underline-offset-4 text-[var(--oil-primary)] hover:opacity-80"
+        >
+          {linkMatch[1]}
+        </a>
+      );
+    }
     if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
       return (
-        <strong key={index} className="font-semibold">
+        <strong key={index} className="font-semibold text-[var(--ink-primary)]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -24,11 +39,7 @@ function renderInlineContent(text: string, isDark: boolean): React.ReactNode[] {
       return (
         <code
           key={index}
-          className={`px-1.5 py-0.5 rounded font-mono text-xs ${
-            isDark
-              ? "bg-[#18181B] text-[#10B981] border border-[#27272A]"
-              : "bg-zinc-100 text-zinc-800 border border-zinc-200"
-          }`}
+          className="px-1.5 py-0.5 rounded font-mono text-xs bg-[var(--surface-well)] text-[var(--oil-primary)] border border-[var(--border-faint)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -45,189 +56,289 @@ function renderInlineContent(text: string, isDark: boolean): React.ReactNode[] {
   });
 }
 
+type MarkdownBlock =
+  | { type: "code"; content: string }
+  | { type: "blockquote"; content: string }
+  | { type: "h2"; content: string }
+  | { type: "h3"; content: string }
+  | { type: "ul"; items: string[] }
+  | { type: "ol"; items: string[] }
+  | { type: "p"; content: string };
+
+function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = [];
+  const lines = markdown.split("\n");
+  let idx = 0;
+
+  while (idx < lines.length) {
+    const line = lines[idx];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      idx += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const codeLines: string[] = [];
+      idx += 1;
+      while (idx < lines.length && !lines[idx].trim().startsWith("```")) {
+        codeLines.push(lines[idx]);
+        idx += 1;
+      }
+      idx += 1;
+      blocks.push({ type: "code", content: codeLines.join("\n") });
+      continue;
+    }
+
+    if (trimmed.startsWith("# ")) {
+      idx += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("## ")) {
+      blocks.push({ type: "h2", content: trimmed.replace(/^##\s+/, "") });
+      idx += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("### ")) {
+      blocks.push({ type: "h3", content: trimmed.replace(/^###\s+/, "") });
+      idx += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith(">")) {
+      const quoteLines: string[] = [];
+      while (idx < lines.length && lines[idx].trim().startsWith(">")) {
+        quoteLines.push(lines[idx].trim().replace(/^>\s?/, ""));
+        idx += 1;
+      }
+      blocks.push({ type: "blockquote", content: quoteLines.join(" ") });
+      continue;
+    }
+
+    if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+      const items: string[] = [];
+      while (
+        idx < lines.length &&
+        (lines[idx].trim().startsWith("- ") || lines[idx].trim().startsWith("* "))
+      ) {
+        items.push(lines[idx].trim().replace(/^[-*]\s+/, ""));
+        idx += 1;
+      }
+      blocks.push({ type: "ul", items });
+      continue;
+    }
+
+    if (/^\d+\.\s/.test(trimmed)) {
+      const items: string[] = [];
+      while (idx < lines.length && /^\d+\.\s/.test(lines[idx].trim())) {
+        items.push(lines[idx].trim().replace(/^\d+\.\s+/, ""));
+        idx += 1;
+      }
+      blocks.push({ type: "ol", items });
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (idx < lines.length) {
+      const current = lines[idx].trim();
+      if (
+        !current ||
+        current.startsWith("```") ||
+        current.startsWith("# ") ||
+        current.startsWith("## ") ||
+        current.startsWith("### ") ||
+        current.startsWith(">") ||
+        current.startsWith("- ") ||
+        current.startsWith("* ") ||
+        /^\d+\.\s/.test(current)
+      ) {
+        break;
+      }
+      paraLines.push(current);
+      idx += 1;
+    }
+    if (paraLines.length > 0) {
+      blocks.push({ type: "p", content: paraLines.join(" ") });
+    }
+  }
+
+  return blocks;
+}
+
 export function EditorialReader({ article, onBack, onStartTeaching }: EditorialReaderProps) {
-  const [surfaceTheme, setSurfaceTheme] = useState<"dark" | "light">("dark");
+  const [scrollProgress, setScrollProgress] = useState(0);
   const wordsCount = article.content_markdown.split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(1, Math.round(wordsCount / 200));
+  const pigmentClass = getDomainPigmentClass(article.domain);
 
-  const isDark = surfaceTheme === "dark";
+  useEffect(() => {
+    const updateProgress = () => {
+      const scrollTop = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      if (docHeight <= 0) {
+        setScrollProgress(0);
+        return;
+      }
+      setScrollProgress(Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)));
+    };
+
+    updateProgress();
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    window.addEventListener("resize", updateProgress);
+    return () => {
+      window.removeEventListener("scroll", updateProgress);
+      window.removeEventListener("resize", updateProgress);
+    };
+  }, [article.id]);
+
+  const blocks = parseMarkdownBlocks(article.content_markdown);
 
   return (
-    <div
-      className={`min-h-[85vh] rounded-2xl transition-colors duration-200 border ${
-        isDark
-          ? "bg-[#09090B] text-[#FAFAFA] border-[#27272A]"
-          : "bg-[#FBFBFA] text-zinc-800 border-zinc-200"
-      }`}
-    >
-      {/* Editorial Reader Toolbar */}
-      <header
-        className={`sticky top-0 z-10 px-6 py-4 flex items-center justify-between border-b backdrop-blur-md transition-colors ${
-          isDark ? "bg-[#09090B]/90 border-[#27272A]" : "bg-[#FBFBFA]/90 border-zinc-200/80"
-        }`}
+    <>
+      {/* Live Brushed Reading-Progress Bar fixed directly below TopNavBar */}
+      <div
+        className="fixed left-0 right-0 top-[62px] z-30 h-1 bg-[var(--surface-well)] pointer-events-none"
+        aria-hidden="true"
       >
-        <button
-          type="button"
-          onClick={onBack}
-          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
-            isDark
-              ? "bg-[#121215] border-[#27272A] text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA]"
-              : "bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-100"
-          }`}
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Feed</span>
-        </button>
+        <div
+          className="h-full transition-[width] duration-75"
+          style={{
+            width: `${scrollProgress}%`,
+            background: "linear-gradient(90deg, var(--oil-ochre) 0%, var(--oil-viridian) 100%)",
+          }}
+        />
+      </div>
 
-        <div className="flex items-center gap-3">
-          {/* Surface Theme Toggle */}
-          <button
-            type="button"
-            onClick={() => setSurfaceTheme(isDark ? "light" : "dark")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
-              isDark
-                ? "bg-[#121215] border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B]"
-                : "bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-100"
-            }`}
-            aria-label={
-              isDark ? "Switch to light parchment surface" : "Switch to dark obsidian surface"
-            }
-          >
-            {isDark ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span>Parchment Surface</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-[#10B981]" />
-                <span>Obsidian Surface</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
+      {/* Diary Page Sheet */}
+      <div className="sketch-box max-w-3xl mx-auto px-6 sm:px-12 py-8 sm:py-10">
+        <div className="border-l border-[var(--border-faint)] pl-4 sm:pl-7 space-y-8">
+          {/* Sheet Top Bar (no top Teach CTA) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-dashed border-[var(--border-hairline)]">
+            <button type="button" onClick={onBack} className="btn-ink text-xs">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Feed</span>
+            </button>
 
-      {/* Article Container */}
-      <article className="max-w-3xl mx-auto px-6 py-12 space-y-8 font-serif">
-        <header className="space-y-4 border-b pb-6 border-[#27272A]/60">
-          <div className="flex items-center gap-3 font-sans">
-            <span
-              className={`px-2.5 py-0.5 text-xs font-mono uppercase tracking-wider rounded-md border ${
-                isDark
-                  ? "bg-[#18181B] text-[#10B981] border-[#27272A]"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-              }`}
-            >
-              {article.domain}
-            </span>
-            <span className="flex items-center gap-1 text-xs opacity-75 font-mono">
-              <Clock className="w-3.5 h-3.5" />
-              <span>
-                {readMinutes} min read ({wordsCount} words)
+            <div className="flex items-center gap-3">
+              <span className={`pigment-tag lowercase ${pigmentClass}`}>{article.domain}</span>
+              <span className="flex items-center gap-1 text-xs text-[var(--ink-muted)] font-mono">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {readMinutes} min read ({wordsCount} words)
+                </span>
               </span>
-            </span>
+            </div>
           </div>
 
-          <h1
-            className={`text-3xl sm:text-4xl font-serif font-bold tracking-tight leading-tight ${
-              isDark ? "text-white" : "text-zinc-900"
-            }`}
-          >
-            {article.title}
-          </h1>
+          <article className="space-y-8">
+            <header className="space-y-3 border-b border-dashed border-[var(--border-hairline)] pb-6">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[var(--ink-primary)]">
+                {article.title}
+              </h1>
 
-          {article.url && (
-            <p className="text-xs opacity-60 truncate font-mono">
-              Source:{" "}
-              <a
-                href={article.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:opacity-100"
-              >
-                {article.url}
-              </a>
-            </p>
-          )}
-        </header>
+              {article.url && (
+                <p className="text-xs text-[var(--ink-muted)] truncate font-mono">
+                  Source:{" "}
+                  <a
+                    href={article.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-[var(--oil-primary)]"
+                  >
+                    {article.url}
+                  </a>
+                </p>
+              )}
+            </header>
 
-        {/* Formatted Markdown Body */}
-        <div
-          className={`prose max-w-none space-y-4 leading-relaxed text-base sm:text-lg ${isDark ? "text-[#E4E4E7]" : "text-zinc-700"}`}
-        >
-          {article.content_markdown.split("\n\n").map((block, idx) => {
-            const trimmed = block.trim();
-            if (!trimmed || trimmed.startsWith("# ")) {
-              return null; // Skip main title as it is already in the header
-            }
-            if (trimmed.startsWith("## ")) {
-              return (
-                <h2
-                  key={idx}
-                  className={`text-xl sm:text-2xl font-serif font-semibold mt-8 mb-3 ${
-                    isDark ? "text-white" : "text-zinc-900"
-                  }`}
-                >
-                  {renderInlineContent(trimmed.replace(/^##\s+/, ""), isDark)}
+            {/* Formatted Markdown Body */}
+            <div className="space-y-5 font-serif text-[18px] leading-[1.82] text-[var(--ink-primary)]">
+              {blocks.map((block, idx) => {
+                switch (block.type) {
+                  case "h2":
+                    return (
+                      <h2
+                        key={idx}
+                        className="font-serif text-2xl sm:text-[26px] font-bold text-[var(--oil-umber)] mt-8 mb-2 leading-tight"
+                      >
+                        {renderInlineContent(block.content)}
+                      </h2>
+                    );
+                  case "h3":
+                    return (
+                      <h3
+                        key={idx}
+                        className="font-serif text-xl font-bold text-[var(--oil-umber)] mt-6 mb-1.5 leading-tight"
+                      >
+                        {renderInlineContent(block.content)}
+                      </h3>
+                    );
+                  case "blockquote":
+                    return (
+                      <blockquote
+                        key={idx}
+                        className="font-hand text-[21px] leading-snug border-l-[3px] border-[var(--oil-ochre)] bg-[var(--oil-ochre-wash)] text-[var(--ink-primary)] px-4 py-3 rounded-r-xl"
+                      >
+                        {renderInlineContent(block.content)}
+                      </blockquote>
+                    );
+                  case "code":
+                    return (
+                      <pre
+                        key={idx}
+                        className="p-4 rounded-xl bg-[var(--surface-well)] border border-[var(--border-hairline)] overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-[var(--ink-primary)]"
+                      >
+                        <code>{block.content}</code>
+                      </pre>
+                    );
+                  case "ul":
+                    return (
+                      <ul key={idx} className="list-disc list-inside space-y-2 pl-2">
+                        {block.items.map((item, itemIdx) => (
+                          <li key={itemIdx}>{renderInlineContent(item)}</li>
+                        ))}
+                      </ul>
+                    );
+                  case "ol":
+                    return (
+                      <ol key={idx} className="list-decimal list-inside space-y-2 pl-2">
+                        {block.items.map((item, itemIdx) => (
+                          <li key={itemIdx}>{renderInlineContent(item)}</li>
+                        ))}
+                      </ol>
+                    );
+                  case "p":
+                  default:
+                    return <p key={idx}>{renderInlineContent(block.content)}</p>;
+                }
+              })}
+            </div>
+
+            {/* Single Bottom Callout Plate */}
+            <footer className="mt-10 p-6 rounded-2xl border-[1.5px] border-dashed border-[var(--oil-viridian-border)] bg-[var(--oil-viridian-wash)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 font-sans">
+              <div className="space-y-1">
+                <h2 className="font-serif text-lg sm:text-xl font-bold text-[var(--ink-primary)]">
+                  Close the page &amp; explain it back
                 </h2>
-              );
-            }
-            if (trimmed.startsWith("### ")) {
-              return (
-                <h3
-                  key={idx}
-                  className={`text-lg sm:text-xl font-serif font-semibold mt-6 mb-2 ${
-                    isDark ? "text-white" : "text-zinc-900"
-                  }`}
-                >
-                  {renderInlineContent(trimmed.replace(/^###\s+/, ""), isDark)}
-                </h3>
-              );
-            }
-            if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-              const items = trimmed.split("\n").map((line) => line.replace(/^[-*]\s+/, ""));
-              return (
-                <ul key={idx} className="list-disc list-inside space-y-1.5 pl-2">
-                  {items.map((item, itemIdx) => (
-                    <li key={itemIdx}>{renderInlineContent(item, isDark)}</li>
-                  ))}
-                </ul>
-              );
-            }
-            if (/^\d+\.\s/.test(trimmed)) {
-              const items = trimmed.split("\n").map((line) => line.replace(/^\d+\.\s+/, ""));
-              return (
-                <ol key={idx} className="list-decimal list-inside space-y-1.5 pl-2">
-                  {items.map((item, itemIdx) => (
-                    <li key={itemIdx}>{renderInlineContent(item, isDark)}</li>
-                  ))}
-                </ol>
-              );
-            }
-            return <p key={idx}>{renderInlineContent(trimmed, isDark)}</p>;
-          })}
+                <p className="font-serif text-sm text-[var(--ink-secondary)]">
+                  Teach the Student AI in plain everyday words without looking back at your notes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onStartTeaching?.(article)}
+                className="btn-brush shrink-0"
+              >
+                <GraduationCap className="w-4 h-4" />
+                <span>Teach this Concept</span>
+              </button>
+            </footer>
+          </article>
         </div>
-
-        {/* Bottom CTA */}
-        <div className="pt-8 border-t border-[#27272A]/60 flex items-center justify-between font-sans">
-          <button
-            type="button"
-            onClick={onBack}
-            className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors"
-          >
-            ← Return to workspace feed
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartTeaching?.(article)}
-            className="flex items-center gap-2 px-5 py-2.5 bg-[#10B981] hover:bg-[#059669] text-[#09090B] font-semibold text-xs rounded-xl shadow-lg transition-all active:scale-[0.98]"
-          >
-            <GraduationCap className="w-4 h-4" />
-            <span>Teach this Concept</span>
-          </button>
-        </div>
-      </article>
-    </div>
+      </div>
+    </>
   );
 }

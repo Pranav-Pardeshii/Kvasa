@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { MotionConfig } from "motion/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ThemeProvider } from "../../theme/theme-provider";
 import type { CuratedSource } from "../api/sources-api";
 import { SourcesPage } from "../pages/sources-page";
 import { CuratedFeed } from "./curated-feed";
@@ -58,7 +60,13 @@ function renderWithClient(ui: React.ReactElement) {
       },
     },
   });
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  return render(
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+      </ThemeProvider>
+    </MotionConfig>,
+  );
 }
 
 const MOCK_ARTICLE: CuratedSource = {
@@ -180,7 +188,7 @@ describe("CuratedFeed", () => {
 });
 
 describe("EditorialReader", () => {
-  it("renders the article and toggles dark/light reading surface", async () => {
+  it("renders the article, back button, and single bottom Teach this Concept CTA", async () => {
     const user = userEvent.setup();
     const onBack = vi.fn();
     const onStartTeaching = vi.fn();
@@ -192,15 +200,6 @@ describe("EditorialReader", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "How Distributed Consensus Works: The Core of Raft",
     );
-
-    // Theme toggle button starts with Parchment Surface label in dark mode
-    const toggleButton = screen.getByRole("button", { name: /Parchment Surface/i });
-    expect(toggleButton).toBeInTheDocument();
-
-    await user.click(toggleButton);
-
-    // After clicking, toggle button should offer Obsidian Surface
-    expect(screen.getByRole("button", { name: /Obsidian Surface/i })).toBeInTheDocument();
 
     // Click back to feed
     await user.click(screen.getByRole("button", { name: /Back to Feed/i }));
@@ -230,6 +229,12 @@ describe("EditorialReader", () => {
 });
 
 describe("SourcesPage", () => {
+  beforeEach(() => {
+    window.localStorage.removeItem("kvasa-theme");
+    document.documentElement.removeAttribute("data-theme");
+    vi.clearAllMocks();
+  });
+
   it("renders a single <h1> and zero eyebrow labels when unauthenticated", () => {
     mockAuth.session = null;
     renderWithClient(<SourcesPage />);
@@ -242,7 +247,23 @@ describe("SourcesPage", () => {
     expect(screen.queryByText(/Cognitive Studio Access/i)).not.toBeInTheDocument();
   });
 
-  it("toggles the mobile navigation drawer when authenticated", async () => {
+  it("renders 4 top-level tabs without an Ingest Source tab when authenticated", () => {
+    mockAuth.session = {
+      access_token: "mock-token",
+      user: { id: "user-123", email: "user@example.com" },
+    };
+
+    renderWithClient(<SourcesPage />);
+
+    const primaryNav = screen.getByRole("navigation", { name: /Primary Navigation/i });
+    expect(within(primaryNav).getByRole("button", { name: "Feed" })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("button", { name: "Library" })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("button", { name: "Graph" })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("button", { name: "History" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ingest Source/i })).not.toBeInTheDocument();
+  });
+
+  it("opens top-right Account menu Radix Popover with email, calm Vault Telemetry, and Sign out", async () => {
     const user = userEvent.setup();
     mockAuth.session = {
       access_token: "mock-token",
@@ -251,17 +272,24 @@ describe("SourcesPage", () => {
 
     renderWithClient(<SourcesPage />);
 
-    const toggleButton = screen.getByRole("button", { name: /Toggle navigation/i });
-    expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+    const accountBtn = screen.getByRole("button", { name: /Account menu/i });
+    await user.click(accountBtn);
 
-    await user.click(toggleButton);
-    expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("user@example.com")).toBeInTheDocument();
+    const telemetry = await screen.findByLabelText("Vault Telemetry");
+    expect(within(telemetry).getByText(/Grounded/i)).toBeInTheDocument();
+    expect(within(telemetry).getByText(/Forming/i)).toBeInTheDocument();
+    expect(within(telemetry).getByText(/Synapses/i)).toBeInTheDocument();
+    expect(screen.queryByText(/\bXP\b/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bLVL\b/i)).not.toBeInTheDocument();
 
-    await user.click(toggleButton);
-    expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+    const signOutBtn = screen.getByRole("button", { name: /Sign out/i });
+    await user.click(signOutBtn);
+    expect(mockAuth.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("displays calm Vault Telemetry without XP or Level text", async () => {
+  it("toggles universal Linen / Nocturne theme and persists to localStorage", async () => {
+    const user = userEvent.setup();
     mockAuth.session = {
       access_token: "mock-token",
       user: { id: "user-123", email: "user@example.com" },
@@ -269,10 +297,21 @@ describe("SourcesPage", () => {
 
     renderWithClient(<SourcesPage />);
 
-    expect(await screen.findByLabelText("Vault Telemetry")).toBeInTheDocument();
-    expect(screen.getByText(/Forming/i)).toBeInTheDocument();
-    expect(screen.getByText(/Synapses/i)).toBeInTheDocument();
-    expect(screen.queryByText(/XP/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/LVL/i)).not.toBeInTheDocument();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("linen");
+
+    const nocturneBtn = screen.getByRole("button", { name: "Nocturne" });
+    const linenBtn = screen.getByRole("button", { name: "Linen" });
+    expect(linenBtn).toHaveAttribute("aria-pressed", "true");
+    expect(nocturneBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(nocturneBtn);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("nocturne");
+    expect(window.localStorage.getItem("kvasa-theme")).toBe("nocturne");
+    expect(nocturneBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(linenBtn);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("linen");
+    expect(window.localStorage.getItem("kvasa-theme")).toBe("linen");
+    expect(linenBtn).toHaveAttribute("aria-pressed", "true");
   });
 });

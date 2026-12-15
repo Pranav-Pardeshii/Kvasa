@@ -66,20 +66,20 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
   const displayedError = clientError || error;
 
   return (
-    <div className="max-w-2xl mx-auto p-6 sm:p-8 bg-[#121215] border border-[#27272A] rounded-2xl shadow-xl space-y-6">
-      <div className="space-y-1">
-        <h2 className="font-sans text-xl font-bold text-[#FAFAFA] tracking-tight flex items-center gap-2.5">
-          <Terminal className="w-5 h-5 text-[#10B981]" />
+    <div className="sketch-box max-w-2xl mx-auto p-6 sm:p-8 space-y-6 text-[var(--ink-primary)]">
+      <div className="space-y-1 pr-6">
+        <h2 className="font-serif text-2xl font-bold text-[var(--ink-primary)] tracking-tight flex items-center gap-2.5">
+          <Terminal className="w-5 h-5 text-[var(--oil-primary)] shrink-0" />
           <span>Ingest Source for Teaching</span>
         </h2>
-        <p className="text-xs text-[#A1A1AA]">
+        <p className="font-serif text-xs sm:text-sm text-[var(--ink-secondary)]">
           Sources are extracted and paired with a hidden Ground-Truth Rubric for post-session judge
           evaluation.
         </p>
       </div>
 
       {/* Mode Switcher */}
-      <div className="flex border border-[#27272A] rounded-xl p-1 bg-[#18181B]" role="tablist">
+      <div className="flex flex-wrap gap-2" role="tablist">
         <button
           type="button"
           role="tab"
@@ -88,10 +88,8 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             setMode("url");
             setClientError(null);
           }}
-          className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-lg transition-all ${
-            mode === "url"
-              ? "bg-[#10B981] text-[#09090B] shadow-sm"
-              : "text-[#A1A1AA] hover:text-[#FAFAFA]"
+          className={`flex-1 inline-flex items-center justify-center gap-2 ink-pill ${
+            mode === "url" ? "ink-pill-active" : ""
           }`}
         >
           <Link2 className="w-3.5 h-3.5" />
@@ -106,10 +104,8 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             setMode("markdown");
             setClientError(null);
           }}
-          className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-lg transition-all ${
-            mode === "markdown"
-              ? "bg-[#10B981] text-[#09090B] shadow-sm"
-              : "text-[#A1A1AA] hover:text-[#FAFAFA]"
+          className={`flex-1 inline-flex items-center justify-center gap-2 ink-pill ${
+            mode === "markdown" ? "ink-pill-active" : ""
           }`}
         >
           <FileText className="w-3.5 h-3.5" />
@@ -123,7 +119,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-url"
-                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Article URL
               </label>
@@ -133,10 +129,10 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://example.com/deep-dive-article"
-                className="w-full px-3.5 py-2.5 text-sm bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] rounded-xl focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-colors"
+                className="sketch-input"
                 disabled={busy}
               />
-              <p className="mt-1 text-[11px] text-[#71717A]">
+              <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
                 Processed via Jina Reader to strip HTML and extract clean markdown.
               </p>
             </div>
@@ -144,7 +140,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-url-title"
-                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Optional Title Override
               </label>
@@ -154,7 +150,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Leave blank to use extracted title"
-                className="w-full px-3.5 py-2 text-sm bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] rounded-xl focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-colors"
+                className="sketch-input"
                 disabled={busy}
               />
             </div>
@@ -164,7 +160,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-title"
-                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Article Title
               </label>
@@ -174,7 +170,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="E.g., Quantum Computing Fundamentals"
-                className="w-full px-3.5 py-2.5 text-sm bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] rounded-xl focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-colors"
+                className="sketch-input"
                 disabled={busy}
               />
             </div>
@@ -182,7 +178,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             <div>
               <label
                 htmlFor="source-content"
-                className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
+                className="block font-sans text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Content Markdown ({contentMarkdown.length} characters)
               </label>
@@ -192,7 +188,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
                 value={contentMarkdown}
                 onChange={(e) => setContentMarkdown(e.target.value)}
                 placeholder="# Introduction&#10;&#10;Paste full markdown here..."
-                className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] rounded-xl focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-colors"
+                className="sketch-input font-mono text-xs sm:text-sm"
                 disabled={busy}
               />
             </div>
@@ -202,7 +198,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
         <div>
           <label
             htmlFor="source-domain"
-            className="block font-sans text-xs font-medium text-[#A1A1AA] mb-1.5"
+            className="block font-sans text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
           >
             Domain Category
           </label>
@@ -210,7 +206,7 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             id="source-domain"
             value={domain}
             onChange={(e) => setDomain(e.target.value as DomainType)}
-            className="w-full px-3.5 py-2 text-sm bg-[#18181B] border border-[#27272A] text-[#FAFAFA] rounded-xl focus:outline-none focus:border-[#10B981] focus:ring-1 focus:ring-[#10B981] transition-colors"
+            className="sketch-input font-sans text-sm"
             disabled={busy}
           >
             {DOMAINS.map((d) => (
@@ -224,22 +220,18 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
         {displayedError && (
           <div
             role="alert"
-            className="p-3 text-xs text-rose-300 bg-rose-950/40 border border-rose-800 rounded-xl flex items-start gap-2"
+            className="p-3 text-xs text-[var(--oil-sienna)] bg-[var(--oil-sienna-wash)] border border-[var(--oil-sienna-border)] rounded-xl flex items-start gap-2"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{displayedError}</span>
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold bg-[#10B981] hover:bg-[#059669] text-[#09090B] rounded-xl transition-all disabled:opacity-60 disabled:cursor-not-allowed shadow-sm active:scale-[0.98]"
-        >
+        <button type="submit" disabled={busy} className="w-full btn-brush py-2.5">
           {busy ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Extracting Rubric & Ingesting...</span>
+              <span>Extracting Rubric &amp; Ingesting...</span>
             </>
           ) : (
             <>
