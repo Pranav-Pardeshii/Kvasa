@@ -22,6 +22,7 @@ import type { ConceptEdgeResponse, ConceptNodeStatus } from "../types/graph-type
 
 interface KnowledgeGraphCanvasProps {
   initialStatusFilter?: ConceptNodeStatus | "all";
+  onStatusFilterChange?: (status: ConceptNodeStatus | "all") => void;
   onStartTeachingSource?: (sourceId: string) => void;
   onNavigateCurated?: () => void;
 }
@@ -89,8 +90,122 @@ function wrapNodeLabel(text: string, maxCharsPerLine = 20, maxLines = 2): string
   return lines.slice(0, maxLines);
 }
 
+function computeDeterministicLayout(
+  nodes: Array<{ id: string }>,
+  edges: Array<{ source_node_id: string; target_node_id: string }>,
+  existing: Record<string, NodePosition>,
+  centerX: number,
+  centerY: number,
+): Record<string, NodePosition> {
+  const next: Record<string, NodePosition> = { ...existing };
+  const unpositioned = nodes.filter((n) => !next[n.id]);
+  if (unpositioned.length === 0) return next;
+
+  if (nodes.length === 1 && !next[nodes[0].id]) {
+    next[nodes[0].id] = { x: centerX, y: centerY };
+    return next;
+  }
+
+  const GOLDEN_ANGLE = 2.399963229728653;
+  const pinned = new Set<string>(Object.keys(existing));
+
+  // Deterministic golden-angle spiral seed for unpositioned nodes
+  unpositioned.forEach((node, idx) => {
+    const step = idx + 1;
+    const radius = 115 * Math.sqrt(step);
+    const angle = step * GOLDEN_ANGLE;
+    next[node.id] = {
+      x: centerX + radius * Math.cos(angle),
+      y: centerY + radius * Math.sin(angle),
+    };
+  });
+
+  // Elliptical repulsion + gentle edge attraction to guarantee zero label overlap
+  const MIN_DX = 175;
+  const MIN_DY = 115;
+  const IDEAL_EDGE_LEN = 220;
+  const ITERATIONS = 90;
+
+  for (let iter = 0; iter < ITERATIONS; iter++) {
+    const forces: Record<string, { fx: number; fy: number }> = {};
+    for (const node of nodes) {
+      forces[node.id] = { fx: 0, fy: 0 };
+    }
+
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const posA = next[a.id];
+        const posB = next[b.id];
+        let dx = posA.x - posB.x;
+        let dy = posA.y - posB.y;
+
+        if (dx === 0 && dy === 0) {
+          const fallbackAngle = ((i * 7 + j * 13) % 360) * (Math.PI / 180);
+          dx = Math.cos(fallbackAngle) * 0.5;
+          dy = Math.sin(fallbackAngle) * 0.5;
+        }
+
+        const normDist = Math.hypot(dx / MIN_DX, dy / MIN_DY);
+        if (normDist < 1) {
+          const overlap = (1 - normDist) / Math.max(normDist, 0.05);
+          const pushX = (dx / MIN_DX) * overlap * 36;
+          const pushY = (dy / MIN_DY) * overlap * 36;
+          forces[a.id].fx += pushX;
+          forces[a.id].fy += pushY;
+          forces[b.id].fx -= pushX;
+          forces[b.id].fy -= pushY;
+        }
+      }
+    }
+
+    for (const edge of edges) {
+      const posS = next[edge.source_node_id];
+      const posT = next[edge.target_node_id];
+      if (!posS || !posT) continue;
+      const dx = posT.x - posS.x;
+      const dy = posT.y - posS.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist > IDEAL_EDGE_LEN) {
+        const pull = (dist - IDEAL_EDGE_LEN) * 0.03;
+        const px = (dx / dist) * pull;
+        const py = (dy / dist) * pull;
+        if (forces[edge.source_node_id]) {
+          forces[edge.source_node_id].fx += px;
+          forces[edge.source_node_id].fy += py;
+        }
+        if (forces[edge.target_node_id]) {
+          forces[edge.target_node_id].fx -= px;
+          forces[edge.target_node_id].fy -= py;
+        }
+      }
+    }
+
+    for (const node of nodes) {
+      if (pinned.has(node.id)) continue;
+      const pos = next[node.id];
+      const f = forces[node.id];
+      const gx = (centerX - pos.x) * 0.015;
+      const gy = (centerY - pos.y) * 0.015;
+      pos.x += Math.max(-24, Math.min(24, f.fx + gx));
+      pos.y += Math.max(-24, Math.min(24, f.fy + gy));
+    }
+  }
+
+  for (const node of unpositioned) {
+    next[node.id] = {
+      x: Math.round(next[node.id].x),
+      y: Math.round(next[node.id].y),
+    };
+  }
+
+  return next;
+}
+
 export function KnowledgeGraphCanvas({
   initialStatusFilter = "all",
+  onStatusFilterChange,
   onStartTeachingSource,
   onNavigateCurated,
 }: KnowledgeGraphCanvasProps) {
@@ -146,30 +261,13 @@ export function KnowledgeGraphCanvas({
     if (nodes.length === 0) return;
 
     setNodePositions((prev) => {
-      const next = { ...prev };
       const containerWidth = containerRef.current?.clientWidth || 0;
       const containerHeight = containerRef.current?.clientHeight || 0;
       const centerX = containerWidth > 0 ? Math.round(containerWidth / 2) : 450;
       const centerY = containerHeight > 0 ? Math.round(containerHeight / 2) : 320;
-      const radius = Math.min(260, Math.min(centerX, centerY) * 0.7, 120 + nodes.length * 20);
-
-      nodes.forEach((node, i) => {
-        if (!next[node.id]) {
-          if (nodes.length === 1) {
-            next[node.id] = { x: centerX, y: centerY };
-          } else {
-            const angle = (2 * Math.PI * i) / nodes.length - Math.PI / 2;
-            const r = radius + (i % 2 === 0 ? 0 : 35);
-            next[node.id] = {
-              x: Math.round(centerX + r * Math.cos(angle)),
-              y: Math.round(centerY + r * Math.sin(angle)),
-            };
-          }
-        }
-      });
-      return next;
+      return computeDeterministicLayout(nodes, edges, prev, centerX, centerY);
     });
-  }, [nodes]);
+  }, [nodes, edges]);
 
   useEffect(() => {
     if (!selectedNodeId && !selectedEdgeId) return;
@@ -281,6 +379,11 @@ export function KnowledgeGraphCanvas({
     setPan({ x: 0, y: 0 });
   };
 
+  const handleStatusChange = (nextStatus: ConceptNodeStatus | "all") => {
+    setStatusFilter(nextStatus);
+    onStatusFilterChange?.(nextStatus);
+  };
+
   const totalGrounded = stats.grounded_count + stats.synthesized_count;
 
   return (
@@ -300,7 +403,7 @@ export function KnowledgeGraphCanvas({
           >
             <button
               type="button"
-              onClick={() => setStatusFilter("all")}
+              onClick={() => handleStatusChange("all")}
               className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
                 statusFilter === "all"
                   ? "bg-[var(--oil-primary)] text-[var(--oil-on-primary)]"
@@ -311,7 +414,7 @@ export function KnowledgeGraphCanvas({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("synthesized")}
+              onClick={() => handleStatusChange("synthesized")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "synthesized"
                   ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
@@ -323,7 +426,7 @@ export function KnowledgeGraphCanvas({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("grounded")}
+              onClick={() => handleStatusChange("grounded")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "grounded"
                   ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
@@ -335,7 +438,7 @@ export function KnowledgeGraphCanvas({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("forming")}
+              onClick={() => handleStatusChange("forming")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "forming"
                   ? "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)] border-[var(--oil-ochre-border)]"
@@ -347,7 +450,7 @@ export function KnowledgeGraphCanvas({
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("misaligned")}
+              onClick={() => handleStatusChange("misaligned")}
               className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg transition-colors border ${
                 statusFilter === "misaligned"
                   ? "bg-[var(--oil-sienna-wash)] text-[var(--oil-sienna)] border-[var(--oil-sienna-border)]"
@@ -443,7 +546,7 @@ export function KnowledgeGraphCanvas({
         >
           N
         </text>
-        <g transform="translate(32, 44)" filter="url(#hand-ink)">
+        <g transform="translate(32, 44)">
           <circle
             cx={0}
             cy={0}
@@ -475,28 +578,6 @@ export function KnowledgeGraphCanvas({
           }}
         >
           <defs>
-            <filter id="hand-ink" x="-20%" y="-20%" width="140%" height="140%">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.045"
-                numOctaves="3"
-                seed="11"
-                result="noise"
-              />
-              <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" />
-            </filter>
-
-            <filter id="paint-dab" x="-25%" y="-25%" width="150%" height="150%">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.07"
-                numOctaves="3"
-                seed="4"
-                result="noise"
-              />
-              <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.2" />
-            </filter>
-
             <radialGradient id="dab-viridian" cx="35%" cy="35%" r="70%">
               <stop offset="0%" stopColor="var(--oil-viridian)" stopOpacity="0.82" />
               <stop offset="70%" stopColor="var(--oil-viridian)" stopOpacity="0.96" />
@@ -611,7 +692,7 @@ export function KnowledgeGraphCanvas({
                     stroke={strokeColor}
                     strokeWidth={strokeWidth}
                     markerEnd={markerId}
-                    filter="url(#hand-ink)"
+                    strokeLinecap="round"
                     strokeDasharray={edge.relation_type === "contrasts_with" ? "4,4" : undefined}
                     onClick={(e) => handleEdgeClick(e, edge)}
                   />
@@ -673,7 +754,6 @@ export function KnowledgeGraphCanvas({
                       stroke="var(--oil-primary)"
                       strokeWidth={1.5}
                       strokeDasharray="4,3"
-                      filter="url(#hand-ink)"
                     />
                   )}
 
@@ -686,13 +766,12 @@ export function KnowledgeGraphCanvas({
                       strokeWidth={1.2}
                       strokeDasharray="4,3"
                       opacity={0.65}
-                      filter="url(#hand-ink)"
                     />
                   )}
 
                   {/* Outer segmented pillar verification ring */}
                   {totalPillars > 0 ? (
-                    <g data-testid={`segmented-ring-${node.id}`} filter="url(#hand-ink)">
+                    <g data-testid={`segmented-ring-${node.id}`}>
                       {Array.from({ length: totalPillars }, (_, idx) => {
                         const isVerified = verifiedSet.has(idx);
                         const angle = -90 + (360 / totalPillars) * idx;
@@ -721,7 +800,6 @@ export function KnowledgeGraphCanvas({
                       fill="none"
                       stroke={borderColor}
                       strokeWidth={isSelected ? 3 : 1.5}
-                      filter="url(#hand-ink)"
                     />
                   )}
 
@@ -732,7 +810,6 @@ export function KnowledgeGraphCanvas({
                       fill="url(#dab-viridian)"
                       stroke="var(--ink-line)"
                       strokeWidth={1.4}
-                      filter="url(#paint-dab)"
                     />
                   ) : (
                     <circle
@@ -740,7 +817,6 @@ export function KnowledgeGraphCanvas({
                       fill="var(--surface-card)"
                       stroke={borderColor}
                       strokeWidth={1.6}
-                      filter="url(#hand-ink)"
                     />
                   )}
 
@@ -795,7 +871,6 @@ export function KnowledgeGraphCanvas({
                       cy={1}
                       r={10}
                       fill="url(#dab-ochre)"
-                      filter="url(#paint-dab)"
                       className="pointer-events-none"
                     />
                   )}
