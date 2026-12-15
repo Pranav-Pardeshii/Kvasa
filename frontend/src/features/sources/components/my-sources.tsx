@@ -1,11 +1,22 @@
 import { useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import type { Source, SourceList } from "../api/sources-api";
 import { getDomainPigmentClass } from "../utils/domain-styles";
 
 interface MySourcesProps {
   sourceList: SourceList | undefined;
   loading: boolean;
+  error?: Error | null;
+  onRetry?: () => void;
   onSelectSource: (source: Source) => void;
   onDeleteSource: (sourceId: string) => Promise<void>;
   onNavigateIngest: () => void;
@@ -17,6 +28,8 @@ interface MySourcesProps {
 export function MySources({
   sourceList,
   loading,
+  error = null,
+  onRetry,
   onSelectSource,
   onDeleteSource,
   onNavigateIngest,
@@ -52,7 +65,28 @@ export function MySources({
         </div>
       )}
 
-      {!loading && sources.length === 0 && (
+      {!loading && error && (
+        <div
+          role="alert"
+          className="sketch-box p-8 flex flex-col items-center justify-center text-center gap-4 border-[var(--oil-sienna-border)] bg-[var(--oil-sienna-wash)]"
+        >
+          <div className="flex items-center gap-2 text-[var(--oil-sienna)] font-display text-lg font-bold">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>Failed to load your sources</span>
+          </div>
+          <p className="font-serif text-sm text-[var(--ink-secondary)] max-w-md">
+            {error.message || "An unexpected error occurred while loading your library."}
+          </p>
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="btn-ink text-xs">
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && sources.length === 0 && (
         <div className="sketch-box p-12 text-center space-y-4">
           <p className="font-display text-xl font-bold text-[var(--ink-primary)]">
             You haven&apos;t ingested any custom sources yet.

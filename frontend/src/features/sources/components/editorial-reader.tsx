@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Clock, GraduationCap } from "lucide-react";
+import { AlertCircle, ArrowLeft, Clock, GraduationCap, Loader2 } from "lucide-react";
 import type { CuratedSource, SourceDetail } from "../api/sources-api";
 import { getDomainPigmentClass } from "../utils/domain-styles";
 
@@ -7,6 +7,8 @@ interface EditorialReaderProps {
   article: CuratedSource | SourceDetail;
   onBack: () => void;
   onStartTeaching?: (article: CuratedSource | SourceDetail) => void;
+  startingSession?: boolean;
+  startError?: string | null;
 }
 
 function renderInlineContent(text: string): React.ReactNode[] {
@@ -61,9 +63,26 @@ type MarkdownBlock =
   | { type: "blockquote"; content: string }
   | { type: "h2"; content: string }
   | { type: "h3"; content: string }
+  | { type: "hr" }
+  | { type: "table"; headers: string[]; rows: string[][] }
   | { type: "ul"; items: string[] }
   | { type: "ol"; items: string[] }
   | { type: "p"; content: string };
+
+const HR_PATTERN = /^([-*_])\1{2,}$/;
+const TABLE_SEPARATOR_PATTERN = /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isTableStart(lines: string[], idx: number): boolean {
+  if (idx + 1 >= lines.length) return false;
+  const headerLine = lines[idx].trim();
+  const sepLine = lines[idx + 1].trim();
+  return headerLine.includes("|") && TABLE_SEPARATOR_PATTERN.test(sepLine);
+}
 
 function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
@@ -105,6 +124,28 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     if (trimmed.startsWith("### ")) {
       blocks.push({ type: "h3", content: trimmed.replace(/^###\s+/, "") });
       idx += 1;
+      continue;
+    }
+
+    if (HR_PATTERN.test(trimmed)) {
+      blocks.push({ type: "hr" });
+      idx += 1;
+      continue;
+    }
+
+    if (isTableStart(lines, idx)) {
+      const headers = splitTableRow(lines[idx]);
+      idx += 2; // Skip header and separator row
+      const rows: string[][] = [];
+      while (idx < lines.length) {
+        const rowTrimmed = lines[idx].trim();
+        if (!rowTrimmed || !rowTrimmed.includes("|")) {
+          break;
+        }
+        rows.push(splitTableRow(lines[idx]));
+        idx += 1;
+      }
+      blocks.push({ type: "table", headers, rows });
       continue;
     }
 
@@ -150,6 +191,8 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         current.startsWith("# ") ||
         current.startsWith("## ") ||
         current.startsWith("### ") ||
+        HR_PATTERN.test(current) ||
+        isTableStart(lines, idx) ||
         current.startsWith(">") ||
         current.startsWith("- ") ||
         current.startsWith("* ") ||
@@ -168,7 +211,13 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   return blocks;
 }
 
-export function EditorialReader({ article, onBack, onStartTeaching }: EditorialReaderProps) {
+export function EditorialReader({
+  article,
+  onBack,
+  onStartTeaching,
+  startingSession = false,
+  startError = null,
+}: EditorialReaderProps) {
   const [scrollProgress, setScrollProgress] = useState(0);
   const wordsCount = article.content_markdown.split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(1, Math.round(wordsCount / 200));
@@ -310,6 +359,50 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
                         ))}
                       </ol>
                     );
+                  case "hr":
+                    return (
+                      <hr
+                        key={idx}
+                        className="my-8 border-t border-dashed border-[var(--border-hairline)]"
+                      />
+                    );
+                  case "table":
+                    return (
+                      <div
+                        key={idx}
+                        className="my-6 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)]"
+                      >
+                        <table className="w-full text-left border-collapse font-sans text-sm">
+                          <thead>
+                            <tr className="bg-[var(--surface-well)] border-b border-[var(--border-hairline)]">
+                              {block.headers.map((header, hIdx) => (
+                                <th
+                                  key={hIdx}
+                                  scope="col"
+                                  className="px-4 py-2.5 font-semibold text-[var(--ink-primary)] whitespace-nowrap"
+                                >
+                                  {renderInlineContent(header)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-faint)]">
+                            {block.rows.map((row, rIdx) => (
+                              <tr key={rIdx} className="hover:bg-[var(--surface-hover)]">
+                                {block.headers.map((_, cIdx) => (
+                                  <td
+                                    key={cIdx}
+                                    className="px-4 py-2.5 text-[var(--ink-secondary)] align-top"
+                                  >
+                                    {renderInlineContent(row[cIdx] ?? "")}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
                   case "p":
                   default:
                     return <p key={idx}>{renderInlineContent(block.content)}</p>;
@@ -317,8 +410,20 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
               })}
             </div>
 
+            {startError && (
+              <div
+                role="alert"
+                className="mt-8 flex items-center gap-2 p-3.5 bg-[var(--oil-sienna-wash)] border border-[var(--oil-sienna-border)] rounded-xl text-[var(--oil-sienna)] text-xs font-sans"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{startError}</span>
+              </div>
+            )}
+
             {/* Single Bottom Callout Plate */}
-            <footer className="mt-10 p-6 rounded-2xl border-[1.5px] border-dashed border-[var(--oil-viridian-border)] bg-[var(--oil-viridian-wash)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 font-sans">
+            <footer
+              className={`${startError ? "mt-4" : "mt-10"} p-6 rounded-2xl border-[1.5px] border-dashed border-[var(--oil-viridian-border)] bg-[var(--oil-viridian-wash)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 font-sans`}
+            >
               <div className="space-y-1">
                 <h2 className="font-serif text-lg sm:text-xl font-bold text-[var(--ink-primary)]">
                   Close the page &amp; explain it back
@@ -329,11 +434,21 @@ export function EditorialReader({ article, onBack, onStartTeaching }: EditorialR
               </div>
               <button
                 type="button"
+                disabled={startingSession}
                 onClick={() => onStartTeaching?.(article)}
-                className="btn-brush shrink-0"
+                className="btn-brush shrink-0 disabled:opacity-60"
               >
-                <GraduationCap className="w-4 h-4" />
-                <span>Teach this Concept</span>
+                {startingSession ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Starting Studio...</span>
+                  </>
+                ) : (
+                  <>
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Teach this Concept</span>
+                  </>
+                )}
               </button>
             </footer>
           </article>

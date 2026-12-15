@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { BookOpen, Clock } from "lucide-react";
+import { AlertCircle, BookOpen, Clock, RotateCcw } from "lucide-react";
 
 import type { CuratedSource, DomainType } from "../api/sources-api";
 import { getDomainPigmentClass } from "../utils/domain-styles";
@@ -7,6 +7,8 @@ import { getDomainPigmentClass } from "../utils/domain-styles";
 interface CuratedFeedProps {
   articles: CuratedSource[];
   loading: boolean;
+  error?: Error | null;
+  onRetry?: () => void;
   onSelectArticle: (article: CuratedSource) => void;
   selectedDomain?: DomainType | "all";
   onDomainChange: (domain: DomainType | "all") => void;
@@ -33,6 +35,8 @@ function stripMarkdown(text: string): string {
 export function CuratedFeed({
   articles,
   loading,
+  error = null,
+  onRetry,
   onSelectArticle,
   selectedDomain = "all",
   onDomainChange,
@@ -72,7 +76,28 @@ export function CuratedFeed({
         </div>
       )}
 
-      {!loading && articles.length === 0 && (
+      {!loading && error && (
+        <div
+          role="alert"
+          className="sketch-box p-8 flex flex-col items-center justify-center text-center gap-4 border-[var(--oil-sienna-border)] bg-[var(--oil-sienna-wash)]"
+        >
+          <div className="flex items-center gap-2 text-[var(--oil-sienna)] font-display text-lg font-bold">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>Failed to load curated articles</span>
+          </div>
+          <p className="font-serif text-sm text-[var(--ink-secondary)] max-w-md">
+            {error.message || "An unexpected error occurred while loading curated essays."}
+          </p>
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="btn-ink text-xs">
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && articles.length === 0 && (
         <div className="sketch-box p-12 text-center text-[var(--ink-secondary)]">
           <p className="font-serif text-sm">No curated articles found for this domain.</p>
         </div>
