@@ -53,6 +53,7 @@ class GroqClient:
         base_url: str = "https://api.groq.com/openai/v1",
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.api_key = api_key
         self.model = model
@@ -61,6 +62,19 @@ class GroqClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.transport = transport if transport is not None else self._default_transport
+        self.http_client = http_client
+
+    async def _post_request(self, url: str, **kwargs: Any) -> httpx.Response:
+        effective_transport = (
+            self.transport if self.transport is not None else self._default_transport
+        )
+        if effective_transport is not None or self.http_client is None:
+            async with httpx.AsyncClient(
+                timeout=self.timeout,
+                transport=effective_transport,
+            ) as client:
+                return await client.post(url, **kwargs)
+        return await self.http_client.post(url, timeout=self.timeout, **kwargs)
 
     @staticmethod
     def _parse_json_object(raw_text: str) -> dict[str, Any]:
@@ -123,22 +137,18 @@ class GroqClient:
         }
 
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout,
-                transport=self.transport,
-            ) as client:
-                response = await client.post(url, headers=headers, json=body)
-                response.raise_for_status()
-                data = response.json()
-                choices = data.get("choices", [])
-                if not choices:
-                    logger.error("Empty choices returned by Groq AI: %s", data)
-                    raise GroqServiceError(
-                        "Groq AI returned an empty response. Please retry.",
-                        status_code=502,
-                    )
-                raw_content = str(choices[0].get("message", {}).get("content", ""))
-                return self._parse_json_object(raw_content)
+            response = await self._post_request(url, headers=headers, json=body)
+            response.raise_for_status()
+            data = response.json()
+            choices = data.get("choices", [])
+            if not choices:
+                logger.error("Empty choices returned by Groq AI: %s", data)
+                raise GroqServiceError(
+                    "Groq AI returned an empty response. Please retry.",
+                    status_code=502,
+                )
+            raw_content = str(choices[0].get("message", {}).get("content", ""))
+            return self._parse_json_object(raw_content)
         except httpx.TimeoutException as err:
             logger.error("Groq AI request timed out: %s", err)
             raise GroqServiceError(
@@ -739,14 +749,10 @@ class GroqClient:
         }
 
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout,
-                transport=self.transport,
-            ) as client:
-                response = await client.post(url, headers=headers, files=files, data=data)
-                response.raise_for_status()
-                result = response.json()
-                return str(result.get("text", "")).strip()
+            response = await self._post_request(url, headers=headers, files=files, data=data)
+            response.raise_for_status()
+            result = response.json()
+            return str(result.get("text", "")).strip()
         except httpx.TimeoutException as err:
             logger.error("Groq AI audio request timed out: %s", err)
             raise GroqServiceError(

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import ProblemDetails
-from app.api.v1.deps import CurrentPrincipal, enforce_ai_rate_limit
+from app.api.v1.deps import CurrentPrincipal, HttpClientDep, enforce_ai_rate_limit
 from app.infrastructure.database.session import get_db_session
 from app.modules.sources.schemas import (
     CuratedSourceResponse,
@@ -55,9 +55,10 @@ async def create_source(
     data: SourceCreate,
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
     response: Response,
 ) -> SourceResponse:
-    source = await SourceService(session).create(principal.subject, data)
+    source = await SourceService(session, http_client=http_client).create(principal.subject, data)
     response.headers["Location"] = f"/api/v1/sources/{source.id}"
     return source
 

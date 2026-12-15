@@ -4,13 +4,37 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
+from app.main import create_app
 from app.modules.sources.public import seed_curated_sources
 from app.modules.sources.service import SourceService
+
+
+@pytest.mark.asyncio
+async def test_lifespan_creates_and_closes_shared_http_client() -> None:
+    settings = Settings(
+        _env_file=None,
+        project_name="lifespan-http-test",
+        environment="test",
+        database_url=None,
+        cors_origins=[],
+        supabase_url=None,
+    )
+    application = create_app(settings)
+    assert application.state.http_client is None
+
+    async with application.router.lifespan_context(application):
+        client = application.state.http_client
+        assert isinstance(client, httpx.AsyncClient)
+        assert not client.is_closed
+
+    assert client.is_closed
+    assert application.state.http_client is None
 
 
 @pytest.mark.asyncio

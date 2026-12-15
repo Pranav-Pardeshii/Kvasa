@@ -1,5 +1,6 @@
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
@@ -97,3 +98,10 @@ async def enforce_ai_rate_limit(
 
 
 AIRateLimitDep = Annotated[None, Depends(enforce_ai_rate_limit)]
+
+
+def get_http_client(request: Request) -> httpx.AsyncClient | None:
+    return getattr(request.app.state, "http_client", None)
+
+
+HttpClientDep = Annotated[httpx.AsyncClient | None, Depends(get_http_client)]

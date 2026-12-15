@@ -23,10 +23,12 @@ class JinaReaderClient:
         base_url: str = "https://r.jina.ai",
         timeout: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.transport = transport
+        self.http_client = http_client
 
     async def fetch(self, url: str) -> ExtractedContent:
         clean_url = url.strip()
@@ -68,15 +70,21 @@ class JinaReaderClient:
             pass
 
         target_url = f"{self.base_url}/{clean_url}"
+        headers = {"Accept": "text/markdown"}
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout,
-                transport=self.transport,
-                follow_redirects=True,
-            ) as client:
-                response = await client.get(
+            if self.transport is not None or self.http_client is None:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout,
+                    transport=self.transport,
+                    follow_redirects=True,
+                ) as client:
+                    response = await client.get(target_url, headers=headers)
+            else:
+                response = await self.http_client.get(
                     target_url,
-                    headers={"Accept": "text/markdown"},
+                    headers=headers,
+                    timeout=self.timeout,
+                    follow_redirects=True,
                 )
         except httpx.TimeoutException:
             raise JinaReaderError(

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, statu
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import ProblemDetails
-from app.api.v1.deps import CurrentPrincipal, enforce_ai_rate_limit
+from app.api.v1.deps import CurrentPrincipal, HttpClientDep, enforce_ai_rate_limit
 from app.infrastructure.database.session import get_db_session
 from app.modules.sessions.schemas import (
     NudgeResponse,
@@ -52,9 +52,12 @@ async def create_session(
     data: SessionCreate,
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
     response: Response,
 ) -> SessionDetailResponse:
-    teaching_session, created = await SessionService(session).create_session(
+    teaching_session, created = await SessionService(
+        session, http_client=http_client
+    ).create_session(
         principal.subject,
         data.source_id,
         resume_active=data.resume_active,
@@ -115,8 +118,11 @@ async def nudge_session(
     session_id: UUID,
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
 ) -> NudgeResponse:
-    return await SessionService(session).nudge_session(principal.subject, session_id)
+    return await SessionService(session, http_client=http_client).nudge_session(
+        principal.subject, session_id
+    )
 
 
 @router.post(
@@ -129,8 +135,11 @@ async def evaluate_session(
     session_id: UUID,
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
 ) -> SessionEvaluationResponse:
-    return await SessionService(session).evaluate_session(principal.subject, session_id)
+    return await SessionService(session, http_client=http_client).evaluate_session(
+        principal.subject, session_id
+    )
 
 
 @router.post(
@@ -144,8 +153,9 @@ async def submit_turn(
     data: SessionTurnCreate,
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
 ) -> TurnExchangeResponse:
-    return await SessionService(session).submit_turn(
+    return await SessionService(session, http_client=http_client).submit_turn(
         owner_subject=principal.subject,
         session_id=session_id,
         content=data.content,
@@ -164,8 +174,9 @@ async def submit_voice_turn(
     audio: Annotated[UploadFile, File(description="Voice recording audio file")],
     principal: CurrentPrincipal,
     session: DbSession,
+    http_client: HttpClientDep,
 ) -> TurnExchangeResponse:
-    return await SessionService(session).submit_voice_turn(
+    return await SessionService(session, http_client=http_client).submit_voice_turn(
         owner_subject=principal.subject,
         session_id=session_id,
         audio_file=audio,

@@ -1,6 +1,7 @@
 from typing import Any, NoReturn
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,17 +29,20 @@ class SourceService:
         settings: Settings | None = None,
         jina_client: JinaReaderClient | None = None,
         groq_client: GroqClient | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.session = session
         self.repository = SourceRepository(session)
         resolved_settings = settings or get_settings()
         self.jina_client = jina_client or JinaReaderClient(
             base_url=resolved_settings.jina_reader_base_url,
+            http_client=http_client,
         )
         self.groq_client = groq_client or GroqClient(
             api_key=resolved_settings.groq_api_key,
             model=resolved_settings.groq_llm_model,
             director_model=resolved_settings.groq_director_model,
+            http_client=http_client,
         )
 
     async def ensure_curated_sources_seeded(self) -> None:

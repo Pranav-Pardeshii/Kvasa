@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,6 +90,7 @@ class SessionService:
         session: AsyncSession,
         settings: Settings | None = None,
         groq_client: GroqClient | None = None,
+        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.session = session
         self.repository = SessionRepository(session)
@@ -98,6 +100,7 @@ class SessionService:
             model=resolved_settings.groq_llm_model,
             director_model=resolved_settings.groq_director_model,
             stt_model=resolved_settings.groq_stt_model,
+            http_client=http_client,
         )
 
     async def create_session(

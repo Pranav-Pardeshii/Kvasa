@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,7 +32,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         engine: AsyncEngine | None = None
         verifier: SupabaseJWTVerifier | None = None
+        http_client: httpx.AsyncClient | None = None
         try:
+            http_client = httpx.AsyncClient()
+            application.state.http_client = http_client
+
             if resolved_settings.supabase_url:
                 verifier = SupabaseJWTVerifier(
                     resolved_settings.supabase_url,
@@ -53,6 +58,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             if verifier is not None:
                 await verifier.aclose()
+            if http_client is not None:
+                await http_client.aclose()
+            application.state.http_client = None
             if engine is not None:
                 await engine.dispose()
 
@@ -68,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         },
     )
     application.state.settings = resolved_settings
+    application.state.http_client = None
     application.state.ai_rate_limiter = SlidingWindowRateLimiter(
         max_requests=resolved_settings.ai_rate_limit_requests,
         window_seconds=resolved_settings.ai_rate_limit_window_seconds,

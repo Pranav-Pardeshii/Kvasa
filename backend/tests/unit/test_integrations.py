@@ -181,3 +181,47 @@ async def test_groq_client_complete_json_success() -> None:
         user_prompt="Test user",
     )
     assert result == expected_data
+
+
+async def test_groq_client_reuses_http_client_and_respects_default_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shared_calls = 0
+    transport_calls = 0
+
+    def shared_handler(req: httpx.Request) -> httpx.Response:
+        nonlocal shared_calls
+        shared_calls += 1
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"ok": "shared"}'}}]},
+            request=req,
+        )
+
+    def default_handler(req: httpx.Request) -> httpx.Response:
+        nonlocal transport_calls
+        transport_calls += 1
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"ok": "transport"}'}}]},
+            request=req,
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(shared_handler)) as shared_client:
+        monkeypatch.setattr(GroqClient, "_default_transport", None)
+        client_shared = GroqClient(api_key="test-key", http_client=shared_client)
+        res_shared = await client_shared.complete_json("sys", "usr")
+        assert res_shared == {"ok": "shared"}
+        assert shared_calls == 1
+        assert not shared_client.is_closed
+
+        monkeypatch.setattr(
+            GroqClient,
+            "_default_transport",
+            httpx.MockTransport(default_handler),
+        )
+        client_mocked = GroqClient(api_key="test-key", http_client=shared_client)
+        res_mocked = await client_mocked.complete_json("sys", "usr")
+        assert res_mocked == {"ok": "transport"}
+        assert transport_calls == 1
+        assert shared_calls == 1
