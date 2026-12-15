@@ -12,6 +12,8 @@ export default defineConfig({
           react: ["react", "react-dom", "react-router"],
           supabase: ["@supabase/supabase-js"],
           query: ["@tanstack/react-query"],
+          motion: ["motion"],
+          radix: ["@radix-ui/react-dialog", "@radix-ui/react-popover"],
         },
       },
     },

@@ -1,35 +1,102 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-serif: "Newsreader", Georgia, Cambria, serif;
+  --font-hand: "Caveat", cursive;
+  --font-display: "Lora", Georgia, Cambria, serif;
+  --font-serif: "Lora", Georgia, Cambria, serif;
+  --font-sans: "Lora", Georgia, Cambria, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
-  --color-canvas-base: #09090b;
-  --color-surface-panel: #121215;
-  --color-surface-elevated: #18181b;
-  --color-surface-border: #27272a;
-  --color-surface-border-subtle: #18181b;
-  --color-reader-dark: #09090b;
-  --color-reader-light: #fbfbfa;
-  --color-text-primary: #fafafa;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #71717a;
-  --color-mastered: #10b981;
-  --color-mastered-border: #059669;
-  --color-partial: #f59e0b;
-  --color-partial-border: #d97706;
-  --color-jargon: #f43f5e;
-  --color-jargon-border: #e11d48;
-  --color-accent-primary: #10b981;
-  --color-accent-primary-hover: #059669;
-  --color-accent-voice: #ef4444;
 }
 
-.bg-cognitive-grid {
-  background-color: #09090b;
-  background-image: radial-gradient(#1f1f23 1px, transparent 1px);
-  background-size: 24px 24px;
+:root,
+[data-theme="linen"] {
+  --bg-canvas: #ede1ca;
+  --canvas-glaze-1: rgba(196, 146, 82, 0.16);
+  --canvas-glaze-2: rgba(58, 92, 118, 0.1);
+  --canvas-glaze-3: rgba(176, 88, 66, 0.08);
+  --surface-card: #faf4e8;
+  --surface-card-edge: #efe4ce;
+  --surface-well: #e6d8be;
+  --surface-hover: #efe3cb;
+  --ink-primary: #1f1812;
+  --ink-secondary: #4d3d2f;
+  --ink-muted: #6e5b49;
+  --ink-line: #5b4939;
+  --border-hairline: rgba(65, 48, 34, 0.34);
+  --border-faint: rgba(65, 48, 34, 0.18);
+  --oil-primary: #0e2f4a;
+  --oil-primary-hover: #0a2237;
+  --oil-primary-wash: rgba(14, 47, 74, 0.11);
+  --oil-primary-border: rgba(14, 47, 74, 0.34);
+  --oil-on-primary: #faf4e8;
+  --oil-viridian: #265946;
+  --oil-viridian-hover: #1d4636;
+  --oil-viridian-wash: rgba(38, 89, 70, 0.13);
+  --oil-viridian-border: rgba(38, 89, 70, 0.34);
+  --oil-on-viridian: #faf4e8;
+  --oil-ochre: #9e6218;
+  --oil-ochre-wash: rgba(158, 98, 24, 0.14);
+  --oil-ochre-border: rgba(158, 98, 24, 0.36);
+  --oil-sienna: #9a3b2d;
+  --oil-sienna-wash: rgba(154, 59, 45, 0.13);
+  --oil-sienna-border: rgba(154, 59, 45, 0.34);
+  --oil-prussian: #2a4d69;
+  --oil-prussian-wash: rgba(42, 77, 105, 0.12);
+  --oil-umber: #6a4226;
+  --oil-umber-wash: rgba(106, 66, 38, 0.12);
+  --oil-voice: #b5392b;
+  --sketch-shadow: 3px 4px 0px rgba(46, 33, 21, 0.13);
+  --sketch-shadow-lg: 6px 8px 0px rgba(46, 33, 21, 0.18);
+  --canvas-weave-a: rgba(94, 70, 44, 0.055);
+  --canvas-weave-b: rgba(255, 250, 238, 0.28);
+  --impasto-opacity: 0.16;
+  --backdrop: rgba(31, 24, 18, 0.44);
+  color-scheme: light;
+}
+
+[data-theme="nocturne"] {
+  --bg-canvas: #191410;
+  --canvas-glaze-1: rgba(196, 134, 62, 0.1);
+  --canvas-glaze-2: rgba(54, 88, 118, 0.15);
+  --canvas-glaze-3: rgba(154, 66, 52, 0.08);
+  --surface-card: #241d17;
+  --surface-card-edge: #1d1712;
+  --surface-well: #14100c;
+  --surface-hover: #2e251d;
+  --ink-primary: #f2e7d5;
+  --ink-secondary: #c6b7a1;
+  --ink-muted: #9a8a75;
+  --ink-line: #b8a389;
+  --border-hairline: rgba(226, 206, 179, 0.3);
+  --border-faint: rgba(226, 206, 179, 0.14);
+  --oil-primary: #e5d7bf;
+  --oil-primary-hover: #efe3cf;
+  --oil-primary-wash: rgba(229, 215, 191, 0.14);
+  --oil-primary-border: rgba(229, 215, 191, 0.38);
+  --oil-on-primary: #191410;
+  --oil-viridian: #73b095;
+  --oil-viridian-hover: #85bfa5;
+  --oil-viridian-wash: rgba(115, 176, 149, 0.16);
+  --oil-viridian-border: rgba(115, 176, 149, 0.38);
+  --oil-on-viridian: #14100c;
+  --oil-ochre: #dfa658;
+  --oil-ochre-wash: rgba(223, 166, 88, 0.16);
+  --oil-ochre-border: rgba(223, 166, 88, 0.38);
+  --oil-sienna: #df7a6a;
+  --oil-sienna-wash: rgba(223, 122, 106, 0.16);
+  --oil-sienna-border: rgba(223, 122, 106, 0.38);
+  --oil-prussian: #7ea3be;
+  --oil-prussian-wash: rgba(126, 163, 190, 0.16);
+  --oil-umber: #cea077;
+  --oil-umber-wash: rgba(206, 160, 119, 0.15);
+  --oil-voice: #e06b5e;
+  --sketch-shadow: 3px 4px 0px rgba(0, 0, 0, 0.44);
+  --sketch-shadow-lg: 6px 8px 0px rgba(0, 0, 0, 0.56);
+  --canvas-weave-a: rgba(0, 0, 0, 0.24);
+  --canvas-weave-b: rgba(242, 231, 213, 0.035);
+  --impasto-opacity: 0.1;
+  --backdrop: rgba(10, 8, 6, 0.68);
+  color-scheme: dark;
 }
 
 * {
@@ -37,13 +104,52 @@
 }
 
 body {
-  font-family: var(--font-sans);
-  background-color: #09090b;
-  color: #fafafa;
+  position: relative;
+  font-family: var(--font-serif);
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 55% at 12% 8%, var(--canvas-glaze-1), transparent 65%),
+    radial-gradient(ellipse 70% 60% at 88% 18%, var(--canvas-glaze-2), transparent 60%),
+    radial-gradient(ellipse 75% 55% at 50% 95%, var(--canvas-glaze-3), transparent 65%),
+    repeating-linear-gradient(0deg, var(--canvas-weave-a) 0px, transparent 1px, transparent 4px),
+    repeating-linear-gradient(90deg, var(--canvas-weave-b) 0px, transparent 1px, transparent 4px);
+  color: var(--ink-primary);
   min-height: 100vh;
   margin: 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+/* GPU-cached seamless tiled oil impasto relief */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--impasto-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.022' numOctaves='3' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23f5ead6' surfaceScale='1.15'%3E%3CfeDistantLight azimuth='45' elevation='55'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='512' height='512' filter='url(%23w)'/%3E%3C/svg%3E");
+  background-size: 512px 512px;
+}
+
+/* Fine paper micro-grain */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.25;
+  background-image: radial-gradient(var(--border-faint) 0.55px, transparent 0.55px);
+  background-size: 9px 9px;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 button,
@@ -60,4 +166,153 @@ button {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* Hand-drawn asymmetric paper plates */
+.sketch-box {
+  background: linear-gradient(155deg, var(--surface-card) 0%, var(--surface-card-edge) 100%);
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 18px 4px 20px 6px / 5px 18px 6px 20px;
+  box-shadow: var(--sketch-shadow);
+}
+
+.sketch-box-alt {
+  background: linear-gradient(160deg, var(--surface-card) 0%, var(--surface-card-edge) 100%);
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 6px 20px 5px 18px / 18px 5px 19px 6px;
+  box-shadow: var(--sketch-shadow);
+}
+
+/* Primary Prussian Fountain-Ink Brush Button (Option B semantic primary) */
+.btn-brush {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 1.1rem;
+  background: linear-gradient(170deg, var(--oil-primary) 0%, var(--oil-primary-hover) 100%);
+  color: var(--oil-on-primary);
+  border: 1.5px solid var(--ink-line);
+  border-radius: 22px 6px 20px 8px / 7px 20px 7px 22px;
+  box-shadow: 2px 3px 0 rgba(31, 24, 18, 0.22);
+  font-family: var(--font-serif);
+  font-size: 0.925rem;
+  font-weight: 600;
+  line-height: 1.2;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease;
+}
+
+.btn-brush:hover:not(:disabled) {
+  transform: translate(-1px, -1px) rotate(-0.4deg);
+  box-shadow: 3px 4px 0 rgba(31, 24, 18, 0.26);
+}
+
+.btn-brush:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 rgba(31, 24, 18, 0.2);
+}
+
+.btn-brush:disabled {
+  opacity: 0.38;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Secondary Sketchbook Ink Button */
+.btn-ink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.9rem;
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 8px 18px 9px 16px / 16px 7px 18px 8px;
+  box-shadow: 2px 2px 0 var(--border-faint);
+  font-family: var(--font-serif);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  transition:
+    background-color 140ms ease,
+    transform 120ms ease;
+}
+
+.btn-ink:hover:not(:disabled) {
+  background: var(--surface-hover);
+  transform: translateY(-1px);
+}
+
+/* Hand-inked filter pills & mineral pigment stamps */
+.ink-pill {
+  padding: 0.3rem 0.95rem;
+  font-family: var(--font-serif);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--surface-card);
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 18px 8px 20px 9px / 9px 18px 8px 18px;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.ink-pill:hover {
+  color: var(--ink-primary);
+  transform: rotate(-0.8deg);
+}
+
+.ink-pill-active {
+  background: var(--oil-primary);
+  color: var(--oil-on-primary);
+  border-color: var(--oil-primary);
+  box-shadow: 2px 2px 0 var(--border-faint);
+}
+
+.pigment-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.65rem;
+  font-family: var(--font-serif);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  border-radius: 14px 5px 15px 6px / 6px 14px 5px 14px;
+  border: 1px solid currentColor;
+}
+
+.sketch-input {
+  width: 100%;
+  padding: 0.6rem 0.85rem;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 10px 5px 12px 6px;
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.sketch-input:focus {
+  border-color: var(--oil-primary);
+}
+
+.bg-atlas-paper {
+  background-color: var(--surface-card);
+  background-image:
+    radial-gradient(ellipse 60% 50% at 15% 15%, var(--canvas-glaze-1), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 85% 85%, var(--canvas-glaze-2), transparent 70%),
+    radial-gradient(var(--border-faint) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    24px 24px;
 }
