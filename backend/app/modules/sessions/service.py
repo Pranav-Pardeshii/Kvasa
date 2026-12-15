@@ -18,6 +18,12 @@ from app.modules.knowledge_graph.public import (
     list_grounded_catalog_for_owner,
     record_session_evaluation_in_graph,
 )
+from app.modules.sessions.domain import (
+    apply_director_guardrails,
+    compute_max_user_turns,
+    compute_missing_topic_hooks,
+    resolve_comprehension_stage,
+)
 from app.modules.sessions.models import SessionTurn, TeachingSession
 from app.modules.sessions.repository import SessionRepository
 from app.modules.sessions.schemas import (
@@ -84,7 +90,7 @@ def _normalize_pillar_verdict(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _compute_max_user_turns(total_pillars: int) -> int:
-    return min(8, max(4, 2 * total_pillars))
+    return compute_max_user_turns(total_pillars)
 
 
 def _compute_missing_topic_hooks(
@@ -92,11 +98,7 @@ def _compute_missing_topic_hooks(
     topic_hooks: list[str],
     total_pillars: int,
 ) -> list[str]:
-    missing: list[str] = []
-    for i in range(total_pillars):
-        if pillar_map.get(str(i), "untouched") in ("untouched", "shaky") and i < len(topic_hooks):
-            missing.append(topic_hooks[i])
-    return missing
+    return compute_missing_topic_hooks(pillar_map, topic_hooks, total_pillars)
 
 
 _VALID_NODE_STATUSES: frozenset[str] = frozenset(
@@ -901,115 +903,22 @@ class SessionService:
             else:
                 director = DirectorTurnPayload()
 
-            # Deterministic Python Guardrails
-            rank = {"untouched": 0, "shaky": 1, "solid": 2, "previously_verified": 3}
-            prior_set = set(prior_verified_indices)
-            merged_pillar_map: dict[str, str] = {}
-            for i in range(total_pillars):
-                key = str(i)
-                if i in prior_set:
-                    merged_pillar_map[key] = "previously_verified"
-                else:
-                    prev_s = existing_pillar_map.get(key, "untouched")
-                    dir_s = director.pillar_states.get(key, "untouched")
-                    if dir_s == "previously_verified":
-                        dir_s = "solid"
-                    merged_pillar_map[key] = (
-                        dir_s if rank.get(dir_s, 0) >= rank.get(prev_s, 0) else prev_s
-                    )
-
-            effective_stress_test_passed = bool(
-                prior_stress_test_passed or director.stress_test_passed
+            decision = apply_director_guardrails(
+                director=director,
+                total_pillars=total_pillars,
+                topic_hooks=topic_hooks,
+                prior_verified_indices=prior_verified_indices,
+                existing_pillar_states=existing_pillar_map,
+                probe_counts=probe_counts,
+                analogy_asked=analogy_asked,
+                prior_stress_test_passed=prior_stress_test_passed,
+                matched_prior_nodes=matched_prior_nodes,
+                user_content=clean_content,
+                user_turn_count=user_turn_count,
+                max_user_turns=max_user_turns,
             )
 
-            next_directive = director.next_directive
-            target_idx = director.target_pillar_index
-            target_hook = director.target_topic_hook
-            analogous_prior_node: dict[str, Any] | None = None
-
-            if (
-                target_idx is not None
-                and 0 <= target_idx < total_pillars
-                and next_directive
-                in ("PROBE_MECHANISM_GAP", "CALL_OUT_JARGON", "NUDGE_MISSING_SCOPE")
-            ):
-                cnt = int(probe_counts.get(str(target_idx), 0))
-                if cnt >= 2 or director.stalled_on_pillar:
-                    alt_idx = next(
-                        (
-                            j
-                            for j in range(total_pillars)
-                            if j != target_idx
-                            and merged_pillar_map.get(str(j), "untouched") in ("untouched", "shaky")
-                            and int(probe_counts.get(str(j), 0)) < 2
-                        ),
-                        None,
-                    )
-                    if alt_idx is not None:
-                        next_directive = "PARK_STALLED_AND_MOVE_ON"
-                        target_idx = alt_idx
-                        target_hook = topic_hooks[alt_idx] if alt_idx < len(topic_hooks) else None
-                        probe_counts[str(alt_idx)] = int(probe_counts.get(str(alt_idx), 0)) + 1
-                    else:
-                        next_directive = "WRAP_UP_FOR_VERIFICATION"
-                        target_idx = None
-                        target_hook = None
-                else:
-                    probe_counts[str(target_idx)] = cnt + 1
-
-            has_solid_or_shaky = any(
-                merged_pillar_map.get(str(i)) in ("solid", "shaky") for i in range(total_pillars)
-            )
-            all_solid = total_pillars > 0 and all(
-                merged_pillar_map.get(str(i)) in ("solid", "previously_verified")
-                for i in range(total_pillars)
-            )
-
-            if next_directive == "ASK_CROSS_CONCEPT_ANALOGY":
-                if not analogy_asked and matched_prior_nodes and has_solid_or_shaky:
-                    analogy_asked = True
-                    matched_by_id = {str(n.get("id")): n for n in matched_prior_nodes}
-                    if director.referenced_prior_node_id in matched_by_id:
-                        analogous_prior_node = matched_by_id[director.referenced_prior_node_id]
-                    else:
-                        analogous_prior_node = matched_prior_nodes[0]
-                else:
-                    next_directive = "ASK_COUNTERFACTUAL" if all_solid else "PROBE_MECHANISM_GAP"
-
-            if all_solid and not effective_stress_test_passed and user_turn_count < max_user_turns:
-                if matched_prior_nodes and not analogy_asked:
-                    next_directive = "ASK_CROSS_CONCEPT_ANALOGY"
-                    analogy_asked = True
-                    analogous_prior_node = matched_prior_nodes[0]
-                else:
-                    next_directive = "ASK_COUNTERFACTUAL"
-
-            ready_to_verify = (all_solid and effective_stress_test_passed) or (
-                user_turn_count >= max_user_turns
-            )
-            if ready_to_verify:
-                next_directive = "WRAP_UP_FOR_VERIFICATION"
-
-            word_count = len(clean_content.split())
-            if word_count < 6:
-                if not ready_to_verify:
-                    next_directive = "PROBE_MECHANISM_GAP"
-                target_hook = None
-            elif next_directive == "NUDGE_MISSING_SCOPE" and (
-                user_turn_count < 2 or not has_solid_or_shaky
-            ):
-                next_directive = "PROBE_MECHANISM_GAP"
-                target_hook = None
-
-            # Strict Epistemic Isolation:
-            # - target_topic_hook ONLY passed when directive == "NUDGE_MISSING_SCOPE"
-            # - analogous_prior_node ONLY passed when directive == "ASK_CROSS_CONCEPT_ANALOGY"
-            student_hook = target_hook if next_directive == "NUDGE_MISSING_SCOPE" else None
-            student_analogy = (
-                analogous_prior_node if next_directive == "ASK_CROSS_CONCEPT_ANALOGY" else None
-            )
-
-            # Step 2: Epistemically Isolated Student AI (llama-3.3-70b-versatile)
+            # Step 2: Epistemically Isolated Student AI (APP_GROQ_LLM_MODEL)
             student_payload = await self.groq_client.generate_student_turn(
                 source_title=source_context.title,
                 domain=source_context.domain,
@@ -1018,9 +927,9 @@ class SessionService:
                 latest_user_explanation=clean_content,
                 input_mode=input_mode,
                 resumed_verified_pillars=resumed_pillars,
-                director_directive=next_directive,
-                target_topic_hook=student_hook,
-                analogous_prior_node=student_analogy,
+                director_directive=decision.next_directive,
+                target_topic_hook=decision.student_hook,
+                analogous_prior_node=decision.student_analogy,
             )
         except GroqServiceError as err:
             raise HTTPException(
@@ -1028,15 +937,14 @@ class SessionService:
                 detail=err.message,
             ) from err
 
-        if ready_to_verify:
-            final_stage = "ready_for_evaluation"
-        elif student_payload.comprehension_stage == "ready_for_evaluation":
-            final_stage = "probing_mechanisms" if user_turn_count > 1 else "grasping_basics"
-        else:
-            final_stage = student_payload.comprehension_stage
+        final_stage = resolve_comprehension_stage(
+            ready_to_verify=decision.ready_to_verify,
+            student_stage=student_payload.comprehension_stage,
+            user_turn_count=user_turn_count,
+        )
 
         combined_jargon = sorted(set(director.flagged_jargon) | set(student_payload.flagged_jargon))
-        missing_hooks = _compute_missing_topic_hooks(merged_pillar_map, topic_hooks, total_pillars)
+        missing_hooks = decision.missing_topic_hooks
 
         if director.suspected_misconception:
             flagged_tension: str | None = director.suspected_misconception
@@ -1045,11 +953,7 @@ class SessionService:
         else:
             flagged_tension = None
 
-        covered_indices = [
-            i
-            for i in range(total_pillars)
-            if merged_pillar_map.get(str(i)) in ("solid", "previously_verified")
-        ]
+        covered_indices = decision.covered_indices
 
         locked_session, current_max_order = await self._lock_active_session_for_turn_write(
             session_id=session_id,
@@ -1080,14 +984,14 @@ class SessionService:
         if locked_session.total_pillars == 0 and total_pillars > 0:
             locked_session.total_pillars = total_pillars
         locked_session.pillar_states = {
-            "pillars": merged_pillar_map,
-            "pillar_probe_counts": probe_counts,
-            "analogy_asked": analogy_asked,
+            "pillars": decision.merged_pillar_map,
+            "pillar_probe_counts": decision.probe_counts,
+            "analogy_asked": decision.analogy_asked,
             "flagged_tension": flagged_tension,
         }
         locked_session.covered_pillar_indices = covered_indices
-        locked_session.stress_test_passed = effective_stress_test_passed
-        locked_session.ready_to_verify = ready_to_verify
+        locked_session.stress_test_passed = decision.effective_stress_test_passed
+        locked_session.ready_to_verify = decision.ready_to_verify
         locked_session.comprehension_stage = final_stage
 
         await self.session.commit()
@@ -1100,13 +1004,13 @@ class SessionService:
             comprehension_stage=locked_session.comprehension_stage,
             covered_pillars_count=len(covered_indices),
             total_pillars=locked_session.total_pillars,
-            ready_to_verify=ready_to_verify,
+            ready_to_verify=decision.ready_to_verify,
             missing_topic_hooks=missing_hooks,
             flagged_tension=flagged_tension,
             can_continue_in_session=user_turn_count < max_user_turns,
             user_turn_count=user_turn_count,
             max_user_turns=max_user_turns,
-            stress_test_passed=effective_stress_test_passed,
+            stress_test_passed=decision.effective_stress_test_passed,
         )
 
     async def submit_voice_turn(
