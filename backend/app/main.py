@@ -21,6 +21,7 @@ from app.infrastructure.database.session import (
     create_database_engine,
     create_session_factory,
 )
+from app.modules.sources.public import seed_curated_sources
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -38,8 +39,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             if resolved_settings.database_url:
                 engine = create_database_engine(resolved_settings.database_url)
+                session_factory = create_session_factory(engine)
                 application.state.db_engine = engine
-                application.state.session_factory = create_session_factory(engine)
+                application.state.session_factory = session_factory
+                async with session_factory() as session:
+                    await seed_curated_sources(session)
             else:
                 application.state.db_engine = None
                 application.state.session_factory = None

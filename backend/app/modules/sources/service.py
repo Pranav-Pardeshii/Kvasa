@@ -42,64 +42,64 @@ class SourceService:
         )
 
     async def ensure_curated_sources_seeded(self) -> None:
-        mutated = False
         for article in CURATED_ARTICLES:
             source_id = UUID(article["id"])
-            row = await self.repository.get_source_with_rubric(source_id)
             rubric_data = article["rubric"]
-            if row is None:
-                source = Source(
-                    id=source_id,
-                    owner_subject=None,
-                    title=article["title"],
-                    url=article.get("url"),
-                    domain=article["domain"],
-                    content_markdown=article["content_markdown"],
-                    is_curated=True,
-                )
-                await self.repository.create_source(source)
-                rubric = Rubric(
-                    source_id=source.id,
-                    core_concepts=rubric_data["core_concepts"],
-                    topic_hooks=rubric_data["topic_hooks"],
-                    causal_claims=rubric_data["causal_claims"],
-                    target_jargon=rubric_data["target_jargon"],
-                    common_misconceptions=rubric_data["common_misconceptions"],
-                )
-                await self.repository.create_rubric(rubric)
-                mutated = True
-            else:
-                existing_source, existing_rubric = row
-                if existing_rubric is None:
-                    rubric = Rubric(
-                        source_id=existing_source.id,
-                        core_concepts=rubric_data["core_concepts"],
-                        topic_hooks=rubric_data["topic_hooks"],
-                        causal_claims=rubric_data["causal_claims"],
-                        target_jargon=rubric_data["target_jargon"],
-                        common_misconceptions=rubric_data["common_misconceptions"],
-                    )
-                    await self.repository.create_rubric(rubric)
-                    mutated = True
-                elif (
-                    not existing_rubric.topic_hooks
-                    or existing_rubric.core_concepts != rubric_data["core_concepts"]
-                ):
-                    existing_rubric.core_concepts = rubric_data["core_concepts"]
-                    existing_rubric.topic_hooks = rubric_data["topic_hooks"]
-                    existing_rubric.causal_claims = rubric_data["causal_claims"]
-                    existing_rubric.target_jargon = rubric_data["target_jargon"]
-                    existing_rubric.common_misconceptions = rubric_data["common_misconceptions"]
-                    mutated = True
-        if not mutated:
-            return
-        try:
+            try:
+                async with self.session.begin_nested():
+                    row = await self.repository.get_source_with_rubric(source_id)
+                    if row is None:
+                        source = Source(
+                            id=source_id,
+                            owner_subject=None,
+                            title=article["title"],
+                            url=article.get("url"),
+                            domain=article["domain"],
+                            content_markdown=article["content_markdown"],
+                            is_curated=True,
+                        )
+                        await self.repository.create_source(source)
+                        rubric = Rubric(
+                            source_id=source.id,
+                            core_concepts=rubric_data["core_concepts"],
+                            topic_hooks=rubric_data["topic_hooks"],
+                            causal_claims=rubric_data["causal_claims"],
+                            target_jargon=rubric_data["target_jargon"],
+                            common_misconceptions=rubric_data["common_misconceptions"],
+                        )
+                        await self.repository.create_rubric(rubric)
+                    else:
+                        existing_source, existing_rubric = row
+                        if existing_rubric is None:
+                            rubric = Rubric(
+                                source_id=existing_source.id,
+                                core_concepts=rubric_data["core_concepts"],
+                                topic_hooks=rubric_data["topic_hooks"],
+                                causal_claims=rubric_data["causal_claims"],
+                                target_jargon=rubric_data["target_jargon"],
+                                common_misconceptions=rubric_data["common_misconceptions"],
+                            )
+                            await self.repository.create_rubric(rubric)
+                        elif (
+                            not existing_rubric.topic_hooks
+                            or existing_rubric.core_concepts != rubric_data["core_concepts"]
+                        ):
+                            existing_rubric.core_concepts = rubric_data["core_concepts"]
+                            existing_rubric.topic_hooks = rubric_data["topic_hooks"]
+                            existing_rubric.causal_claims = rubric_data["causal_claims"]
+                            existing_rubric.target_jargon = rubric_data["target_jargon"]
+                            existing_rubric.common_misconceptions = rubric_data[
+                                "common_misconceptions"
+                            ]
+                            await self.session.flush()
+            except IntegrityError:
+                # Concurrent replica startup already inserted/updated this article; savepoint rolled back safely.
+                continue
+
+        if self.session.in_transaction():
             await self.session.commit()
-        except IntegrityError:
-            await self.session.rollback()
 
     async def list_curated(self, domain: str | None = None) -> list[CuratedSourceResponse]:
-        await self.ensure_curated_sources_seeded()
         rows = await self.repository.list_curated(domain=domain)
         return [CuratedSourceResponse.model_validate(r) for r in rows]
 
@@ -122,7 +122,6 @@ class SourceService:
         )
 
     async def get_detail(self, source_id: UUID, owner_subject: str) -> SourceDetailResponse:
-        await self.ensure_curated_sources_seeded()
         source = await self.repository.get_accessible(source_id, owner_subject)
         if source is None:
             self._not_found()
@@ -135,7 +134,6 @@ class SourceService:
     ) -> Any:
         from app.modules.sources.public import SourceSessionContext
 
-        await self.ensure_curated_sources_seeded()
         row = await self.repository.get_source_with_rubric(source_id)
         if row is None:
             return None
@@ -161,7 +159,6 @@ class SourceService:
     ) -> Any:
         from app.modules.sources.public import JudgeRubricContext
 
-        await self.ensure_curated_sources_seeded()
         row = await self.repository.get_source_with_rubric(source_id)
         if row is None:
             return None
@@ -190,7 +187,6 @@ class SourceService:
     async def get_rubric_pillars_for_session(
         self, source_id: UUID, caller_subject: str
     ) -> list[str]:
-        await self.ensure_curated_sources_seeded()
         row = await self.repository.get_source_with_rubric(source_id)
         if row is None:
             return []

@@ -73,6 +73,12 @@ async def get_source_titles_and_domains(
     return await SourceService(session).get_source_titles_and_domains(source_ids)
 
 
+async def seed_curated_sources(session: AsyncSession) -> None:
+    from app.modules.sources.service import SourceService
+
+    await SourceService(session).ensure_curated_sources_seeded()
+
+
 __all__ = [
     "CuratedSourceResponse",
     "JudgeRubricContext",
@@ -85,4 +91,5 @@ __all__ = [
     "get_rubric_pillars_for_session",
     "get_source_for_session",
     "get_source_titles_and_domains",
+    "seed_curated_sources",
 ]
