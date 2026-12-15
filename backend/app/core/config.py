@@ -46,6 +46,10 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if not self.database_url or not self.database_url.strip():
                 raise ValueError("database_url is required when environment is 'production'.")
+            if not self.supabase_url or not self.supabase_url.strip():
+                raise ValueError("supabase_url is required when environment is 'production'.")
+            if not self.groq_api_key or not self.groq_api_key.strip():
+                raise ValueError("groq_api_key is required when environment is 'production'.")
             if any("*" in origin for origin in self.cors_origins):
                 raise ValueError(
                     "cors_origins may not contain '*' when environment is 'production'."

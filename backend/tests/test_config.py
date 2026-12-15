@@ -10,6 +10,8 @@ def test_production_config_requires_database_url() -> None:
             _env_file=None,
             environment="production",
             database_url=None,
+            supabase_url="https://example.supabase.co",
+            groq_api_key="gsk-test-key",
             cors_origins=["https://app.example.com"],
         )
 
@@ -18,6 +20,52 @@ def test_production_config_requires_database_url() -> None:
             _env_file=None,
             environment="production",
             database_url="   ",
+            supabase_url="https://example.supabase.co",
+            groq_api_key="gsk-test-key",
+            cors_origins=["https://app.example.com"],
+        )
+
+
+def test_production_config_requires_supabase_url() -> None:
+    with pytest.raises(ValidationError, match="supabase_url is required"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url=None,
+            groq_api_key="gsk-test-key",
+            cors_origins=["https://app.example.com"],
+        )
+
+    with pytest.raises(ValidationError, match="supabase_url is required"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url="   ",
+            groq_api_key="gsk-test-key",
+            cors_origins=["https://app.example.com"],
+        )
+
+
+def test_production_config_requires_groq_api_key() -> None:
+    with pytest.raises(ValidationError, match="groq_api_key is required"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url="https://example.supabase.co",
+            groq_api_key=None,
+            cors_origins=["https://app.example.com"],
+        )
+
+    with pytest.raises(ValidationError, match="groq_api_key is required"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url="https://example.supabase.co",
+            groq_api_key="   ",
             cors_origins=["https://app.example.com"],
         )
 
@@ -28,6 +76,8 @@ def test_production_config_rejects_wildcard_cors() -> None:
             _env_file=None,
             environment="production",
             database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url="https://example.supabase.co",
+            groq_api_key="gsk-test-key",
             cors_origins=["*"],
         )
 
@@ -36,6 +86,8 @@ def test_production_config_rejects_wildcard_cors() -> None:
             _env_file=None,
             environment="production",
             database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+            supabase_url="https://example.supabase.co",
+            groq_api_key="gsk-test-key",
             cors_origins=["https://*.example.com"],
         )
 
@@ -45,10 +97,14 @@ def test_production_config_passes_with_valid_settings() -> None:
         _env_file=None,
         environment="production",
         database_url="postgresql+asyncpg://user:pass@localhost:5432/app",
+        supabase_url="https://example.supabase.co",
+        groq_api_key="gsk-test-key",
         cors_origins=["https://app.example.com"],
     )
     assert settings.environment == "production"
     assert settings.database_url == "postgresql+asyncpg://user:pass@localhost:5432/app"
+    assert settings.supabase_url == "https://example.supabase.co"
+    assert settings.groq_api_key == "gsk-test-key"
     assert settings.cors_origins == ["https://app.example.com"]
 
 
