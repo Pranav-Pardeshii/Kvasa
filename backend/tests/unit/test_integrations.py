@@ -183,6 +183,49 @@ async def test_groq_client_complete_json_success() -> None:
     assert result == expected_data
 
 
+async def test_jina_reader_blocks_trailing_dot_internal_and_numeric_ipv4_urls() -> None:
+    client = JinaReaderClient()
+    for blocked_url in [
+        "http://localhost./",
+        "http://sub.localhost/",
+        "http://metadata.internal/",
+        "http://printer.local./",
+        "http://2130706433/",
+        "http://0x7f000001/",
+        "http://0177.0.0.1/",
+        "http://127.1/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://100.64.0.1/",
+    ]:
+        with pytest.raises(JinaReaderError) as exc_info:
+            await client.fetch(blocked_url)
+        assert exc_info.value.status_code == 422
+        assert "not permitted" in exc_info.value.message.lower()
+
+
+async def test_jina_reader_disables_redirects_and_reuses_shared_http_client() -> None:
+    seen_redirect_flags: list[object] = []
+
+    def redirect_handler(req: httpx.Request) -> httpx.Response:
+        seen_redirect_flags.append(req.extensions.get("follow_redirects"))
+        return httpx.Response(
+            302,
+            headers={"Location": "http://127.0.0.1/secret"},
+            text="Redirecting to internal resource that is long enough to pass length check.",
+            request=req,
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(redirect_handler),
+        follow_redirects=True,
+    ) as shared_client:
+        jina = JinaReaderClient(http_client=shared_client)
+        with pytest.raises(JinaReaderError) as exc_info:
+            await jina.fetch("https://example.com/article")
+        assert exc_info.value.status_code == 422
+        assert not shared_client.is_closed
+
+
 async def test_groq_client_reuses_http_client_and_respects_default_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
