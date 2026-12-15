@@ -12,7 +12,11 @@ from app.core.config import Settings
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.infrastructure.database.session import get_db_session
 from app.main import create_app
-from app.modules.sessions.schemas import NudgeResponse, SessionTurnResponse
+from app.modules.sessions.schemas import (
+    NudgeResponse,
+    SessionDetailResponse,
+    SessionTurnResponse,
+)
 from app.modules.sources.schemas import SourceResponse
 
 
@@ -257,3 +261,66 @@ async def test_nudge_endpoint_enforces_rate_limit_429() -> None:
             r2 = await client.post(f"/api/v1/sessions/{session_id}/nudge")
             assert r2.status_code == 429
             assert r2.headers["content-type"].startswith("application/problem+json")
+
+
+@pytest.mark.asyncio
+async def test_create_session_endpoint_enforces_rate_limit_429() -> None:
+    settings = Settings(
+        _env_file=None,
+        project_name="rate-limit-create-session-test",
+        environment="test",
+        database_url=None,
+        cors_origins=["http://localhost:5173"],
+        supabase_url=None,
+        ai_rate_limit_requests=1,
+        ai_rate_limit_window_seconds=60,
+    )
+    application = create_app(settings)
+    principal = AuthenticatedPrincipal(subject="create-session-user")
+    application.dependency_overrides[get_current_principal] = lambda: principal
+    application.dependency_overrides[get_db_session] = lambda: AsyncMock()
+
+    now = datetime.now(timezone.utc)
+    source_id = uuid4()
+    mock_session = SessionDetailResponse(
+        id=uuid4(),
+        source_id=source_id,
+        source_title="Raft Consensus",
+        domain="tech",
+        status="active",
+        comprehension_stage="confused",
+        turns=[],
+        created_at=now,
+        updated_at=now,
+    )
+
+    with patch(
+        "app.modules.sessions.router.SessionService.create_session",
+        new_callable=AsyncMock,
+        return_value=(mock_session, True),
+    ):
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+        ) as client:
+            r1 = await client.post(
+                "/api/v1/sessions",
+                json={"source_id": str(source_id)},
+            )
+            assert r1.status_code == 201
+
+            r2 = await client.post(
+                "/api/v1/sessions",
+                json={"source_id": str(source_id)},
+            )
+            assert r2.status_code == 429
+            assert r2.headers["content-type"].startswith("application/problem+json")
+            assert "Retry-After" in r2.headers
+            assert int(r2.headers["Retry-After"]) >= 1
+
+            data = r2.json()
+            assert data["status"] == 429
+            assert data["code"] == "rate_limit_exceeded"
+            assert "Rate limit exceeded" in data["detail"]
+            assert "request_id" in data
+            assert r2.headers.get("X-Request-ID") == data["request_id"]

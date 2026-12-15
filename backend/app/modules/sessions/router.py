@@ -47,6 +47,7 @@ SESSION_ERRORS: dict[int | str, dict[str, Any]] = {
         },
         **SESSION_ERRORS,
     },
+    dependencies=[Depends(enforce_ai_rate_limit)],
 )
 async def create_session(
     data: SessionCreate,

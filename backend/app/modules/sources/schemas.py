@@ -13,7 +13,7 @@ class SourceCreate(BaseModel):
     url: str | None = Field(default=None, max_length=2048)
     title: str | None = Field(default=None, min_length=1, max_length=255)
     domain: DomainType = Field(default="tech")
-    content_markdown: str | None = Field(default=None)
+    content_markdown: str | None = Field(default=None, max_length=100_000)
 
     @model_validator(mode="after")
     def validate_source_input(self) -> "SourceCreate":

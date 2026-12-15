@@ -1,18 +1,96 @@
 """Unit tests for backend hardening guards (bounds, lifespan seeding, shared HTTP client)."""
 
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.main import create_app
+from app.modules.sessions.service import MAX_AUDIO_BYTES, SessionService
 from app.modules.sources.public import seed_curated_sources
+from app.modules.sources.schemas import SourceCreate
 from app.modules.sources.service import SourceService
+
+
+def test_source_create_content_markdown_max_length() -> None:
+    valid = SourceCreate(title="Valid Title", content_markdown="a" * 100_000)
+    assert valid.content_markdown is not None
+    assert len(valid.content_markdown) == 100_000
+
+    with pytest.raises(ValidationError):
+        SourceCreate(title="Too Long", content_markdown="a" * 100_001)
+
+
+@pytest.mark.asyncio
+async def test_submit_voice_turn_rejects_oversized_upload_with_bounded_read() -> None:
+    session = AsyncMock()
+    session.in_transaction = MagicMock(return_value=False)
+    service = SessionService(session, settings=Settings(_env_file=None, groq_api_key="test"))
+    service.repository = AsyncMock()
+    service.repository.get_session_for_owner.return_value = SimpleNamespace(status="active")
+
+    upload = AsyncMock()
+    upload.content_type = "audio/webm"
+    upload.filename = "big.webm"
+    upload.read = AsyncMock(return_value=b"x" * (MAX_AUDIO_BYTES + 1))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.submit_voice_turn("owner-1", uuid4(), upload)
+
+    assert exc_info.value.status_code == 400
+    assert "10MB" in str(exc_info.value.detail)
+    upload.read.assert_awaited_once_with(MAX_AUDIO_BYTES + 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_mime", ["text/plain", "application/octet-stream", "image/png", ""])
+async def test_submit_voice_turn_rejects_invalid_media_type_422(bad_mime: str) -> None:
+    session = AsyncMock()
+    service = SessionService(session, settings=Settings(_env_file=None, groq_api_key="test"))
+    service.repository = AsyncMock()
+    service.repository.get_session_for_owner.return_value = SimpleNamespace(status="active")
+
+    upload = AsyncMock()
+    upload.content_type = bad_mime
+    upload.read = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.submit_voice_turn("owner-1", uuid4(), upload)
+
+    assert exc_info.value.status_code == 422
+    upload.read.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_submit_voice_turn_accepts_codec_suffixed_audio_mime() -> None:
+    session = AsyncMock()
+    session.in_transaction = MagicMock(return_value=False)
+    service = SessionService(session, settings=Settings(_env_file=None, groq_api_key="test"))
+    service.repository = AsyncMock()
+    service.repository.get_session_for_owner.return_value = SimpleNamespace(status="active")
+    service.groq_client = AsyncMock()
+    service.groq_client.transcribe_audio = AsyncMock(return_value="Explained mechanism clearly.")
+    service.submit_turn = AsyncMock(return_value="turn-exchange-ok")  # type: ignore[method-assign]
+
+    upload = AsyncMock()
+    upload.content_type = "audio/webm;codecs=opus"
+    upload.filename = "voice.webm"
+    upload.read = AsyncMock(return_value=b"RIFFdata")
+
+    result = await service.submit_voice_turn("owner-1", uuid4(), upload)
+    assert result == "turn-exchange-ok"
+    service.groq_client.transcribe_audio.assert_awaited_once_with(
+        audio_bytes=b"RIFFdata",
+        filename="voice.webm",
+        content_type="audio/webm",
+    )
 
 
 @pytest.mark.asyncio

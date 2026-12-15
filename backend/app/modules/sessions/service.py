@@ -42,6 +42,21 @@ from app.modules.sources.public import (
 logger = logging.getLogger(__name__)
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB limit
+ALLOWED_AUDIO_MIME_TYPES = frozenset(
+    {
+        "audio/webm",
+        "audio/ogg",
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/mp4",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/flac",
+        "audio/m4a",
+        "audio/mpga",
+        "video/webm",
+    }
+)
 
 
 _LEGACY_PILLAR_STATUS_MAP: dict[str, str] = {
@@ -1049,8 +1064,18 @@ class SessionService:
                 detail="Teaching session is no longer active.",
             )
 
-        audio_bytes = await audio_file.read()
-        if not audio_bytes or len(audio_bytes) == 0:
+        raw_content_type = (
+            "audio/webm" if audio_file.content_type is None else audio_file.content_type
+        )
+        base_content_type = raw_content_type.split(";", 1)[0].strip().lower()
+        if base_content_type not in ALLOWED_AUDIO_MIME_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Unsupported audio media type: {base_content_type or 'unknown'}.",
+            )
+
+        audio_bytes = await audio_file.read(MAX_AUDIO_BYTES + 1)
+        if not audio_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Audio file cannot be empty.",
@@ -1062,7 +1087,6 @@ class SessionService:
             )
 
         filename = audio_file.filename or "recording.webm"
-        content_type = audio_file.content_type or "audio/webm"
 
         # Close read transaction before external Whisper STT call
         if self.session.in_transaction():
@@ -1072,7 +1096,7 @@ class SessionService:
             transcript = await self.groq_client.transcribe_audio(
                 audio_bytes=audio_bytes,
                 filename=filename,
-                content_type=content_type,
+                content_type=base_content_type,
             )
         except GroqServiceError as err:
             raise HTTPException(

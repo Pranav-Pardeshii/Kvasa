@@ -989,6 +989,7 @@
           "content_markdown": {
             "anyOf": [
               {
+                "maxLength": 100000,
                 "type": "string"
               },
               {
