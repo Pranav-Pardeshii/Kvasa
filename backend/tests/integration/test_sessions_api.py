@@ -1402,3 +1402,288 @@ async def test_contradicting_prior_pillar_on_forming_node_demotes_verified_indic
     # Session 3 only seeds the surviving verified pillar [1]
     s3_data = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
     assert s3_data["covered_pillars_count"] == 1
+
+
+async def test_stress_test_asked_and_completed_ready_to_verify_persisted(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    session_factory = source_context.application.state.session_factory
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    created = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    session_id = created["id"]
+    total_pillars = created["total_pillars"]
+
+    captured_claims: list[list[str]] = []
+
+    async def rubber_stamping_director(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        captured_claims.append(list(kwargs.get("causal_claims") or []))
+        return DirectorTurnPayload(
+            pillar_states={str(i): "solid" for i in range(total_pillars)},
+            stress_test_passed=True,
+            next_directive="WRAP_UP_FOR_VERIFICATION",
+        )
+
+    monkeypatch.setattr(GroqClient, "analyze_turn_director", rubber_stamping_director)
+
+    # Turn 1: Director claims all solid + stress_test_passed=True, but stress_test_asked was False
+    t1 = (
+        await client.post(
+            f"/api/v1/sessions/{session_id}/turns",
+            json={
+                "content": "Sequential writes go to disk first so recovery replays committed entries."
+            },
+        )
+    ).json()
+    assert len(captured_claims[0]) >= 1
+    assert t1["stress_test_passed"] is False
+    assert t1["ready_to_verify"] is False
+
+    async with session_factory() as db_session:
+        row = await db_session.scalar(
+            select(TeachingSession).where(TeachingSession.id == UUID(session_id))
+        )
+        assert row is not None
+        assert row.pillar_states.get("stress_test_asked") is True
+        assert row.ready_to_verify is False
+
+    # Turn 2: Now stress_test_asked=True -> coherent defense unlocks ready_to_verify=True
+    t2 = (
+        await client.post(
+            f"/api/v1/sessions/{session_id}/turns",
+            json={
+                "content": (
+                    "If power fails mid-update, incomplete transactions are rolled back while "
+                    "committed log entries are replayed."
+                )
+            },
+        )
+    ).json()
+    assert t2["stress_test_passed"] is True
+    assert t2["ready_to_verify"] is True
+
+    # Evaluating clears ready_to_verify to False on completion
+    eval_res = await client.post(f"/api/v1/sessions/{session_id}/evaluate")
+    assert eval_res.status_code == 200
+    assert eval_res.json()["status"] == "completed"
+
+    detail_after_eval = (await client.get(f"/api/v1/sessions/{session_id}")).json()
+    assert detail_after_eval["status"] == "completed"
+    assert detail_after_eval["ready_to_verify"] is False
+
+    # Even if a legacy completed row had ready_to_verify=True in DB, get_session returns False
+    async with session_factory() as db_session:
+        row = await db_session.scalar(
+            select(TeachingSession).where(TeachingSession.id == UUID(session_id))
+        )
+        assert row is not None
+        assert row.ready_to_verify is False
+        await db_session.execute(
+            update(TeachingSession)
+            .where(TeachingSession.id == UUID(session_id))
+            .values(ready_to_verify=True)
+        )
+        await db_session.commit()
+
+    legacy_detail = (await client.get(f"/api/v1/sessions/{session_id}")).json()
+    assert legacy_detail["status"] == "completed"
+    assert legacy_detail["ready_to_verify"] is False
+
+
+async def test_resumed_session_greeting_meta_question_and_pushback_repair(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+
+    # Session 1 verifies pillar 0 only -> forming node
+    s1_id = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()["id"]
+    await client.post(
+        f"/api/v1/sessions/{s1_id}/turns",
+        json={"content": "Every node runs identical commands so replica state stays aligned."},
+    )
+
+    async def mock_first_pillar_eval(*args: Any, **kwargs: Any) -> JudgeEvaluationPayload:
+        return JudgeEvaluationPayload(
+            pillar_verdicts=[
+                PillarVerdict(pillar_index=0, pillar_name="P0", status="solid", gap_note="OK"),
+                PillarVerdict(
+                    pillar_index=1, pillar_name="P1", status="untouched", gap_note="Missing"
+                ),
+                PillarVerdict(
+                    pillar_index=2, pillar_name="P2", status="untouched", gap_note="Missing"
+                ),
+                PillarVerdict(
+                    pillar_index=3, pillar_name="P3", status="untouched", gap_note="Missing"
+                ),
+            ],
+            misconception_caught=None,
+            unresolved_jargon=[],
+            stress_test_passed=False,
+            debrief_summary="First pillar verified.",
+            referenced_prior_node_ids=[],
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "evaluate_session", mock_first_pillar_eval)
+        eval1 = (await client.post(f"/api/v1/sessions/{s1_id}/evaluate")).json()
+    assert eval1["node_status"] == "forming"
+
+    # Session 2 resumes: greeting uses clean neutral topic_hooks without '.,' or '..'
+    s2 = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    s2_id = s2["id"]
+    greeting = s2["turns"][0]["content"]
+    assert "you already covered '" in greeting
+    assert ".," not in greeting
+    assert ".." not in greeting
+
+    # Turn 1: "What is left to explain?" -> NUDGE_MISSING_SCOPE with next missing hook & zero jargon
+    captured_student_calls: list[dict[str, Any]] = []
+
+    async def hallucinating_director(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        return DirectorTurnPayload(
+            pillar_states={"0": "previously_verified", "1": "untouched"},
+            flagged_jargon=["feedback loop", "thermostat"],
+            next_directive="CALL_OUT_JARGON",
+            target_pillar_index=None,
+        )
+
+    async def spy_and_hallucinating_student(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        captured_student_calls.append(
+            {
+                "directive": kwargs.get("director_directive"),
+                "hook": kwargs.get("target_topic_hook"),
+                "repair_note": kwargs.get("repair_note"),
+            }
+        )
+        if len(captured_student_calls) == 1:
+            return StudentTurnPayload(
+                reply="Let's look at the next area—is it like a thermostat with a feedback loop?",
+                flagged_jargon=["feedback loop"],
+                comprehension_stage="probing_mechanisms",
+            )
+        return StudentTurnPayload(
+            reply="Sorry for the confusion! How does the next mechanism actually work?",
+            flagged_jargon=["feedback loop", "thermostat"],
+            comprehension_stage="probing_mechanisms",
+        )
+
+    monkeypatch.setattr(GroqClient, "analyze_turn_director", hallucinating_director)
+    monkeypatch.setattr(GroqClient, "generate_student_turn", spy_and_hallucinating_student)
+
+    t1 = (
+        await client.post(
+            f"/api/v1/sessions/{s2_id}/turns",
+            json={"content": "What is left to explain?"},
+        )
+    ).json()
+    assert captured_student_calls[0]["directive"] == "NUDGE_MISSING_SCOPE"
+    assert captured_student_calls[0]["hook"] == s2["missing_topic_hooks"][0]
+    assert t1["student_turn"]["flagged_jargon"] == []
+    assert t1["flagged_tension"] is None
+    assert t1["comprehension_stage"] == "probing_mechanisms"
+
+    # Turn 2: Teacher pushes back against Student's invented thermostat/feedback loop
+    t2 = (
+        await client.post(
+            f"/api/v1/sessions/{s2_id}/turns",
+            json={
+                "content": "I never used a feedback loop — from where does this thermostat come from?"
+            },
+        )
+    ).json()
+    assert captured_student_calls[1]["directive"] == "NUDGE_MISSING_SCOPE"
+    assert captured_student_calls[1]["repair_note"] is not None
+    assert t2["student_turn"]["flagged_jargon"] == []
+    assert t2["flagged_tension"] is None
+
+
+async def test_accepted_jargon_not_reflagged_and_wrapup_clears_flagged_jargon(
+    source_context: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = source_context.client
+    article = (await client.get("/api/v1/sources/curated?domain=tech")).json()[0]
+    created = (await client.post("/api/v1/sessions", json={"source_id": article["id"]})).json()
+    session_id = created["id"]
+    total_pillars = created["total_pillars"]
+    max_turns = created["max_user_turns"]
+
+    # Turn 1 uses "incubation"; Student accepts it (flagged_jargon=[])
+    async def turn1_director(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        return DirectorTurnPayload(
+            pillar_states={"0": "solid"},
+            flagged_jargon=[],
+            next_directive="PROBE_MECHANISM_GAP",
+            target_pillar_index=1 if total_pillars > 1 else 0,
+        )
+
+    async def turn1_student(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        return StudentTurnPayload(
+            reply="Got it, during incubation it prepares silently. What happens next?",
+            flagged_jargon=[],
+            comprehension_stage="grasping_basics",
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "analyze_turn_director", turn1_director)
+        mp.setattr(GroqClient, "generate_student_turn", turn1_student)
+        t1 = (
+            await client.post(
+                f"/api/v1/sessions/{session_id}/turns",
+                json={
+                    "content": (
+                        "During incubation, the system stages entries sequentially before committing."
+                    )
+                },
+            )
+        ).json()
+    assert t1["student_turn"]["flagged_jargon"] == []
+
+    # Turn 2 reuses "incubation" and completes all pillars + stress_test; even if Director/Student
+    # try to re-flag "incubation" and emit WRAP_UP_FOR_VERIFICATION, "incubation" is already accepted
+    # and wrap-up emits zero flagged_jargon.
+    async def wrapup_director(*args: Any, **kwargs: Any) -> DirectorTurnPayload:
+        return DirectorTurnPayload(
+            pillar_states={str(i): "solid" for i in range(total_pillars)},
+            flagged_jargon=["incubation"],
+            stress_test_passed=True,
+            next_directive="WRAP_UP_FOR_VERIFICATION",
+        )
+
+    async def wrapup_student(*args: Any, **kwargs: Any) -> StudentTurnPayload:
+        return StudentTurnPayload(
+            reply=(
+                "That makes sense—you can click Finish & Verify if you feel you've covered everything."
+            ),
+            flagged_jargon=["incubation", "quorum"],
+            comprehension_stage="ready_for_evaluation",
+        )
+
+    # First ask counterfactual if not yet asked, or reach max_turns
+    with monkeypatch.context() as mp:
+        mp.setattr(GroqClient, "analyze_turn_director", wrapup_director)
+        mp.setattr(GroqClient, "generate_student_turn", wrapup_student)
+        for _ in range(max_turns - 2):
+            mid = (
+                await client.post(
+                    f"/api/v1/sessions/{session_id}/turns",
+                    json={"content": "After incubation, replication guarantees durability."},
+                )
+            ).json()
+            # Already-accepted "incubation" must not appear in flagged_jargon
+            assert "incubation" not in mid["student_turn"]["flagged_jargon"]
+
+        final_turn = (
+            await client.post(
+                f"/api/v1/sessions/{session_id}/turns",
+                json={
+                    "content": (
+                        "On edge cases after incubation, quorum overlap preserves committed writes."
+                    )
+                },
+            )
+        ).json()
+    assert final_turn["ready_to_verify"] is True
+    assert final_turn["student_turn"]["flagged_jargon"] == []
+    assert final_turn["flagged_tension"] is None

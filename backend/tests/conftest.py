@@ -216,6 +216,15 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                 ]
                 num_pillars = len(concepts_lines)
 
+                claims_match = re.search(
+                    r"<causal_claims>(.*?)</causal_claims>", user_msg, re.DOTALL
+                )
+                causal_claims = [
+                    line.lstrip("- ").strip()
+                    for line in (claims_match.group(1) if claims_match else "").splitlines()
+                    if line.strip() and line.strip() != "(None)"
+                ]
+
                 hooks_match = re.search(r"<topic_hooks>(.*?)</topic_hooks>", user_msg, re.DOTALL)
                 hooks = [
                     re.sub(r"^\[\d+\]\s*", "", line.strip())
@@ -362,7 +371,21 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                     if target_idx is not None and target_idx < len(hooks)
                     else None
                 )
+                pillar_evidence = {
+                    str(i): (
+                        causal_claims[i]
+                        if i < len(causal_claims)
+                        and pillar_states.get(str(i)) in ("solid", "previously_verified")
+                        else (
+                            "Explained causal mechanism."
+                            if pillar_states.get(str(i)) in ("solid", "previously_verified")
+                            else "not explained"
+                        )
+                    )
+                    for i in range(num_pillars)
+                }
                 payload = {
+                    "pillar_evidence": pillar_evidence,
                     "pillar_states": pillar_states,
                     "flagged_jargon": flagged,
                     "suspected_misconception": suspected_misconception,
@@ -403,6 +426,9 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                 )
                 analogy_name = analogy_match.group(1).strip() if analogy_match else None
 
+                repair_match = re.search(r"<repair_note>(.*?)</repair_note>", user_msg, re.DOTALL)
+                repair_note = repair_match.group(1).strip() if repair_match else None
+
                 jargon_match = re.search(
                     r"<jargon_watchlist>\s*\[(.*?)\]\s*</jargon_watchlist>", user_msg, re.DOTALL
                 )
@@ -429,9 +455,18 @@ def create_mock_groq_transport() -> httpx.AsyncBaseTransport:
                     distorted_terms = {"law index", "cash", "wrecked"}
                     flagged = [f for f in flagged if f not in distorted_terms]
 
+                if repair_note:
+                    flagged = []
+
                 word_count = len(explanation.split())
 
-                if directive == "NUDGE_MISSING_SCOPE" and hook:
+                if repair_note and directive == "NUDGE_MISSING_SCOPE" and hook:
+                    reply = f"Sorry for the confusion! Let's focus on {hook}—how would you explain that part in plain words?"
+                    stage = "probing_mechanisms"
+                elif repair_note:
+                    reply = "Sorry for the confusion! Let's reset—could you continue explaining the mechanism in plain words?"
+                    stage = "probing_mechanisms"
+                elif directive == "NUDGE_MISSING_SCOPE" and hook:
                     reply = f"Before we wrap up, I'm still curious about {hook}—how does that part actually work?"
                     stage = "probing_mechanisms"
                 elif word_count < 6:
