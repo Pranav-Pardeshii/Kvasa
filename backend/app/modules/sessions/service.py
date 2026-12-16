@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.infrastructure.integrations.ai.groq_client import GroqClient, GroqServiceError
-from app.infrastructure.integrations.ai.rubric_fallback import DirectorTurnPayload
+from app.infrastructure.integrations.ai.rubric_fallback import (
+    ComprehensionStage,
+    DirectorTurnPayload,
+)
 from app.modules.knowledge_graph.public import (
     determine_node_status,
     get_graph_counts_for_owner,
@@ -22,6 +25,7 @@ from app.modules.sessions.domain import (
     apply_director_guardrails,
     compute_max_user_turns,
     compute_missing_topic_hooks,
+    filter_grounded_jargon,
     resolve_comprehension_stage,
 )
 from app.modules.sessions.models import SessionTurn, TeachingSession
@@ -186,10 +190,22 @@ class SessionService:
         covered_indices: list[int] = []
         if not node_progress.is_grounded and node_progress.verified_pillar_indices:
             covered_indices = list(node_progress.verified_pillar_indices)
-            if node_progress.verified_pillar_names:
+            covered_hooks = [
+                topic_hooks[i].strip().rstrip(".")
+                for i in covered_indices
+                if 0 <= i < len(topic_hooks) and topic_hooks[i].strip()
+            ]
+            if covered_hooks:
+                quoted_hooks = [f"'{hook}'" for hook in covered_hooks]
+                if len(quoted_hooks) == 1:
+                    covered_summary = quoted_hooks[0]
+                elif len(quoted_hooks) == 2:
+                    covered_summary = f"{quoted_hooks[0]} and {quoted_hooks[1]}"
+                else:
+                    covered_summary = f"{', '.join(quoted_hooks[:-1])}, and {quoted_hooks[-1]}"
                 initial_greeting = (
                     f"Hi! Welcome back to '{source_context.title}'. In our previous sessions, "
-                    f"you already clearly explained {', '.join(node_progress.verified_pillar_names[:2])}. "
+                    f"you already covered {covered_summary}. "
                     "Let's pick up from there—what mechanism or aspect would you like to explain next?"
                 )
             else:
@@ -211,6 +227,8 @@ class SessionService:
             "pillars": initial_pillar_map,
             "pillar_probe_counts": {},
             "analogy_asked": False,
+            "stress_test_asked": False,
+            "call_out_jargon_count": 0,
             "flagged_tension": None,
         }
 
@@ -344,7 +362,11 @@ class SessionService:
             turns=[SessionTurnResponse.model_validate(t) for t in turns],
             covered_pillars_count=teaching_session.covered_pillars_count,
             total_pillars=teaching_session.total_pillars,
-            ready_to_verify=teaching_session.ready_to_verify,
+            ready_to_verify=(
+                False
+                if teaching_session.status == "completed"
+                else teaching_session.ready_to_verify
+            ),
             can_continue_in_session=user_turn_count < max_turns,
             missing_topic_hooks=missing_hooks,
             flagged_tension=flagged_tension,
@@ -614,7 +636,7 @@ class SessionService:
 
             prior_set: set[int] = set(prior_verified_indices)
             verified_set: set[int] = {
-                int(v.pillar_index)
+                v.pillar_index
                 for v in evaluation.pillar_verdicts
                 if v.status in ("solid", "previously_verified")
             }
@@ -659,6 +681,7 @@ class SessionService:
                 )
 
             teaching_session.status = "completed"
+            teaching_session.ready_to_verify = False
             teaching_session.node_status = node_status
             teaching_session.evaluating_started_at = None
             teaching_session.feedback_summary = evaluation.debrief_summary
@@ -779,7 +802,7 @@ class SessionService:
                     node_status=node_status,
                     covered_pillars_count=r.covered_pillars_count,
                     total_pillars=r.total_pillars,
-                    ready_to_verify=r.ready_to_verify,
+                    ready_to_verify=(False if r.status == "completed" else r.ready_to_verify),
                     stress_test_passed=r.stress_test_passed,
                     created_at=r.created_at,
                     updated_at=r.updated_at,
@@ -830,6 +853,7 @@ class SessionService:
         rubric = await get_rubric_for_judge(self.session, teaching_session.source_id, owner_subject)
         pillars = rubric.core_concepts if rubric else []
         topic_hooks = rubric.topic_hooks if rubric else []
+        causal_claims = rubric.causal_claims if rubric else []
         common_misconceptions = rubric.common_misconceptions if rubric else []
         total_pillars = len(pillars)
         effective_total_pillars = (
@@ -856,17 +880,36 @@ class SessionService:
 
         expected_max_order = turns[-1].turn_order if turns else 0
         history: list[dict[str, str]] = [{"role": t.role, "content": t.content} for t in turns]
+        prior_student_turns = [t.content for t in turns if t.role == "student"]
+        prior_user_turns = [t.content for t in turns if t.role == "user"]
+        prior_turns_data: list[dict[str, Any]] = [
+            {
+                "role": t.role,
+                "content": t.content,
+                "flagged_jargon": list(t.flagged_jargon or []),
+            }
+            for t in turns
+        ]
         transcript_so_far: list[dict[str, Any]] = [
             {"role": t.role, "content": t.content} for t in turns
         ] + [{"role": "user", "content": clean_content}]
 
         user_turn_count = existing_user_turns + 1
-        prior_stress_test_passed = bool(teaching_session.stress_test_passed)
+        prior_stress_test_passed = teaching_session.stress_test_passed
+        raw_prev_stage = teaching_session.comprehension_stage
+        previous_stage: ComprehensionStage = (
+            raw_prev_stage
+            if raw_prev_stage
+            in ("confused", "grasping_basics", "probing_mechanisms", "ready_for_evaluation")
+            else "confused"
+        )
 
         state_blob = dict(teaching_session.pillar_states or {})
         existing_pillar_map = cast(dict[str, str], dict(state_blob.get("pillars", {})))
         probe_counts = cast(dict[str, int], dict(state_blob.get("pillar_probe_counts", {})))
         analogy_asked = bool(state_blob.get("analogy_asked", False))
+        stress_test_asked = bool(state_blob.get("stress_test_asked", False))
+        call_out_jargon_count = int(state_blob.get("call_out_jargon_count", 0))
         matched_prior_nodes = list(teaching_session.matched_prior_nodes or [])
 
         resumed_pillars = (
@@ -889,6 +932,7 @@ class SessionService:
             if pillars:
                 director = await self.groq_client.analyze_turn_director(
                     core_concepts=pillars,
+                    causal_claims=causal_claims,
                     topic_hooks=topic_hooks,
                     target_jargon=source_context.target_jargon,
                     common_misconceptions=common_misconceptions,
@@ -911,11 +955,16 @@ class SessionService:
                 existing_pillar_states=existing_pillar_map,
                 probe_counts=probe_counts,
                 analogy_asked=analogy_asked,
+                stress_test_asked=stress_test_asked,
                 prior_stress_test_passed=prior_stress_test_passed,
                 matched_prior_nodes=matched_prior_nodes,
                 user_content=clean_content,
                 user_turn_count=user_turn_count,
                 max_user_turns=max_user_turns,
+                prior_student_turns=prior_student_turns,
+                prior_user_turns=prior_user_turns,
+                prior_turns=prior_turns_data,
+                call_out_jargon_count=call_out_jargon_count,
             )
 
             # Step 2: Epistemically Isolated Student AI (APP_GROQ_LLM_MODEL)
@@ -930,6 +979,12 @@ class SessionService:
                 director_directive=decision.next_directive,
                 target_topic_hook=decision.student_hook,
                 analogous_prior_node=decision.student_analogy,
+                repair_note=decision.repair_note,
+                active_flagged_jargon=(
+                    decision.grounded_jargon
+                    if decision.next_directive == "CALL_OUT_JARGON"
+                    else None
+                ),
             )
         except GroqServiceError as err:
             raise HTTPException(
@@ -941,9 +996,21 @@ class SessionService:
             ready_to_verify=decision.ready_to_verify,
             student_stage=student_payload.comprehension_stage,
             user_turn_count=user_turn_count,
+            previous_stage=previous_stage,
+            covered_pillars_count=len(decision.covered_indices),
         )
 
-        combined_jargon = sorted(set(director.flagged_jargon) | set(student_payload.flagged_jargon))
+        if decision.next_directive == "WRAP_UP_FOR_VERIFICATION" or decision.ready_to_verify:
+            combined_jargon = []
+        else:
+            grounded_student_jargon = filter_grounded_jargon(
+                student_payload.flagged_jargon,
+                clean_content,
+                prior_student_turns,
+                prior_user_turns,
+                prior_turns=prior_turns_data,
+            )
+            combined_jargon = sorted(set(decision.grounded_jargon) | set(grounded_student_jargon))
         missing_hooks = decision.missing_topic_hooks
 
         if director.suspected_misconception:
@@ -987,6 +1054,8 @@ class SessionService:
             "pillars": decision.merged_pillar_map,
             "pillar_probe_counts": decision.probe_counts,
             "analogy_asked": decision.analogy_asked,
+            "stress_test_asked": decision.stress_test_asked,
+            "call_out_jargon_count": decision.call_out_jargon_count,
             "flagged_tension": flagged_tension,
         }
         locked_session.covered_pillar_indices = covered_indices
