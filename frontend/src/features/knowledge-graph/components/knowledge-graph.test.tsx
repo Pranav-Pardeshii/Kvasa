@@ -263,4 +263,96 @@ describe("KnowledgeGraphCanvas Component", () => {
       expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
     });
   });
+
+  it("distinguishes filtered 0-match empty state from truly empty graph and resets filters", async () => {
+    const user = userEvent.setup();
+    const filteredEmptyData: KnowledgeGraphResponse = {
+      nodes: [],
+      edges: [],
+      stats: {
+        total_nodes: 2,
+        synthesized_count: 0,
+        grounded_count: 1,
+        forming_count: 1,
+        misaligned_count: 0,
+        total_edges: 0,
+      },
+      vault_telemetry: {
+        owner_subject: "user-123",
+        grounded_count: 1,
+        synthesized_count: 0,
+        forming_count: 1,
+        misaligned_count: 0,
+        total_synapses: 0,
+        sessions_completed: 2,
+      },
+    };
+    const getGraphSpy = vi
+      .spyOn(graphApi, "getKnowledgeGraph")
+      .mockResolvedValueOnce(filteredEmptyData)
+      .mockResolvedValueOnce(MOCK_GRAPH_DATA);
+
+    renderWithClient(<KnowledgeGraphCanvas initialStatusFilter="synthesized" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("No Concepts Match Active Filters")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Personal Knowledge Graph Empty")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Reset Filters/i }));
+
+    await waitFor(() => {
+      expect(getGraphSpy).toHaveBeenLastCalledWith("mock-test-jwt-token", {
+        status: undefined,
+        domain: undefined,
+      });
+      expect(screen.getByText("Raft Consensus Protocol")).toBeInTheDocument();
+    });
+  });
+
+  it("does not open Node Inspector when dragging a node, but opens on click", async () => {
+    vi.spyOn(graphApi, "getKnowledgeGraph").mockResolvedValue(MOCK_GRAPH_DATA);
+
+    renderWithClient(<KnowledgeGraphCanvas />);
+
+    const nodeLabel = await screen.findByText("Raft Consensus Protocol");
+    const nodeGroup = nodeLabel.closest("g");
+    expect(nodeGroup).not.toBeNull();
+    const initialTransform = nodeGroup!.getAttribute("transform");
+
+    // Drag (> 4px move) followed by trailing click must move the node without opening Node Inspector
+    fireEvent(
+      nodeGroup!,
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 100 }),
+    );
+    fireEvent(
+      nodeGroup!,
+      new MouseEvent("pointermove", { bubbles: true, clientX: 180, clientY: 140 }),
+    );
+    fireEvent(
+      nodeGroup!,
+      new MouseEvent("pointerup", { bubbles: true, clientX: 180, clientY: 140 }),
+    );
+    fireEvent.click(nodeGroup!);
+
+    expect(nodeGroup!.getAttribute("transform")).not.toBe(initialTransform);
+    expect(
+      screen.queryByRole("complementary", { name: /node inspector/i }),
+    ).not.toBeInTheDocument();
+
+    // Clean click without drag opens Node Inspector
+    fireEvent(
+      nodeGroup!,
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 180, clientY: 140 }),
+    );
+    fireEvent(
+      nodeGroup!,
+      new MouseEvent("pointerup", { bubbles: true, clientX: 180, clientY: 140 }),
+    );
+    fireEvent.click(nodeGroup!);
+
+    expect(
+      await screen.findByRole("complementary", { name: /node inspector/i }),
+    ).toBeInTheDocument();
+  });
 });

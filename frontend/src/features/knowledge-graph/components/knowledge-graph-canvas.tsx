@@ -355,8 +355,6 @@ export function KnowledgeGraphCanvas({
   const handleNodePointerDown = (e: React.PointerEvent, nodeId: string) => {
     e.stopPropagation();
     didMoveRef.current = false;
-    setSelectedNodeId(nodeId);
-    setSelectedEdgeId(null);
     setDraggedNodeId(nodeId);
     const clientX = typeof e.clientX === "number" && !isNaN(e.clientX) ? e.clientX : 0;
     const clientY = typeof e.clientY === "number" && !isNaN(e.clientY) ? e.clientY : 0;
@@ -385,6 +383,13 @@ export function KnowledgeGraphCanvas({
   };
 
   const totalGrounded = stats.grounded_count + stats.synthesized_count;
+  const hasActiveFilters = statusFilter !== "all" || domainFilter !== "all";
+  const isFilteredEmpty = stats.total_nodes > 0 || hasActiveFilters;
+
+  const resetFilters = () => {
+    handleStatusChange("all");
+    setDomainFilter("all");
+  };
 
   return (
     <div
@@ -478,19 +483,23 @@ export function KnowledgeGraphCanvas({
         </div>
 
         {/* Real-time Vault Telemetry HUD */}
-        <div className="pointer-events-auto sketch-box-alt flex items-center gap-3 px-3.5 py-2 text-xs self-start lg:self-auto shrink-0">
-          <span className="text-[var(--oil-viridian)] font-medium flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
+        <div className="pointer-events-auto sketch-box-alt max-w-full flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs self-start lg:self-auto">
+          <span className="text-[var(--oil-viridian)] font-medium flex items-center gap-1.5 whitespace-nowrap">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             <span className="font-mono">{totalGrounded}</span> Grounded
           </span>
-          <span className="text-[var(--border-hairline)]">•</span>
-          <span className="text-[var(--oil-ochre)] font-medium flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" />
+          <span className="text-[var(--oil-ochre)] font-medium flex items-center gap-1.5 whitespace-nowrap">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
             <span className="font-mono">{stats.forming_count}</span> Forming
           </span>
-          <span className="text-[var(--border-hairline)]">•</span>
-          <span className="text-[var(--ink-primary)] font-medium flex items-center gap-1.5">
-            <Network className="w-3.5 h-3.5 text-[var(--oil-primary)]" />
+          {stats.misaligned_count > 0 && (
+            <span className="text-[var(--oil-sienna)] font-medium flex items-center gap-1.5 whitespace-nowrap">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono">{stats.misaligned_count}</span> Misaligned
+            </span>
+          )}
+          <span className="text-[var(--ink-primary)] font-medium flex items-center gap-1.5 whitespace-nowrap">
+            <Network className="w-3.5 h-3.5 shrink-0 text-[var(--oil-primary)]" />
             <span className="font-mono">{stats.total_edges}</span> Synapses
           </span>
         </div>
@@ -939,18 +948,35 @@ export function KnowledgeGraphCanvas({
           <div className="sketch-box p-4 mb-4 text-[var(--oil-primary)]">
             <Network className="w-10 h-10" />
           </div>
-          <h3 className="font-display text-2xl font-bold text-[var(--ink-primary)] tracking-tight">
-            Personal Knowledge Graph Empty
-          </h3>
-          <p className="mt-2 font-serif text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
-            Mint your first conceptual nodes into this atlas by teaching any concept from the
-            Curated Feed to the Student AI.
-          </p>
-          {onNavigateCurated && (
-            <button type="button" onClick={onNavigateCurated} className="mt-6 btn-brush">
-              <Sparkles className="w-4 h-4" />
-              <span>Explore Curated Feed</span>
-            </button>
+          {isFilteredEmpty ? (
+            <>
+              <h3 className="font-display text-2xl font-bold text-[var(--ink-primary)] tracking-tight">
+                No Concepts Match Active Filters
+              </h3>
+              <p className="mt-2 font-serif text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
+                No nodes in your atlas match the current status or domain filter.
+              </p>
+              <button type="button" onClick={resetFilters} className="mt-6 btn-ink">
+                <RotateCcw className="w-4 h-4" />
+                <span>Reset Filters</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <h3 className="font-display text-2xl font-bold text-[var(--ink-primary)] tracking-tight">
+                Personal Knowledge Graph Empty
+              </h3>
+              <p className="mt-2 font-serif text-sm text-[var(--ink-secondary)] max-w-md leading-relaxed">
+                Mint your first conceptual nodes into this atlas by teaching any concept from the
+                Curated Feed to the Student AI.
+              </p>
+              {onNavigateCurated && (
+                <button type="button" onClick={onNavigateCurated} className="mt-6 btn-brush">
+                  <Sparkles className="w-4 h-4" />
+                  <span>Explore Curated Feed</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -965,28 +991,28 @@ export function KnowledgeGraphCanvas({
             exit={{ opacity: 0, x: 12 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
             aria-label="Node Inspector"
-            className="sketch-box absolute top-16 right-4 bottom-16 z-30 w-80 sm:w-96 p-5 flex flex-col justify-between overflow-y-auto"
+            className="sketch-box absolute top-16 right-4 bottom-16 z-30 w-[calc(100%-2rem)] sm:w-96 p-5 flex flex-col gap-4 overflow-hidden"
           >
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-2 border-b border-dashed border-[var(--border-hairline)] pb-3">
-                <div>
-                  <span className="font-serif text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                    {selectedNode.domain}
-                  </span>
-                  <h3 className="font-display text-xl font-bold text-[var(--ink-primary)] leading-snug">
-                    {selectedNode.concept_name}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedNodeId(null)}
-                  aria-label="Close Inspector"
-                  className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="shrink-0 flex items-start justify-between gap-2 border-b border-dashed border-[var(--border-hairline)] pb-3">
+              <div>
+                <span className="font-serif text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  {selectedNode.domain}
+                </span>
+                <h3 className="font-display text-xl font-bold text-[var(--ink-primary)] leading-snug">
+                  {selectedNode.concept_name}
+                </h3>
               </div>
+              <button
+                type="button"
+                onClick={() => setSelectedNodeId(null)}
+                aria-label="Close Inspector"
+                className="p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-4">
               {/* Epistemic Status & Mechanisms Verified Pills */}
               <div className="flex items-center gap-2 flex-wrap">
                 <span
@@ -1077,7 +1103,7 @@ export function KnowledgeGraphCanvas({
 
             {/* Action CTA */}
             {selectedNode.source_id && onStartTeachingSource && (
-              <div className="pt-4 border-t border-dashed border-[var(--border-hairline)]">
+              <div className="shrink-0 pt-3 border-t border-dashed border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => onStartTeachingSource(selectedNode.source_id!)}
