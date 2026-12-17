@@ -40,11 +40,15 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
         return;
       }
 
-      await onSubmit({
-        url: url.trim(),
-        title: title.trim() || undefined,
-        domain,
-      });
+      try {
+        await onSubmit({
+          url: url.trim(),
+          title: title.trim() || undefined,
+          domain,
+        });
+      } catch {
+        /* error state is displayed via error prop */
+      }
     } else {
       if (!title.trim()) {
         setClientError("Please provide a title for this source.");
@@ -55,11 +59,15 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
         return;
       }
 
-      await onSubmit({
-        title: title.trim(),
-        domain,
-        content_markdown: contentMarkdown.trim(),
-      });
+      try {
+        await onSubmit({
+          title: title.trim(),
+          domain,
+          content_markdown: contentMarkdown.trim(),
+        });
+      } catch {
+        /* error state is displayed via error prop */
+      }
     }
   };
 
@@ -88,12 +96,14 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             setMode("url");
             setClientError(null);
           }}
-          className={`flex-1 inline-flex items-center justify-center gap-2 ink-pill ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap ink-pill ${
             mode === "url" ? "ink-pill-active" : ""
           }`}
         >
-          <Link2 className="w-3.5 h-3.5" />
-          <span>Public URL (Jina Reader)</span>
+          <Link2 className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Public URL<span className="sr-only sm:not-sr-only"> (Jina Reader)</span>
+          </span>
         </button>
 
         <button
@@ -104,12 +114,14 @@ export function SourceIngestForm({ onSubmit, busy = false, error = null }: Sourc
             setMode("markdown");
             setClientError(null);
           }}
-          className={`flex-1 inline-flex items-center justify-center gap-2 ink-pill ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap ink-pill ${
             mode === "markdown" ? "ink-pill-active" : ""
           }`}
         >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Raw Markdown Fallback</span>
+          <FileText className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Raw Markdown<span className="sr-only sm:not-sr-only"> Fallback</span>
+          </span>
         </button>
       </div>
 

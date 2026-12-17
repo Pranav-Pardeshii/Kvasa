@@ -184,6 +184,27 @@ describe("SourceIngestForm", () => {
 
     expect(screen.getByRole("button", { name: /Extracting Rubric & Ingesting/i })).toBeDisabled();
   });
+
+  it("swallows rejected onSubmit promises without emitting unhandled rejections", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockRejectedValue(new Error("SSRF blocked"));
+    const unhandled = vi.fn();
+    window.addEventListener("unhandledrejection", unhandled);
+
+    try {
+      render(<SourceIngestForm onSubmit={onSubmit} error="SSRF blocked" />);
+      await user.type(screen.getByLabelText(/Article URL/i), "http://localhost:8000/test");
+      await user.click(screen.getByRole("button", { name: /Ingest Source/i }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("SSRF blocked");
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("unhandledrejection", unhandled);
+    }
+  });
 });
 
 describe("CuratedFeed", () => {

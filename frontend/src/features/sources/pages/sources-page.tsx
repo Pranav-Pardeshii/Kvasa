@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
@@ -92,6 +92,10 @@ export function SourcesPage() {
 
   const token = session?.access_token ?? "";
   const userId = session?.user.id ?? "";
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [location.pathname]);
 
   const telemetryQuery = useQuery({
     queryKey: ["vault_telemetry", userId],
@@ -236,10 +240,7 @@ export function SourcesPage() {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-xs" />
-          <Dialog.Content
-            asChild
-            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 max-h-[90vh] overflow-y-auto focus:outline-none"
-          >
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 max-h-[90vh] overflow-y-auto focus:outline-none">
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -317,6 +318,10 @@ export function LibraryRoute() {
 
   const token = session?.access_token ?? "";
   const userId = session?.user.id ?? "";
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [location.pathname]);
 
   const mySourcesQuery = useQuery({
     queryKey: ["my_sources", userId, offset],
