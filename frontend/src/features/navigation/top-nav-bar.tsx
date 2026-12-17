@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { motion } from "motion/react";
 import { BookOpen, Clock, Feather, Library, LogOut, Network, User } from "lucide-react";
@@ -43,6 +43,7 @@ export function TopNavBar({
   const [accountOpen, setAccountOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const popoverContentRef = useRef<HTMLDivElement>(null);
 
   const groundedTotal = (telemetry?.grounded_count ?? 0) + (telemetry?.synthesized_count ?? 0);
 
@@ -62,18 +63,18 @@ export function TopNavBar({
   return (
     <>
       <header className="sticky top-0 z-40 h-[62px] bg-[var(--surface-card)] border-b-[1.5px] border-[var(--border-hairline)] px-4 sm:px-6 flex items-center">
-        <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
+        <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Hand-inked Brand Button */}
           <button
             type="button"
             onClick={onBrandClick}
-            className="flex items-center gap-2.5 group focus:outline-none rounded-xl pr-2 py-1"
+            className="flex items-center gap-2 sm:gap-2.5 group focus:outline-none rounded-xl pr-1 sm:pr-2 py-1 shrink-0"
             aria-label="Kvasa Home"
           >
             <span className="flex items-center justify-center w-9 h-9 bg-[var(--oil-primary-wash)] border-[1.5px] border-[var(--oil-primary-border)] text-[var(--oil-primary)] rounded-[12px_15px_13px_14px/14px_12px_15px_13px] transition-transform group-hover:-rotate-3">
               <Feather className="w-4 h-4" />
             </span>
-            <span className="font-hand text-3xl font-bold tracking-tight text-[var(--ink-primary)] leading-none">
+            <span className="font-hand text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink-primary)] leading-none">
               Kvasa
             </span>
           </button>
@@ -110,7 +111,7 @@ export function TopNavBar({
           </nav>
 
           {/* Right: Universal Palette Toggle + User Account Popover */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <PaletteToggle />
 
             <Popover.Root open={accountOpen} onOpenChange={setAccountOpen}>
@@ -128,10 +129,16 @@ export function TopNavBar({
                 <Popover.Content
                   align="end"
                   sideOffset={10}
+                  onOpenAutoFocus={(e) => {
+                    e.preventDefault();
+                    popoverContentRef.current?.focus();
+                  }}
                   asChild
                   className="z-50 w-72 focus:outline-none"
                 >
                   <motion.div
+                    ref={popoverContentRef}
+                    tabIndex={-1}
                     initial={{ opacity: 0, y: -6, scale: 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={{ duration: 0.15, ease: "easeOut" }}
@@ -148,26 +155,30 @@ export function TopNavBar({
 
                     {telemetry && (
                       <div
-                        className="p-2.5 rounded-xl bg-[var(--surface-well)] border border-[var(--border-faint)] space-y-1.5"
+                        className="p-2.5 rounded-xl bg-[var(--surface-well)] border border-[var(--border-faint)]"
                         aria-label="Vault Telemetry"
                       >
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                          <span className="font-medium text-[var(--oil-viridian)]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--oil-viridian-wash)] font-medium text-[var(--oil-viridian)] whitespace-nowrap">
                             <span className="font-mono">{groundedTotal}</span> Grounded
                           </span>
-                          <span className="text-[var(--border-hairline)]">•</span>
                           <button
                             type="button"
                             onClick={() => {
                               setAccountOpen(false);
                               onNavigateFormingGraph();
                             }}
-                            className="font-medium text-[var(--oil-ochre)] hover:underline cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--oil-ochre-wash)] font-medium text-[var(--oil-ochre)] hover:underline cursor-pointer whitespace-nowrap"
                           >
                             <span className="font-mono">{telemetry.forming_count}</span> Forming
                           </button>
-                          <span className="text-[var(--border-hairline)]">•</span>
-                          <span className="font-medium text-[var(--ink-primary)]">
+                          {telemetry.misaligned_count > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--oil-sienna-wash)] font-medium text-[var(--oil-sienna)] whitespace-nowrap">
+                              <span className="font-mono">{telemetry.misaligned_count}</span>{" "}
+                              Misaligned
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-card)] border border-[var(--border-faint)] font-medium text-[var(--ink-primary)] whitespace-nowrap">
                             <span className="font-mono">{telemetry.total_synapses}</span> Synapses
                           </span>
                         </div>
