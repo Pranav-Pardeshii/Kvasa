@@ -122,6 +122,53 @@ describe("StudentBrainMeter", () => {
     await user.click(btn);
     expect(onEvaluate).toHaveBeenCalledTimes(1);
   });
+
+  it("renders Forming and Mechanisms Verified without Ready to Verify when completed forming session is viewed", () => {
+    render(
+      <StudentBrainMeter
+        stage="ready_for_evaluation"
+        coveredPillarsCount={2}
+        totalPillars={4}
+        readyToVerify={true}
+        sessionStatus="completed"
+        nodeStatus="forming"
+        onEvaluateClick={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("2 / 4")).toBeInTheDocument();
+    expect(screen.getByText(/Mechanisms Verified/)).toBeInTheDocument();
+    expect(screen.getByText("Forming")).toBeInTheDocument();
+    expect(screen.queryByText(/Ready to Verify/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Finish & Verify/i })).not.toBeInTheDocument();
+  });
+
+  it("renders Grounded, Synthesized, Misaligned, and fallback Completed badges when completed", () => {
+    const cases = [
+      { nodeStatus: "grounded" as const, label: "Grounded" },
+      { nodeStatus: "synthesized" as const, label: "Synthesized" },
+      { nodeStatus: "misaligned" as const, label: "Misaligned" },
+      { nodeStatus: null, label: "Completed" },
+    ];
+
+    for (const testCase of cases) {
+      const { unmount } = render(
+        <StudentBrainMeter
+          stage="ready_for_evaluation"
+          coveredPillarsCount={4}
+          totalPillars={4}
+          readyToVerify={false}
+          sessionStatus="completed"
+          nodeStatus={testCase.nodeStatus}
+        />,
+      );
+
+      expect(screen.getByText(/Mechanisms Verified/)).toBeInTheDocument();
+      expect(screen.getByText(testCase.label)).toBeInTheDocument();
+      expect(screen.queryByText(/Ready to Verify/i)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
 });
 
 describe("ChatDialogue", () => {
@@ -160,6 +207,47 @@ describe("ChatDialogue", () => {
     expect(screen.getByText("What is Raft?")).toBeInTheDocument();
     expect(screen.getByText("Voice")).toBeInTheDocument();
     expect(screen.getByText(/Flagged Jargon/i)).toBeInTheDocument();
+  });
+
+  it("does not invoke scrollIntoView on initial mount, only on new turns or generating start", () => {
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    try {
+      const { rerender } = render(<ChatDialogue turns={turns} isGenerating={false} />);
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      // Re-rendering without adding turns or starting generation does not scroll
+      rerender(<ChatDialogue turns={[...turns]} isGenerating={false} />);
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      // Transitioning isGenerating to true triggers scrollIntoView
+      rerender(<ChatDialogue turns={turns} isGenerating={true} />);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      // Adding a new turn triggers scrollIntoView again
+      rerender(
+        <ChatDialogue
+          turns={[
+            ...turns,
+            {
+              id: "t-4",
+              role: "user",
+              content: "Consensus means nodes agree on a single ordered log.",
+              flagged_jargon: [],
+              input_mode: "text",
+              turn_order: 4,
+              created_at: "2026-11-10T00:00:15Z",
+            },
+          ]}
+          isGenerating={false}
+        />,
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 });
 
@@ -591,6 +679,48 @@ describe("TeachingStudio & Pre-Flight Checkpoint", () => {
       /Turn budget reached — click Finish & Verify to lock your session and view your debrief\./i,
     );
     expect(within(notice).getByRole("button", { name: /Finish & Verify/i })).toBeEnabled();
+  });
+
+  it("renders Forming and Mechanisms Verified in header meter when viewing dialogue of completed forming session", async () => {
+    const user = userEvent.setup();
+    const completedFormingSession: TeachingSessionDetail = {
+      ...MOCK_SESSION,
+      status: "completed",
+      comprehension_stage: "ready_for_evaluation",
+      node_status: "forming",
+      covered_pillars_count: 2,
+      total_pillars: 4,
+      ready_to_verify: true,
+      debrief_summary: "Two mechanisms verified; two remain.",
+      evaluated_at: "2026-11-10T00:10:00Z",
+      pillar_verdicts: [
+        {
+          pillar_index: 0,
+          pillar_name: "State Machine Replication",
+          status: "solid",
+          evidence_quote: "Every server runs the same commands.",
+          gap_note: "Verified.",
+        },
+        {
+          pillar_index: 1,
+          pillar_name: "Leader Election",
+          status: "solid",
+          evidence_quote: "Randomized timeouts break ties.",
+          gap_note: "Verified.",
+        },
+      ],
+    };
+
+    render(<TeachingStudio initialSession={completedFormingSession} onBack={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /View Socratic Dialogue/i }));
+
+    const meter = screen.getByRole("region", { name: /Student Brain Meter/i });
+    expect(within(meter).getByText("2 / 4")).toBeInTheDocument();
+    expect(within(meter).getByText(/Mechanisms Verified/)).toBeInTheDocument();
+    expect(within(meter).getByText("Forming")).toBeInTheDocument();
+    expect(within(meter).queryByText(/Ready to Verify/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Finish & Verify/i })).not.toBeInTheDocument();
   });
 });
 

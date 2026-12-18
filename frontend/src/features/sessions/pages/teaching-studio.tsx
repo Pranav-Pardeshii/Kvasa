@@ -101,7 +101,7 @@ export function TeachingStudio({
   );
   const [totalPillars, setTotalPillars] = useState<number>(initialSession.total_pillars ?? 0);
   const [readyToVerify, setReadyToVerify] = useState<boolean>(
-    initialSession.ready_to_verify ?? false,
+    initialSession.status === "completed" ? false : (initialSession.ready_to_verify ?? false),
   );
   const [canContinueInSession, setCanContinueInSession] = useState<boolean>(
     initialSession.can_continue_in_session ?? true,
@@ -129,7 +129,9 @@ export function TeachingStudio({
     setStage(nextSession.comprehension_stage ?? "confused");
     setCoveredPillarsCount(nextSession.covered_pillars_count ?? 0);
     setTotalPillars(nextSession.total_pillars ?? 0);
-    setReadyToVerify(nextSession.ready_to_verify ?? false);
+    setReadyToVerify(
+      nextSession.status === "completed" ? false : (nextSession.ready_to_verify ?? false),
+    );
     setCanContinueInSession(nextSession.can_continue_in_session ?? true);
     setMissingTopicHooks(nextSession.missing_topic_hooks ?? []);
     setFlaggedTension(nextSession.flagged_tension ?? null);
@@ -262,12 +264,10 @@ export function TeachingStudio({
 
     try {
       const evalResult = await evaluateSession(token, sessionData.id);
-      setEvaluation(evalResult);
-      setShowScorecard(true);
-      onProfileRefresh?.();
-      onEvaluate?.({
+      const completedSession: TeachingSessionDetail = {
         ...sessionData,
         status: "completed",
+        ready_to_verify: false,
         node_status: evalResult.node_status,
         misconception_caught: evalResult.misconception_caught,
         unresolved_jargon: evalResult.unresolved_jargon,
@@ -278,7 +278,15 @@ export function TeachingStudio({
         total_pillars: evalResult.total_pillars,
         pillar_verdicts: evalResult.pillar_verdicts,
         referenced_prior_node_ids: evalResult.referenced_prior_node_ids,
-      });
+      };
+      setSessionData(completedSession);
+      setReadyToVerify(false);
+      setCoveredPillarsCount(evalResult.covered_pillars_count);
+      setTotalPillars(evalResult.total_pillars);
+      setEvaluation(evalResult);
+      setShowScorecard(true);
+      onProfileRefresh?.();
+      onEvaluate?.(completedSession);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Verification failed.";
       setTurnError(msg);
@@ -363,10 +371,10 @@ export function TeachingStudio({
   return (
     <div className="min-h-[calc(100vh-62px)] text-[var(--ink-primary)] flex flex-col font-sans">
       {/* 1. Opaque Sketchbook Studio Header (widened with pinned progress strip) */}
-      <header className="sticky top-[62px] z-30 bg-[var(--surface-card)] border-b-[1.5px] border-[var(--border-hairline)] shadow-[var(--sketch-shadow)] px-4 sm:px-6 pt-3 pb-1">
+      <header className="sticky top-[62px] z-30 bg-[var(--surface-card)] border-b-[1.5px] border-[var(--border-hairline)] shadow-[var(--sketch-shadow)] px-4 sm:px-6 pt-2.5 sm:pt-3 pb-1">
         <div className="max-w-4xl mx-auto">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:flex-1">
               <button
                 type="button"
                 onClick={onBack}
@@ -377,7 +385,7 @@ export function TeachingStudio({
                 <span>Reader</span>
               </button>
 
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--ink-primary)] truncate">
+              <h2 className="font-display text-lg sm:text-2xl font-bold text-[var(--ink-primary)] truncate min-w-0">
                 {sessionData.source_title}
               </h2>
             </div>
@@ -386,13 +394,13 @@ export function TeachingStudio({
               <button
                 type="button"
                 onClick={() => setShowScorecard(true)}
-                className="btn-brush text-sm py-1.5 px-4 shrink-0"
+                className="btn-brush text-sm py-1.5 px-4 shrink-0 self-end sm:self-auto"
               >
                 <Scale className="w-3.5 h-3.5" />
                 <span>Epistemic Debrief</span>
               </button>
             ) : (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => void startFreshSession()}
@@ -443,6 +451,8 @@ export function TeachingStudio({
               coveredPillarsCount={coveredPillarsCount}
               totalPillars={totalPillars}
               readyToVerify={readyToVerify}
+              sessionStatus={sessionData.status}
+              nodeStatus={evaluation?.node_status ?? sessionData.node_status}
               onEvaluateClick={handleFinishVerifyClick}
             />
           </div>
@@ -464,7 +474,7 @@ export function TeachingStudio({
 
       {/* 3. Main Dialogue Stream */}
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 pt-6 pb-6 flex flex-col justify-between gap-6">
-        <ChatDialogue turns={turns} isGenerating={isGenerating} />
+        <ChatDialogue key={sessionData.id} turns={turns} isGenerating={isGenerating} />
 
         {sessionData.status === "completed" ? (
           <div className="sketch-box p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">

@@ -1,11 +1,21 @@
-import { CheckCircle2, Cpu, HelpCircle, Lightbulb } from "lucide-react";
-import type { ComprehensionStageType } from "../api/sessions-api";
+import {
+  CheckCircle2,
+  Clock,
+  Cpu,
+  GitMerge,
+  HelpCircle,
+  Lightbulb,
+  ShieldAlert,
+} from "lucide-react";
+import type { ComprehensionStageType, NodeEpistemicStatus } from "../api/sessions-api";
 
 interface StudentBrainMeterProps {
   stage: ComprehensionStageType;
   coveredPillarsCount?: number;
   totalPillars?: number;
   readyToVerify?: boolean;
+  sessionStatus?: string;
+  nodeStatus?: NodeEpistemicStatus | null;
   onEvaluateClick?: () => void;
   compact?: boolean;
 }
@@ -65,32 +75,94 @@ const ORDERED_STAGES: ComprehensionStageType[] = [
   "ready_for_evaluation",
 ];
 
+interface CompletedStatusConfig {
+  label: string;
+  description: string;
+  badgeClass: string;
+  icon: typeof HelpCircle;
+}
+
+const COMPLETED_STATUS_CONFIG: Record<NodeEpistemicStatus, CompletedStatusConfig> = {
+  synthesized: {
+    label: "Synthesized",
+    description: "All mechanisms grounded and bridged into your Knowledge Graph.",
+    badgeClass:
+      "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]",
+    icon: GitMerge,
+  },
+  grounded: {
+    label: "Grounded",
+    description: "Core mechanisms and boundary stress-tests verified.",
+    badgeClass:
+      "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]",
+    icon: CheckCircle2,
+  },
+  forming: {
+    label: "Forming",
+    description: "Partial mechanisms verified. Review gaps or continue in a new session.",
+    badgeClass:
+      "bg-[var(--oil-ochre-wash)] text-[var(--oil-ochre)] border-[var(--oil-ochre-border)]",
+    icon: Clock,
+  },
+  misaligned: {
+    label: "Misaligned",
+    description: "An unaddressed causal misconception held back verification.",
+    badgeClass:
+      "bg-[var(--oil-sienna-wash)] text-[var(--oil-sienna)] border-[var(--oil-sienna-border)]",
+    icon: ShieldAlert,
+  },
+};
+
+const FALLBACK_COMPLETED_CONFIG: CompletedStatusConfig = {
+  label: "Completed",
+  description: "Session verification completed.",
+  badgeClass:
+    "bg-[var(--surface-well)] text-[var(--ink-secondary)] border-[var(--border-hairline)]",
+  icon: CheckCircle2,
+};
+
 export function StudentBrainMeter({
   stage,
   coveredPillarsCount = 0,
   totalPillars = 0,
   readyToVerify = false,
+  sessionStatus,
+  nodeStatus,
   onEvaluateClick,
   compact = false,
 }: StudentBrainMeterProps) {
+  const isCompleted = sessionStatus === "completed";
   const current = STAGE_CONFIG[stage] ?? STAGE_CONFIG.confused;
+  const completedConfig = isCompleted
+    ? ((nodeStatus ? COMPLETED_STATUS_CONFIG[nodeStatus] : undefined) ?? FALLBACK_COMPLETED_CONFIG)
+    : null;
   const isPillarMode = totalPillars > 0;
-  // Driven strictly by authoritative backend readyToVerify flag
-  const isReady = readyToVerify;
-  const IconComponent = isReady ? CheckCircle2 : current.icon;
+  // Driven strictly by authoritative backend readyToVerify flag and active status
+  const isReady = !isCompleted && readyToVerify;
+  const IconComponent = completedConfig
+    ? completedConfig.icon
+    : isReady
+      ? CheckCircle2
+      : current.icon;
   const currentIdx = ORDERED_STAGES.indexOf(stage);
 
-  const statusBadgeClass = isReady
-    ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
-    : current.badgeClass;
-  const statusLabel = isPillarMode
-    ? isReady
-      ? "Ready to Verify"
-      : current.nonSpoilerLabel
-    : current.label;
-  const statusDescription = isReady
-    ? "Core mechanisms and stress-tests clear. Ready to lock session and reveal debrief."
-    : current.description;
+  const statusBadgeClass = completedConfig
+    ? completedConfig.badgeClass
+    : isReady
+      ? "bg-[var(--oil-viridian-wash)] text-[var(--oil-viridian)] border-[var(--oil-viridian-border)]"
+      : current.badgeClass;
+  const statusLabel = completedConfig
+    ? completedConfig.label
+    : isPillarMode
+      ? isReady
+        ? "Ready to Verify"
+        : current.nonSpoilerLabel
+      : current.label;
+  const statusDescription = completedConfig
+    ? completedConfig.description
+    : isReady
+      ? "Core mechanisms and stress-tests clear. Ready to lock session and reveal debrief."
+      : current.description;
 
   return (
     <div
@@ -117,11 +189,11 @@ export function StudentBrainMeter({
                   <span className="font-mono font-semibold text-[var(--ink-primary)]">
                     {coveredPillarsCount} / {totalPillars}
                   </span>{" "}
-                  Core Mechanisms Solid
+                  {isCompleted ? "Mechanisms Verified" : "Core Mechanisms Solid"}
                 </span>
               ) : (
                 <span className="text-xs font-medium text-[var(--ink-secondary)]">
-                  Student Comprehension
+                  {isCompleted ? "Mechanisms Verified" : "Student Comprehension"}
                 </span>
               )}
               <span

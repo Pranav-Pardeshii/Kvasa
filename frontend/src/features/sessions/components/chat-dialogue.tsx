@@ -11,12 +11,30 @@ interface ChatDialogueProps {
 
 export function ChatDialogue({ turns, isGenerating = false }: ChatDialogueProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const hasMountedRef = useRef(false);
+  const prevTurnCountRef = useRef(turns.length);
+  const prevGeneratingRef = useRef(isGenerating);
 
   useEffect(() => {
-    if (typeof bottomRef.current?.scrollIntoView === "function") {
-      bottomRef.current.scrollIntoView({ behavior: "smooth" });
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      prevTurnCountRef.current = turns.length;
+      prevGeneratingRef.current = isGenerating;
+      return;
     }
-  }, [turns, isGenerating]);
+
+    const turnsIncreased = turns.length > prevTurnCountRef.current;
+    const startedGenerating = !prevGeneratingRef.current && isGenerating;
+
+    prevTurnCountRef.current = turns.length;
+    prevGeneratingRef.current = isGenerating;
+
+    if (turnsIncreased || startedGenerating) {
+      if (typeof bottomRef.current?.scrollIntoView === "function") {
+        bottomRef.current.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  }, [turns.length, isGenerating]);
 
   return (
     <div

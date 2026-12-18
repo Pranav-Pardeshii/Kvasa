@@ -209,12 +209,12 @@ export function SessionHistory({ onSelectSession, onBrowseFeed }: SessionHistory
           return (
             <article
               key={session.id}
-              className={`p-5 transition-transform hover:-translate-y-0.5 ${
+              className={`min-w-0 p-5 transition-transform hover:-translate-y-0.5 ${
                 idx % 2 === 0 ? "sketch-box" : "sketch-box-alt"
               }`}
             >
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="space-y-2 flex-1 min-w-0">
+                <div className="space-y-2 flex-1 min-w-0 w-full">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`pigment-tag lowercase ${getDomainPigmentClass(session.domain)}`}
