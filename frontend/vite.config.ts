@@ -8,12 +8,30 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ["react", "react-dom", "react-router"],
-          supabase: ["@supabase/supabase-js"],
-          query: ["@tanstack/react-query"],
-          motion: ["motion"],
-          radix: ["@radix-ui/react-dialog", "@radix-ui/react-popover"],
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (
+            normalized.includes("/node_modules/react/") ||
+            normalized.includes("/node_modules/react-dom/") ||
+            normalized.includes("/node_modules/react-router/")
+          ) {
+            return "react";
+          }
+          if (normalized.includes("/node_modules/@supabase/supabase-js/")) {
+            return "supabase";
+          }
+          if (normalized.includes("/node_modules/@tanstack/react-query/")) {
+            return "query";
+          }
+          if (normalized.includes("/node_modules/motion/")) {
+            return "motion";
+          }
+          if (
+            normalized.includes("/node_modules/@radix-ui/react-dialog/") ||
+            normalized.includes("/node_modules/@radix-ui/react-popover/")
+          ) {
+            return "radix";
+          }
         },
       },
     },
