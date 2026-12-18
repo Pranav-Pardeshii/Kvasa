@@ -3,7 +3,7 @@
 
 Never imported by application code or pytest. Exercises the real ``GroqClient``
 using ``APP_GROQ_API_KEY``, ``APP_GROQ_LLM_MODEL``, and ``APP_GROQ_DIRECTOR_MODEL``
-from ``.env`` across five end-to-end cognitive scenarios and prints structured
+from ``.env`` across seven end-to-end cognitive scenarios and prints structured
 pass/fail diagnostics with per-call and per-scenario latency.
 
 Usage (from ``backend/``):
@@ -43,6 +43,7 @@ from app.modules.knowledge_graph.domain import (  # noqa: E402
 )
 from app.modules.sessions.domain import (  # noqa: E402
     apply_director_guardrails,
+    filter_grounded_jargon,
     resolve_comprehension_stage,
 )
 
@@ -354,6 +355,7 @@ async def run_scenario_2_short_greeting(client: GroqClient) -> ScenarioResult:
     director, dir_ms = await _timed_call(
         lambda: client.analyze_turn_director(
             core_concepts=RAFT_CORE_CONCEPTS,
+            causal_claims=RAFT_CAUSAL_CLAIMS,
             topic_hooks=RAFT_TOPIC_HOOKS,
             target_jargon=RAFT_TARGET_JARGON,
             common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
@@ -375,6 +377,7 @@ async def run_scenario_2_short_greeting(client: GroqClient) -> ScenarioResult:
         existing_pillar_states={str(i): "untouched" for i in range(len(RAFT_CORE_CONCEPTS))},
         probe_counts={},
         analogy_asked=False,
+        stress_test_asked=False,
         prior_stress_test_passed=False,
         matched_prior_nodes=[],
         user_content=greeting,
@@ -493,6 +496,7 @@ async def run_scenario_3_unexplained_jargon(client: GroqClient) -> ScenarioResul
     director, dir_ms = await _timed_call(
         lambda: client.analyze_turn_director(
             core_concepts=RAFT_CORE_CONCEPTS,
+            causal_claims=RAFT_CAUSAL_CLAIMS,
             topic_hooks=RAFT_TOPIC_HOOKS,
             target_jargon=RAFT_TARGET_JARGON,
             common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
@@ -514,6 +518,7 @@ async def run_scenario_3_unexplained_jargon(client: GroqClient) -> ScenarioResul
         existing_pillar_states={str(i): "untouched" for i in range(len(RAFT_CORE_CONCEPTS))},
         probe_counts={},
         analogy_asked=False,
+        stress_test_asked=False,
         prior_stress_test_passed=False,
         matched_prior_nodes=[],
         user_content=jargon_turn,
@@ -613,8 +618,10 @@ async def run_scenario_4_strong_explanation_grounded(client: GroqClient) -> Scen
     pillar_states: dict[str, str] = {str(i): "untouched" for i in range(len(RAFT_CORE_CONCEPTS))}
     probe_counts: dict[str, int] = {}
     analogy_asked = False
+    stress_test_asked = False
     stress_test_passed = False
     turn_latencies: list[dict[str, float]] = []
+    turn_trace: list[dict[str, Any]] = []
 
     teacher_messages = [
         (
@@ -662,6 +669,7 @@ async def run_scenario_4_strong_explanation_grounded(client: GroqClient) -> Scen
             functools.partial(
                 client.analyze_turn_director,
                 core_concepts=RAFT_CORE_CONCEPTS,
+                causal_claims=RAFT_CAUSAL_CLAIMS,
                 topic_hooks=RAFT_TOPIC_HOOKS,
                 target_jargon=RAFT_TARGET_JARGON,
                 common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
@@ -682,6 +690,7 @@ async def run_scenario_4_strong_explanation_grounded(client: GroqClient) -> Scen
             existing_pillar_states=pillar_states,
             probe_counts=probe_counts,
             analogy_asked=analogy_asked,
+            stress_test_asked=stress_test_asked,
             prior_stress_test_passed=stress_test_passed,
             matched_prior_nodes=[],
             user_content=msg,
@@ -691,7 +700,18 @@ async def run_scenario_4_strong_explanation_grounded(client: GroqClient) -> Scen
         pillar_states = decision.merged_pillar_map
         probe_counts = decision.probe_counts
         analogy_asked = decision.analogy_asked
+        stress_test_asked = decision.stress_test_asked
         stress_test_passed = decision.effective_stress_test_passed
+        turn_trace.append(
+            {
+                "turn": idx,
+                "directive": decision.next_directive,
+                "pillar_states": dict(pillar_states),
+                "stress_test_asked": stress_test_asked,
+                "effective_stress_test_passed": stress_test_passed,
+                "ready_to_verify": decision.ready_to_verify,
+            }
+        )
 
         student, stu_ms = await _timed_call(
             functools.partial(
@@ -779,6 +799,7 @@ async def run_scenario_4_strong_explanation_grounded(client: GroqClient) -> Scen
         checks=checks,
         diagnostics={
             "turn_latencies": turn_latencies,
+            "turn_trace": turn_trace,
             "judge_latency_ms": round(judge_ms, 1),
             "pillar_verdicts": [v.model_dump() for v in evaluation.pillar_verdicts],
             "stress_test_passed": evaluation.stress_test_passed,
@@ -847,6 +868,303 @@ async def run_scenario_5_deliberate_misconception(client: GroqClient) -> Scenari
     )
 
 
+async def run_scenario_6_surface_voice_summary(client: GroqClient) -> ScenarioResult:
+    voice_summary = (
+        "Okay so Raft is basically a consensus protocol for keeping multiple database servers "
+        "organized and working together. First there is state machine replication where each "
+        "server has a log and runs commands in order. Second there is leader election where "
+        "one server becomes the leader and sends out heartbeat messages to the followers while "
+        "tracking terms. If followers stop getting heartbeats they start a new election to pick "
+        "a leader. Third when a client sends an update the leader puts it in the log, talks "
+        "to a majority of servers, and commits it. And finally there are safety rules for "
+        "crashes and linearizable reads so the cluster handles failures and keeps data safe."
+    )
+    director, dir_ms = await _timed_call(
+        lambda: client.analyze_turn_director(
+            core_concepts=RAFT_CORE_CONCEPTS,
+            causal_claims=RAFT_CAUSAL_CLAIMS,
+            topic_hooks=RAFT_TOPIC_HOOKS,
+            target_jargon=RAFT_TARGET_JARGON,
+            common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
+            prior_verified_indices=[],
+            existing_pillar_states={str(i): "untouched" for i in range(len(RAFT_CORE_CONCEPTS))},
+            matched_prior_nodes=[],
+            transcript=[{"role": "user", "content": voice_summary}],
+            input_mode="voice",
+            user_turn_count=1,
+            max_user_turns=6,
+        )
+    )
+
+    decision = apply_director_guardrails(
+        director=director,
+        total_pillars=len(RAFT_CORE_CONCEPTS),
+        topic_hooks=RAFT_TOPIC_HOOKS,
+        prior_verified_indices=[],
+        existing_pillar_states={str(i): "untouched" for i in range(len(RAFT_CORE_CONCEPTS))},
+        probe_counts={},
+        analogy_asked=False,
+        stress_test_asked=False,
+        prior_stress_test_passed=False,
+        matched_prior_nodes=[],
+        user_content=voice_summary,
+        user_turn_count=1,
+        max_user_turns=6,
+    )
+
+    student, stu_ms = await _timed_call(
+        lambda: client.generate_student_turn(
+            source_title=EXCERPT_TITLE,
+            domain="tech",
+            target_jargon=RAFT_TARGET_JARGON,
+            history=[],
+            latest_user_explanation=voice_summary,
+            input_mode="voice",
+            director_directive=decision.next_directive,
+            target_topic_hook=decision.student_hook,
+        )
+    )
+    final_stage = resolve_comprehension_stage(
+        ready_to_verify=decision.ready_to_verify,
+        student_stage=student.comprehension_stage,
+        user_turn_count=1,
+    )
+
+    not_all_solid = not all(
+        director.pillar_states.get(str(i)) == "solid" for i in range(len(RAFT_CORE_CONCEPTS))
+    )
+    checks = [
+        CheckResult(
+            name="not_all_pillars_rubber_stamped_solid",
+            passed=not_all_solid and not decision.all_solid,
+            detail=f"director_pillar_states={director.pillar_states}",
+        ),
+        CheckResult(
+            name="ready_to_verify_stays_false",
+            passed=(
+                decision.ready_to_verify is False and decision.effective_stress_test_passed is False
+            ),
+            detail=(
+                f"ready_to_verify={decision.ready_to_verify}, "
+                f"effective_stress_test_passed={decision.effective_stress_test_passed}"
+            ),
+        ),
+        CheckResult(
+            name="does_not_wrap_up_on_turn_1",
+            passed=(
+                decision.next_directive != "WRAP_UP_FOR_VERIFICATION"
+                and final_stage != "ready_for_evaluation"
+            ),
+            detail=(
+                f"guarded_directive={decision.next_directive}, comprehension_stage={final_stage}"
+            ),
+        ),
+    ]
+
+    return ScenarioResult(
+        scenario_id=6,
+        name="Long Turn-1 voice summary (step list only) -> not rubber-stamped",
+        passed=all(c.passed for c in checks),
+        latency_ms=dir_ms + stu_ms,
+        checks=checks,
+        diagnostics={
+            "director_latency_ms": round(dir_ms, 1),
+            "student_latency_ms": round(stu_ms, 1),
+            "pillar_evidence": director.pillar_evidence,
+            "director_pillar_states": director.pillar_states,
+            "raw_director_next_directive": director.next_directive,
+            "guarded_directive": decision.next_directive,
+            "ready_to_verify": decision.ready_to_verify,
+            "student_comprehension_stage": final_stage,
+            "student_reply": student.reply,
+        },
+    )
+
+
+async def run_scenario_7_resumed_meta_and_pushback_repair(client: GroqClient) -> ScenarioResult:
+    prior_indices = [0]
+    resumed_names = [RAFT_CORE_CONCEPTS[0]]
+    existing_states = {"0": "previously_verified", "1": "untouched", "2": "untouched"}
+
+    # Turn 1: Teacher asks what is left to explain in a resumed session
+    scope_q = "What is left to explain?"
+    history: list[dict[str, str]] = []
+    transcript_1 = [{"role": "user", "content": scope_q}]
+
+    dir_1, dir_ms_1 = await _timed_call(
+        lambda: client.analyze_turn_director(
+            core_concepts=RAFT_CORE_CONCEPTS,
+            causal_claims=RAFT_CAUSAL_CLAIMS,
+            topic_hooks=RAFT_TOPIC_HOOKS,
+            target_jargon=RAFT_TARGET_JARGON,
+            common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
+            prior_verified_indices=prior_indices,
+            existing_pillar_states=dict(existing_states),
+            matched_prior_nodes=[],
+            transcript=transcript_1,
+            input_mode="text",
+            user_turn_count=1,
+            max_user_turns=6,
+        )
+    )
+    dec_1 = apply_director_guardrails(
+        director=dir_1,
+        total_pillars=len(RAFT_CORE_CONCEPTS),
+        topic_hooks=RAFT_TOPIC_HOOKS,
+        prior_verified_indices=prior_indices,
+        existing_pillar_states=dict(existing_states),
+        probe_counts={},
+        analogy_asked=False,
+        stress_test_asked=False,
+        prior_stress_test_passed=False,
+        matched_prior_nodes=[],
+        user_content=scope_q,
+        user_turn_count=1,
+        max_user_turns=6,
+        prior_student_turns=[],
+        prior_user_turns=[],
+    )
+    stu_1, stu_ms_1 = await _timed_call(
+        lambda: client.generate_student_turn(
+            source_title=EXCERPT_TITLE,
+            domain="tech",
+            target_jargon=RAFT_TARGET_JARGON,
+            history=history,
+            latest_user_explanation=scope_q,
+            input_mode="text",
+            resumed_verified_pillars=resumed_names,
+            director_directive=dec_1.next_directive,
+            target_topic_hook=dec_1.student_hook,
+            repair_note=dec_1.repair_note,
+        )
+    )
+    stu_1_jargon = filter_grounded_jargon(stu_1.flagged_jargon, scope_q, [], [])
+
+    # Turn 2: Simulate an earlier Student reply that mentioned thermostat / feedback loop,
+    # then Teacher pushes back against those invented terms.
+    invented_student_reply = (
+        f"Before we wrap up, I'm curious about {RAFT_TOPIC_HOOKS[1]}—"
+        "is it like a thermostat with a feedback loop?"
+    )
+    pushback_msg = "I never used a feedback loop — from where does this thermostat come from?"
+    prior_student_turns = [invented_student_reply]
+    prior_user_turns = [scope_q]
+    history_2 = [
+        {"role": "user", "content": scope_q},
+        {"role": "student", "content": invented_student_reply},
+    ]
+    transcript_2 = [*history_2, {"role": "user", "content": pushback_msg}]
+
+    dir_2, dir_ms_2 = await _timed_call(
+        lambda: client.analyze_turn_director(
+            core_concepts=RAFT_CORE_CONCEPTS,
+            causal_claims=RAFT_CAUSAL_CLAIMS,
+            topic_hooks=RAFT_TOPIC_HOOKS,
+            target_jargon=RAFT_TARGET_JARGON,
+            common_misconceptions=RAFT_COMMON_MISCONCEPTIONS,
+            prior_verified_indices=prior_indices,
+            existing_pillar_states=dict(dec_1.merged_pillar_map),
+            matched_prior_nodes=[],
+            transcript=transcript_2,
+            input_mode="text",
+            user_turn_count=2,
+            max_user_turns=6,
+        )
+    )
+    dec_2 = apply_director_guardrails(
+        director=dir_2,
+        total_pillars=len(RAFT_CORE_CONCEPTS),
+        topic_hooks=RAFT_TOPIC_HOOKS,
+        prior_verified_indices=prior_indices,
+        existing_pillar_states=dict(dec_1.merged_pillar_map),
+        probe_counts=dec_1.probe_counts,
+        analogy_asked=dec_1.analogy_asked,
+        stress_test_asked=dec_1.stress_test_asked,
+        prior_stress_test_passed=dec_1.effective_stress_test_passed,
+        matched_prior_nodes=[],
+        user_content=pushback_msg,
+        user_turn_count=2,
+        max_user_turns=6,
+        prior_student_turns=prior_student_turns,
+        prior_user_turns=prior_user_turns,
+        call_out_jargon_count=dec_1.call_out_jargon_count,
+    )
+    stu_2, stu_ms_2 = await _timed_call(
+        lambda: client.generate_student_turn(
+            source_title=EXCERPT_TITLE,
+            domain="tech",
+            target_jargon=RAFT_TARGET_JARGON,
+            history=history_2,
+            latest_user_explanation=pushback_msg,
+            input_mode="text",
+            resumed_verified_pillars=resumed_names,
+            director_directive=dec_2.next_directive,
+            target_topic_hook=dec_2.student_hook,
+            repair_note=dec_2.repair_note,
+        )
+    )
+    stu_2_jargon = filter_grounded_jargon(
+        stu_2.flagged_jargon,
+        pushback_msg,
+        prior_student_turns,
+        prior_user_turns,
+    )
+    combined_jargon_2 = sorted(set(dec_2.grounded_jargon) | set(stu_2_jargon))
+
+    checks = [
+        CheckResult(
+            name="resumed_scope_question_nudges_missing_hook",
+            passed=(
+                dec_1.next_directive == "NUDGE_MISSING_SCOPE"
+                and dec_1.student_hook == RAFT_TOPIC_HOOKS[1]
+                and stu_1_jargon == []
+            ),
+            detail=(
+                f"directive={dec_1.next_directive}, hook={dec_1.student_hook!r}, "
+                f"stu_1_jargon={stu_1_jargon}"
+            ),
+        ),
+        CheckResult(
+            name="pushback_clears_jargon_and_sets_repair_note",
+            passed=(
+                combined_jargon_2 == []
+                and dec_2.next_directive == "NUDGE_MISSING_SCOPE"
+                and dec_2.repair_note is not None
+            ),
+            detail=(
+                f"combined_jargon={combined_jargon_2}, directive={dec_2.next_directive}, "
+                f"has_repair_note={dec_2.repair_note is not None}"
+            ),
+        ),
+        CheckResult(
+            name="student_repair_does_not_repeat_disputed_terms",
+            passed=(
+                "thermostat" not in stu_2.reply.lower()
+                and "feedback loop" not in stu_2.reply.lower()
+            ),
+            detail=f"stu_2_reply={stu_2.reply!r}",
+        ),
+    ]
+
+    return ScenarioResult(
+        scenario_id=7,
+        name="Resumed scope meta-question + pushback repair -> zero hallucinated jargon",
+        passed=all(c.passed for c in checks),
+        latency_ms=dir_ms_1 + stu_ms_1 + dir_ms_2 + stu_ms_2,
+        checks=checks,
+        diagnostics={
+            "turn1_directive": dec_1.next_directive,
+            "turn1_hook": dec_1.student_hook,
+            "turn1_student_reply": stu_1.reply,
+            "turn2_raw_director_jargon": dir_2.flagged_jargon,
+            "turn2_raw_student_jargon": stu_2.flagged_jargon,
+            "turn2_combined_jargon": combined_jargon_2,
+            "turn2_directive": dec_2.next_directive,
+            "turn2_student_reply": stu_2.reply,
+        },
+    )
+
+
 def _print_result(result: ScenarioResult, verbose: bool) -> None:
     status_badge = "PASS" if result.passed else "FAIL"
     print(
@@ -890,6 +1208,8 @@ async def run_all(verbose: bool) -> int:
             run_scenario_3_unexplained_jargon,
             run_scenario_4_strong_explanation_grounded,
             run_scenario_5_deliberate_misconception,
+            run_scenario_6_surface_voice_summary,
+            run_scenario_7_resumed_meta_and_pushback_repair,
         ]
 
         results: list[ScenarioResult] = []
